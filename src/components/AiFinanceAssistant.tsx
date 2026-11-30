@@ -322,6 +322,7 @@ export const AiFinanceAssistant: React.FC = () => {
   const [isMaximized, setIsMaximized] = useState(false);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [streamingReply, setStreamingReply] = useState('');
   const [isScanningImage, setIsScanningImage] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
@@ -374,6 +375,16 @@ export const AiFinanceAssistant: React.FC = () => {
       listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen, isSending, isScanningImage]);
+
+  useEffect(() => {
+    const now = Date.now();
+    if (now - lastWarmupAtRef.current > 30_000) {
+      lastWarmupAtRef.current = now;
+      void fetch('/api/chat', { method: 'OPTIONS' }).catch(() => {
+        // ignore warm-up ping failure
+      });
+    }
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -443,6 +454,7 @@ export const AiFinanceAssistant: React.FC = () => {
 
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
+    setStreamingReply('');
     setIsSending(true);
 
     try {
@@ -450,6 +462,9 @@ export const AiFinanceAssistant: React.FC = () => {
         userMessage: trimmed,
         history: geminiHistory,
         finance: financeHandle,
+        onStreamText: (partialText) => {
+          setStreamingReply(partialText);
+        },
       });
 
       setGeminiHistory(result.updatedHistory);
@@ -461,8 +476,10 @@ export const AiFinanceAssistant: React.FC = () => {
         actions: result.actions,
         mode: result.mode,
       };
+      setStreamingReply('');
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
+      setStreamingReply('');
       const detail =
         err instanceof Error && err.message.trim()
           ? err.message.trim()
@@ -478,6 +495,7 @@ export const AiFinanceAssistant: React.FC = () => {
         },
       ]);
     } finally {
+      setStreamingReply('');
       setIsSending(false);
     }
   };
@@ -880,14 +898,20 @@ export const AiFinanceAssistant: React.FC = () => {
 
             {(isSending || isScanningImage) && (
               <div className="flex items-start">
-                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-zinc-200/70 bg-zinc-100 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-white/[0.06] dark:bg-[#1C1C21] dark:text-zinc-300">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  <span>
-                    {isScanningImage
-                      ? 'Membaca foto struk / bukti...'
-                      : 'Memproses permintaan...'}
-                  </span>
-                </div>
+                {isSending && streamingReply ? (
+                  <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-zinc-200/70 bg-zinc-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-zinc-800 whitespace-pre-wrap break-words dark:border-white/[0.06] dark:bg-[#1C1C21] dark:text-zinc-100">
+                    <span>{streamingReply}</span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-zinc-200/70 bg-zinc-100 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-white/[0.06] dark:bg-[#1C1C21] dark:text-zinc-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    <span>
+                      {isScanningImage
+                        ? 'Membaca foto struk / bukti...'
+                        : 'Memproses permintaan...'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
             <div ref={listEndRef} />
