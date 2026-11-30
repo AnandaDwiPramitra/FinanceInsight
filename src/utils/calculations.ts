@@ -642,14 +642,10 @@ export function computeAccountBalances(
     }
   });
 
-  // Compute total net cashflow: Uang Masuk - Uang Keluar (excluding internal transfers and savings)
-  const totalUangMasuk = transactions
-    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
-    .reduce((sum, t) => sum + (Number(t.masuk) || 0), 0);
-  const totalUangKeluar = transactions
-    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
-    .reduce((sum, t) => sum + (Number(t.keluar) || 0), 0);
-  const totalNet = Math.max(0, totalUangMasuk - totalUangKeluar);
+  // CATATAN: total arus kas bersih (masuk - keluar) adalah ARUS, bukan
+  // SALDO. Jangan pernah memaksa jumlah saldo semua akun sama dengan arus
+  // bersih — itu yang dulu membuat saldo satu akun "menular" ke akun lain
+  // (lihat blok penyeimbang di bawah yang sudah dihapus).
 
   interface AccountRawStats {
     acc: Account;
@@ -689,73 +685,21 @@ export function computeAccountBalances(
 
   const effectiveBalances = new Map<string, number>();
 
-  if (!autoBalanceEnabled) {
-    // Pure Cashflow Mode: preserve raw unadjusted balances
-    rawStatsList.forEach((stat) => {
-      effectiveBalances.set(stat.key, stat.baseInitial + stat.rawFinal);
-    });
-  } else {
-    // Zero-Sum Auto-Balancing Mode:
-    // Invariant 1: No account is ever negative (effectiveBalance >= 0)
-    // Invariant 2: Total Sisa Saldo (cash + digital) ALWAYS equals exact totalNet (when totalUangMasuk >= totalUangKeluar)
-    if (totalNet === 0) {
-      rawStatsList.forEach((stat) => {
-        effectiveBalances.set(stat.key, 0);
-      });
-    } else {
-      // 1. Deficit accounts (rawFinal <= 0) are clamped to 0
-      rawStatsList.forEach((stat) => {
-        if (stat.rawFinal <= 0) {
-          effectiveBalances.set(stat.key, 0);
-        }
-      });
-
-      // 2. Surplus accounts (rawFinal > 0)
-      const surplusStats = rawStatsList.filter((s) => s.rawFinal > 0);
-      const sumSurplus = surplusStats.reduce((sum, s) => sum + s.rawFinal, 0);
-
-      if (sumSurplus > 0) {
-        // Largest Remainder Method (Hamilton-Hare method) for exact integer distribution
-        interface RemainderEntry {
-          key: string;
-          floor: number;
-          remainder: number;
-          index: number;
-        }
-
-        const entries: RemainderEntry[] = surplusStats.map((stat, idx) => {
-          const exactQuota = (stat.rawFinal / sumSurplus) * totalNet;
-          const floor = Math.floor(exactQuota);
-          const remainder = exactQuota - floor;
-          return { key: stat.key, floor, remainder, index: idx };
-        });
-
-        const sumFloors = entries.reduce((sum, e) => sum + e.floor, 0);
-        let remainderDiff = Math.max(0, Math.round(totalNet - sumFloors));
-
-        // Sort by remainder descending, then index for stable tie-breaking
-        entries.sort((a, b) => {
-          if (b.remainder !== a.remainder) return b.remainder - a.remainder;
-          return a.index - b.index;
-        });
-
-        entries.forEach((entry) => {
-          let allocated = entry.floor;
-          if (remainderDiff > 0) {
-            allocated += 1;
-            remainderDiff -= 1;
-          }
-          effectiveBalances.set(entry.key, allocated);
-        });
-      } else {
-        // Fallback: If no account is strictly surplus but totalNet > 0, allocate to Cash (or first account)
-        const cashAcc = rawStatsList.find((s) => s.key === 'cash') || rawStatsList[0];
-        if (cashAcc) {
-          effectiveBalances.set(cashAcc.key, totalNet);
-        }
-      }
-    }
-  }
+  // Saldo per akun ditentukan HANYA oleh akun itu sendiri:
+  //   saldo = max(0, saldoAwal + masuk - keluar)
+  // TIDAK ADA LAGI redistribusi proporsional antar akun — itu akar bugnya:
+  // dulu total arus bersih dibagi-bagi ke akun surplus secara proporsional,
+  // sehingga membuat akun Bank Jago Rp50rb malah jadi Rp39.042 dan saldo
+  // Cash ikut berubah (Rp28.084 -> Rp40.124). Saldo akun lain tidak boleh
+  // berubah hanya karena satu akun dibuat atau diubah.
+  // Kalau satu akun tekor (saldoAwal + arus < 0), akun itu sendiri yang
+  // dijepit ke 0 (kekurangannya jadi offset "Awal" akun itu), bukan
+  // dibebankan ke akun lain. Flag autoBalanceEnabled dipertahankan untuk
+  // kompatibilitas pemanggil, tapi tidak lagi mengubah angka antar akun.
+  void autoBalanceEnabled;
+  rawStatsList.forEach((stat) => {
+    effectiveBalances.set(stat.key, Math.max(0, stat.baseInitial + stat.rawFinal));
+  });
 
   const accountOffsets: Record<string, number> = {};
   const accountsWithBalance: AccountWithBalance[] = [];
