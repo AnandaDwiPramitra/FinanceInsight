@@ -122,6 +122,58 @@ async function generateContentWithFallback(
   throw lastError;
 }
 
+function sanitizeContents(
+  rawContents: unknown
+): Array<{ role: 'user' | 'model'; parts: Record<string, unknown>[] }> {
+  if (!Array.isArray(rawContents)) return [];
+
+  const cleaned: Array<{ role: 'user' | 'model'; parts: Record<string, unknown>[] }> = [];
+
+  for (const item of rawContents.slice(-8)) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as { role?: string; parts?: unknown[]; text?: string; content?: string };
+    const role: 'user' | 'model' = entry.role === 'model' ? 'model' : 'user';
+
+    const validParts: Record<string, unknown>[] = [];
+    if (Array.isArray(entry.parts)) {
+      for (const p of entry.parts) {
+        if (!p || typeof p !== 'object') continue;
+        const part = p as Record<string, unknown>;
+        if (typeof part.text === 'string' && part.text.trim().length > 0) {
+          const cleanPart: Record<string, unknown> = { text: part.text };
+          if (part.thoughtSignature) cleanPart.thoughtSignature = part.thoughtSignature;
+          validParts.push(cleanPart);
+        } else if (part.inlineData && typeof part.inlineData === 'object') {
+          validParts.push({ inlineData: part.inlineData });
+        } else if (part.functionCall && typeof part.functionCall === 'object') {
+          const cleanPart: Record<string, unknown> = { functionCall: part.functionCall };
+          if (part.thoughtSignature) cleanPart.thoughtSignature = part.thoughtSignature;
+          validParts.push(cleanPart);
+        } else if (part.functionResponse && typeof part.functionResponse === 'object') {
+          validParts.push({ functionResponse: part.functionResponse });
+        }
+      }
+    } else if (typeof entry.text === 'string' && entry.text.trim()) {
+      validParts.push({ text: entry.text });
+    } else if (typeof entry.content === 'string' && entry.content.trim()) {
+      validParts.push({ text: entry.content });
+    }
+
+    if (validParts.length > 0) {
+      cleaned.push({ role, parts: validParts });
+    }
+  }
+
+  while (
+    cleaned.length > 0 &&
+    (cleaned[0].role !== 'user' || cleaned[0].parts.some((p) => 'functionResponse' in p))
+  ) {
+    cleaned.shift();
+  }
+
+  return cleaned;
+}
+
 export interface ApiRequest {
   method?: string;
   body?: unknown;
@@ -406,7 +458,16 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     return;
   }
 
-  const body = req.body;
+  let body: unknown = req.body;
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      res.status(400).json({ error: 'Malformed JSON request body.' });
+      return;
+    }
+  }
+
   if (!body || typeof body !== 'object') {
     res.status(400).json({ error: 'Invalid JSON request body.' });
     return;
@@ -588,5 +649,14 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleChatRequest(req, res);
+  try {
+    await handleChatRequest(req, res);
+  } catch (err) {
+    const details = extractGeminiErrorDetails(err);
+    res.status(details.httpStatus).json({
+      error: details.message,
+      status: details.httpStatus,
+      code: details.code,
+    });
+  }
 }
