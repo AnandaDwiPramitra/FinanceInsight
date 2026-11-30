@@ -56,7 +56,7 @@ export interface ChatUiMessage {
   text: string;
   createdAt: string;
   actions?: string[];
-  mode?: 'gemini' | 'ocr' | 'fallback' | 'error';
+  mode?: 'gemini' | 'fast' | 'ocr' | 'fallback' | 'error';
   imageUrl?: string;
   receiptImageUrl?: string;
   receiptDraft?: ScannedReceiptData;
@@ -1524,6 +1524,634 @@ function executeFinanceToolCall(
   }
 }
 
+interface ExecutedToolSummaryItem {
+  name: string;
+  args: Record<string, unknown>;
+  result: ToolExecutionResult;
+}
+
+const KNOWN_WALLET_PATTERN =
+  /\b(cash|tunai|dompet|gopay|go\s*pay|ovo|dana|shopeepay|spay|seabank|sea\s*bank|bca|bri|bni|mandiri|cimb|jago|blu|bsi|btn|linkaja|qris)\b/i;
+
+function toTitleCaseWords(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function inferFastExpenseCategory(lowerText: string): string {
+  if (
+    /\b(kopi|coffee|makan|minum|sarapan|siang|malam|nasi|bakso|mie|ayam|soto|sate|jajan|snack|boba|teh|warteg|kafe|cafe|restoran|resto|roti|eskrim|pizza|burger|minuman|makanan)\b/i.test(
+      lowerText
+    )
+  ) {
+    return 'Makanan dan Minuman';
+  }
+  if (
+    /\b(bensin|bbm|pertalite|pertamax|solar|ojol|ojek|gojek|grab|maxim|parkir|tol|kereta|krl|mrt|lrt|bus|transjakarta|angkot|grabcar|gocar|transport|transportasi)\b/i.test(
+      lowerText
+    )
+  ) {
+    return 'Transportasi';
+  }
+  if (
+    /\b(listrik|token|pln|air|pdam|internet|wifi|kuota|pulsa|paket\s*data|indihome|biznet|tagihan|sewa|kos|kontrakan|bpjs|cicilan)\b/i.test(
+      lowerText
+    )
+  ) {
+    return 'Tagihan & Internet';
+  }
+  if (
+    /\b(obat|apotek|dokter|klinik|rumah\s*sakit|rs|vitamin|kesehatan|medis)\b/i.test(lowerText)
+  ) {
+    return 'Kesehatan';
+  }
+  if (/\b(skincare|sunscreen|serum|facial|sabun\s*muka|kosmetik|makeup)\b/i.test(lowerText)) {
+    return 'Skincare';
+  }
+  if (
+    /\b(nonton|bioskop|netflix|spotify|youtube|game|steam|hiburan|konser|tiket)\b/i.test(
+      lowerText
+    )
+  ) {
+    return 'Hiburan';
+  }
+  if (
+    /\b(belanja|indomaret|alfamart|alfamidi|superindo|hypermart|sabun|odol|sampo|deterjen|baju|sepatu|shopee|tokopedia)\b/i.test(
+      lowerText
+    )
+  ) {
+    return 'Belanja';
+  }
+  return 'Lainnya';
+}
+
+function inferFastIncomeCategory(lowerText: string): string {
+  if (/\b(bonus|hadiah|thr|cashback|doorprize)\b/i.test(lowerText)) {
+    return 'Bonus / Hadiah';
+  }
+  if (/\b(jual|penjualan|usaha|bisnis|freelance|proyek|project|komisi|dagang|order)\b/i.test(lowerText)) {
+    return 'Penjualan / Usaha';
+  }
+  return 'Gaji / Uang Saku';
+}
+
+function extractExplicitAmountMatches(text: string): Array<{ raw: string; value: number }> {
+  const matches: Array<{ raw: string; value: number }> = [];
+  const regex =
+    /(?:rp\.?\s*)?(\d+(?:[.,]\d+)*)\s*(juta|jt|ribu|rb|k)\b|rp\.?\s*(\d+(?:[.,]\d+)*)\b|\b(\d{4,}|\d{1,3}(?:\.\d{3})+)\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const raw = m[0];
+    const standaloneDigits = m[4];
+    if (standaloneDigits && !raw.includes('.')) {
+      const n = Number(standaloneDigits);
+      if (n >= 2020 && n <= 2035) continue; // likely a year like 2026
+    }
+    const val = parseIndonesianAmount(raw);
+    if (val >= 100) {
+      matches.push({ raw, value: val });
+    }
+  }
+  return matches;
+}
+
+function matchKnownAccountInPhrase(
+  phrase: string,
+  working: WorkingState
+): string | null {
+  const clean = phrase.trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+
+  for (const acc of working.accounts) {
+    const accLower = acc.name.toLowerCase().trim();
+    if (lower === accLower || lower.includes(accLower)) {
+      return acc.name;
+    }
+  }
+
+  const brandMatch = clean.match(KNOWN_WALLET_PATTERN);
+  if (brandMatch) {
+    const raw = brandMatch[1];
+    if (/^(cash|tunai|dompet)$/i.test(raw)) return 'Cash';
+    return formatAccountBrandName(raw) || raw;
+  }
+
+  return null;
+}
+
+function formatExecutedToolSummary(
+  items: ExecutedToolSummaryItem[],
+  aiIntroText?: string
+): string {
+  const lines: string[] = [];
+
+  for (const item of items) {
+    const { name, result } = item;
+    const res = result.response;
+
+    if (res.needsConfirmation && Array.isArray(res.candidates)) {
+      const list = (res.candidates as Array<Record<string, unknown>>)
+        .map(
+          (c, i) =>
+            `${i + 1}. ${c.tanggal} — ${c.keterangan} (${formatMoney(Number(c.nominal) || 0)}, ${c.akun})`
+        )
+        .join('\n');
+      lines.push(
+        `Ditemukan beberapa transaksi yang cocok. Sebutkan lebih spesifik transaksi mana yang ingin diproses:\n${list}`
+      );
+      continue;
+    }
+
+    if (!res.ok) {
+      if (typeof res.error === 'string' && res.error) {
+        lines.push(res.error);
+      }
+      continue;
+    }
+
+    switch (name) {
+      case 'add_transaction': {
+        if (res.transferId) {
+          lines.push(
+            `Transfer ${formatMoney(Number(res.amount) || 0)} dari ${res.fromAccount} ke ${res.toAccount} berhasil dicatat (saldo ${res.fromAccount}: ${formatMoney(Number(res.fromBalance) || 0)}, ${res.toAccount}: ${formatMoney(Number(res.toBalance) || 0)}).`
+          );
+        } else {
+          const tx = res.transaction as Transaction | undefined;
+          if (tx) {
+            const nominal = tx.masuk > 0 ? tx.masuk : tx.keluar;
+            const bal = Number(res.updatedAccountBalance) || 0;
+            lines.push(
+              `Transaksi ${tx.jenisPengeluaran.toLowerCase()} "${tx.keterangan}" (${tx.kategori}) sebesar ${formatMoney(nominal)} via ${tx.akun} pada ${tx.tanggal} berhasil dicatat. Saldo ${tx.akun} saat ini: ${formatMoney(bal)}.`
+            );
+          }
+        }
+        break;
+      }
+
+      case 'update_transaction':
+      case 'update_or_delete_transaction': {
+        if (res.deleted) {
+          const del = res.deleted as Transaction;
+          const nominal = del.masuk > 0 ? del.masuk : del.keluar;
+          lines.push(
+            `Transaksi "${del.keterangan}" sebesar ${formatMoney(nominal)} telah dihapus. Saldo ${del.akun} saat ini: ${formatMoney(Number(res.updatedAccountBalance) || 0)}.`
+          );
+        } else if (res.updated) {
+          const upd = res.updated as Transaction;
+          const nominal = upd.masuk > 0 ? upd.masuk : upd.keluar;
+          lines.push(
+            `Transaksi "${upd.keterangan}" (${upd.kategori}) berhasil diperbarui menjadi ${formatMoney(nominal)} (${upd.akun}, ${upd.tanggal}). Saldo ${upd.akun}: ${formatMoney(Number(res.updatedAccountBalance) || 0)}.`
+          );
+        }
+        break;
+      }
+
+      case 'delete_transaction': {
+        const del = res.deleted as Transaction | undefined;
+        if (del) {
+          const nominal = del.masuk > 0 ? del.masuk : del.keluar;
+          lines.push(
+            `Transaksi "${del.keterangan}" sebesar ${formatMoney(nominal)} (${del.akun}) berhasil dihapus. Saldo ${del.akun} saat ini: ${formatMoney(Number(res.updatedAccountBalance) || 0)}.`
+          );
+        }
+        break;
+      }
+
+      case 'transfer_between_accounts': {
+        lines.push(
+          `Transfer ${formatMoney(Number(res.amount) || 0)} dari ${res.fromAccount} ke ${res.toAccount} (${res.date}) berhasil dicatat. Saldo ${res.fromAccount}: ${formatMoney(Number(res.fromBalance) || 0)}, saldo ${res.toAccount}: ${formatMoney(Number(res.toBalance) || 0)}.`
+        );
+        break;
+      }
+
+      case 'create_account': {
+        const acc = res.account as Account | undefined;
+        if (acc) {
+          lines.push(
+            res.alreadyExists
+              ? `Akun ${acc.name} (${acc.type}) sudah tersedia dengan saldo ${formatMoney(Number(res.currentBalance) || 0)}.`
+              : `Akun ${acc.name} (${acc.type}) berhasil dibuat dengan saldo ${formatMoney(Number(res.currentBalance) || 0)}.`
+          );
+        }
+        break;
+      }
+
+      case 'update_account_balance': {
+        const acc = res.account as Account | undefined;
+        if (acc) {
+          lines.push(
+            `Saldo akun ${acc.name} berhasil disesuaikan menjadi ${formatMoney(Number(res.currentBalance) || 0)}.`
+          );
+        }
+        break;
+      }
+
+      case 'delete_account': {
+        lines.push(`Akun ${res.deletedAccountName} berhasil dihapus.`);
+        break;
+      }
+
+      case 'create_savings_goal': {
+        const goal = res.goal as SavingsGoal | undefined;
+        if (goal) {
+          lines.push(
+            `Target tabungan "${goal.name}" sebesar ${formatMoney(goal.targetAmount)} (${res.targetDate}, akun ${res.account}) berhasil dibuat dan langsung tampil di halaman Tabungan.`
+          );
+        }
+        break;
+      }
+
+      case 'update_savings_goal': {
+        if (Array.isArray(res.updatedGoals)) {
+          lines.push(
+            `Target tabungan (${(res.updatedGoals as string[]).join(', ')}) berhasil diperbarui.`
+          );
+        } else {
+          const goal = res.goal as SavingsGoal | undefined;
+          if (goal) {
+            const added = Number(res.addedAmount) || 0;
+            const collected = Number(res.collectedAmount) || 0;
+            const pct = Number(res.percentage) || 0;
+            lines.push(
+              added > 0
+                ? `Setoran ${formatMoney(added)} ke target "${goal.name}" berhasil dicatat. Progres saat ini: ${formatMoney(collected)} / ${formatMoney(goal.targetAmount)} (${pct}%).`
+                : `Target tabungan "${goal.name}" berhasil diperbarui (target ${formatMoney(goal.targetAmount)}, terkumpul ${formatMoney(collected)} / ${pct}%${goal.targetDate ? `, tenggat ${goal.targetDate}` : ', tanpa batas waktu'}).`
+            );
+          }
+        }
+        break;
+      }
+
+      case 'delete_savings_goal': {
+        lines.push(`Target tabungan "${res.deletedGoalName}" berhasil dihapus.`);
+        break;
+      }
+
+      case 'set_budget_limit': {
+        const budget = res.budget as BudgetLimit | undefined;
+        const st = res.status as { spentThisMonth?: number; remaining?: number } | undefined;
+        if (budget) {
+          lines.push(
+            `Batas anggaran "${budget.category}" ditetapkan sebesar ${formatMoney(budget.monthlyLimit)}/bulan (terpakai bulan ini: ${formatMoney(Number(st?.spentThisMonth) || 0)}, sisa: ${formatMoney(Number(st?.remaining) || 0)}).`
+          );
+        }
+        break;
+      }
+
+      case 'delete_budget_limit': {
+        lines.push(`Batas anggaran untuk "${res.deletedCategory}" berhasil dihapus.`);
+        break;
+      }
+
+      case 'query_financial_summary':
+      case 'get_financial_summary': {
+        const accs = (res.accounts as Array<{ name: string; balance: number }>) || [];
+        const totalBal = accs.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+        const accLines = accs.map((a) => `• ${a.name}: ${formatMoney(a.balance)}`).join('\n');
+        const goals = (res.savingsGoals as SavingsGoalProgress[]) || [];
+        const goalLines =
+          goals.length > 0
+            ? goals
+                .map(
+                  (g) =>
+                    `• ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%)`
+                )
+                .join('\n')
+            : 'Belum ada target tabungan aktif.';
+        lines.push(
+          `Ringkasan Keuangan:\n• Pemasukan: ${formatMoney(Number(res.income) || 0)}\n• Pengeluaran konsumsi: ${formatMoney(Number(res.consumptionExpense) || 0)}\n• Arus kas bersih: ${formatMoney(Number(res.netBalance) || 0)}\n• Total saldo akun: ${formatMoney(totalBal)}\n\nSaldo Akun:\n${accLines}\n\nTarget Tabungan:\n${goalLines}`
+        );
+        break;
+      }
+
+      default: {
+        if (result.badge) lines.push(result.badge);
+        break;
+      }
+    }
+  }
+
+  if (lines.length > 0) {
+    return lines.join('\n');
+  }
+
+  return (aiIntroText || '').trim() || 'Perubahan data keuangan telah berhasil diterapkan.';
+}
+
+function tryRunInstantFastPath(
+  userMessage: string,
+  finance: FinanceAssistantHandle,
+  working: WorkingState
+): { reply: string; actions: string[] } | null {
+  const trimmed = userMessage.trim();
+  if (!trimmed) return null;
+
+  const lower = trimmed.toLowerCase();
+
+  // 1. Strict guardrail: bypass fast-path immediately on questions, hypotheticals, advice, or analysis
+  if (
+    /\?/.test(trimmed) ||
+    /\b(apa|apakah|berapa|bagaimana|gimana|kalau|jika|misal|misalnya|andaikan|seandainya|kenapa|mengapa|saran|rekomendasi|analisis|analisa|prediksi|estimasi|bandingkan|evaluasi|jelaskan|ceritakan|menurutmu|kira-kira|mending|sebaiknya|haruskah|bisakah)\b/i.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+
+  const normalizedShort = lower.replace(/[.!]+$/g, '').trim();
+
+  // 2. Quick Balance / Summary Lookup (< 10ms)
+  if (
+    /^(?:cek|lihat|tampilkan|info)?\s*(?:total\s+|semua\s+|sisa\s+)?saldo(?:\s+(?:semua\s+)?akun|\s+saya|\s+ku)?$/i.test(
+      normalizedShort
+    )
+  ) {
+    const totalSaldo = working.accountsWithBalance.reduce((s, a) => s + a.currentBalance, 0);
+    const cashTotal = working.accountsWithBalance
+      .filter((a) => a.type === 'Cash')
+      .reduce((s, a) => s + a.currentBalance, 0);
+    const digitalTotal = totalSaldo - cashTotal;
+    const accLines = working.accountsWithBalance
+      .map((a) => `• ${a.name}: ${formatMoney(a.currentBalance)}`)
+      .join('\n');
+    return {
+      reply: `Total Sisa Saldo Anda saat ini: ${formatMoney(totalSaldo)} (Tunai: ${formatMoney(cashTotal)}, Saldo Digital: ${formatMoney(digitalTotal)}).\n\nRincian Akun:\n${accLines || '• Cash: Rp0'}`,
+      actions: [],
+    };
+  }
+
+  if (
+    /^(?:ringkasan|cek|lihat|tampilkan|info|progres|progress)\s+(?:target\s+)?tabungan(?:\s+saya|\s+ku)?$/i.test(
+      normalizedShort
+    )
+  ) {
+    const goalLines =
+      working.goalsProgress.length > 0
+        ? working.goalsProgress
+            .map(
+              (g) =>
+                `• ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%${g.targetDate ? `, tenggat ${g.targetDate}` : ', tanpa batas waktu'})`
+            )
+            .join('\n')
+        : 'Belum ada target tabungan aktif.';
+    return {
+      reply: `Ringkasan Target Tabungan Anda:\n${goalLines}\n\nTotal tabungan aktual tercatat: ${formatMoney(finance.kpi.savingsFromTransactions)}.`,
+      actions: [],
+    };
+  }
+
+  // 3. Bypass edits, deletions, budgets, and account CRUD (route to Gemini)
+  if (
+    /\b(ubah|ganti|edit|perbarui|revisi|koreksi|hapus|delete|batalkan|buang|batas|anggaran|budget|limit|maksimal|buat\s+akun|tambah\s+akun|hapus\s+akun|set\s+saldo)\b/i.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+
+  // 4. Bypass multi-step / compound commands (route to Gemini parallel tool calling)
+  const amountMatches = extractExplicitAmountMatches(trimmed);
+  if (amountMatches.length >= 2) {
+    return null;
+  }
+  if (
+    /(?:,|dan|lalu|kemudian|serta)\s+(?:catat|beli|bayar|buat|buatin|buatkan|bikin|tambah|tambahkan|transfer|pindah|pindahkan|kirim|nabung|setor|alokasi|alokasikan|terima|dapat|gaji|ubah|hapus)/i.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+
+  const todayIso = getTodayIso();
+  const hasYesterday = /\bkemarin\b/i.test(lower);
+  const parsedDate = hasYesterday
+    ? parseIndonesianDateOrDeadline('kemarin', todayIso, { asDeadline: false, fallbackToday: true })
+    : todayIso;
+
+  // 5. Transfer Between Accounts
+  const transferPatternA = trimmed.match(
+    /^(?:tolong\s+)?(?:transfer|pindahkan|pindah|kirim)\s+(?:uang\s+|dana\s+|saldo\s+)?(?:sebesar\s+)?(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)\s+dari\s+(?:akun\s+)?([a-z0-9\s.&-]+?)\s+ke\s+(?:akun\s+)?([a-z0-9\s.&-]+?)(?:\s+(?:hari\s+ini|kemarin))?$/i
+  );
+  const transferPatternB = !transferPatternA
+    ? trimmed.match(
+        /^(?:tolong\s+)?(?:transfer|pindahkan|pindah|kirim)\s+(?:uang\s+|dana\s+|saldo\s+)?dari\s+(?:akun\s+)?([a-z0-9\s.&-]+?)\s+ke\s+(?:akun\s+)?([a-z0-9\s.&-]+?)\s+(?:sebesar\s+)?(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)(?:\s+(?:hari\s+ini|kemarin))?$/i
+      )
+    : null;
+
+  if (transferPatternA || transferPatternB) {
+    const rawAmt = transferPatternA ? transferPatternA[1] : transferPatternB![3];
+    const rawFrom = (transferPatternA ? transferPatternA[2] : transferPatternB![1]).trim();
+    const rawTo = (transferPatternA ? transferPatternA[3] : transferPatternB![2]).trim();
+    const amount = parseIndonesianAmount(rawAmt);
+    const fromMatched = matchKnownAccountInPhrase(rawFrom, working) || rawFrom;
+    const toMatched = matchKnownAccountInPhrase(rawTo, working) || rawTo;
+
+    if (
+      amount > 0 &&
+      fromMatched.length <= 25 &&
+      toMatched.length <= 25 &&
+      fromMatched.toLowerCase() !== toMatched.toLowerCase()
+    ) {
+      const exec = executeFinanceToolCall(
+        'transfer_between_accounts',
+        { fromAccount: fromMatched, toAccount: toMatched, amount, date: parsedDate },
+        finance,
+        working
+      );
+      if (exec.response.ok) {
+        return {
+          reply: formatExecutedToolSummary([
+            { name: 'transfer_between_accounts', args: {}, result: exec },
+          ]),
+          actions: exec.badge ? [exec.badge] : [],
+        };
+      }
+    }
+  }
+
+  // 6A. Create Savings Goal: "buat/buatin/tambah target tabungan <name> <amount> [deadline]"
+  const createGoalMatch = trimmed.match(
+    /^(?:tolong\s+)?(?:buat|buatin|buatkan|bikin|bikinin|tambah|tambahkan)\s+(?:target\s*(?:tabungan)?|goal)\s+(.+)/i
+  );
+  if (createGoalMatch && amountMatches.length === 1) {
+    const rest = createGoalMatch[1].trim();
+    const amtToken = amountMatches[0];
+    const removeDeadline = /\b(tanpa\s*batas|fleksibel)\b/i.test(rest);
+    const deadlineMatch = rest.match(
+      /\b(20\d{2}-\d{2}-\d{2}|bulan\s+depan|tahun\s+depan|(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|mar|apr|jun|jul|agu|ags|sep|sept|okt|des)\s+20\d{2})\b/i
+    );
+    const deadlineIso =
+      !removeDeadline && deadlineMatch
+        ? parseIndonesianDateOrDeadline(deadlineMatch[1], todayIso, {
+            asDeadline: true,
+            fallbackToday: false,
+          })
+        : '';
+
+    const accMatch = rest.match(/\b(?:di|ke|pakai|akun)\s+([a-z0-9\s.&-]+)$/i);
+    const detectedAcc = accMatch ? matchKnownAccountInPhrase(accMatch[1], working) : null;
+
+    let cleanGoalName = rest
+      .replace(amtToken.raw, '')
+      .replace(/\b(tanpa\s*batas(?:\s*waktu)?|fleksibel)\b/gi, '')
+      .replace(/\b(?:sebesar|nominal|target|senilai|tenggat|deadline|sampai|hingga)\b/gi, '');
+    if (deadlineMatch) cleanGoalName = cleanGoalName.replace(deadlineMatch[0], '');
+    if (detectedAcc && accMatch) cleanGoalName = cleanGoalName.replace(accMatch[0], '');
+    cleanGoalName = toTitleCaseWords(cleanGoalName.replace(/\s+/g, ' ').trim());
+
+    if (cleanGoalName.length >= 2 && amtToken.value > 0) {
+      const exec = executeFinanceToolCall(
+        'create_savings_goal',
+        {
+          goalName: cleanGoalName,
+          targetAmount: amtToken.value,
+          removeDeadline,
+          ...(deadlineIso ? { deadline: deadlineIso } : {}),
+          ...(detectedAcc ? { accountName: detectedAcc } : {}),
+        },
+        finance,
+        working
+      );
+      if (exec.response.ok) {
+        return {
+          reply: formatExecutedToolSummary([
+            { name: 'create_savings_goal', args: {}, result: exec },
+          ]),
+          actions: exec.badge ? [exec.badge] : [],
+        };
+      }
+    }
+  }
+
+  // 6B. Top-up / Nabung to existing Savings Goal: "nabung/alokasi <amount> ke <goal>"
+  const topupGoalMatch = trimmed.match(
+    /^(?:tolong\s+)?(?:nabung|menabung|tabung|setor(?:\s+tabungan)?|alokasi|alokasikan|masukkan)\s+(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)\s+(?:ke|untuk)\s+(?:target\s*(?:tabungan)?\s*)?(.+)/i
+  );
+  if (topupGoalMatch) {
+    const addAmount = parseIndonesianAmount(topupGoalMatch[1]);
+    let goalHint = topupGoalMatch[2].trim();
+    const srcMatch = goalHint.match(/\b(?:dari|pakai|via)\s+([a-z0-9\s.&-]+)$/i);
+    const srcAcc = srcMatch ? matchKnownAccountInPhrase(srcMatch[1], working) : null;
+    if (srcAcc && srcMatch) {
+      goalHint = goalHint.replace(srcMatch[0], '').trim();
+    }
+    const matchedGoal = fuzzyMatchGoal(goalHint, working.goalsProgress);
+    if (matchedGoal && addAmount > 0) {
+      const exec = executeFinanceToolCall(
+        'update_savings_goal',
+        {
+          goalName: matchedGoal.name,
+          addAmount,
+          ...(srcAcc ? { accountName: srcAcc } : {}),
+        },
+        finance,
+        working
+      );
+      if (exec.response.ok) {
+        return {
+          reply: formatExecutedToolSummary([
+            { name: 'update_savings_goal', args: {}, result: exec },
+          ]),
+          actions: exec.badge ? [exec.badge] : [],
+        };
+      }
+    }
+  }
+
+  // 7. Add Transaction (direct imperative verb + explicit single amount)
+  const isDirectTxCommand =
+    /^(?:tolong\s+)?(?:catat|tambah|tambahkan|input|masukkan|beli|bayar|jajan|makan|minum|isi|top\s*up|pengeluaran|pemasukan|terima|dapat|gaji|gajian|bonus)\b/i.test(
+      trimmed
+    );
+
+  if (isDirectTxCommand && amountMatches.length === 1) {
+    const amtToken = amountMatches[0];
+    const isIncome =
+      /\b(pemasukan|gaji|gajian|bonus|honor|terima|dapat|penjualan|freelance|komisi|uang\s+saku)\b/i.test(
+        lower
+      );
+    const isSavings = /\b(tabungan|nabung|setor\s+tabungan)\b/i.test(lower);
+    const isWant =
+      !isIncome &&
+      !isSavings &&
+      /\b(kopi|coffee|boba|jajan|snack|kafe|cafe|nongkrong|hiburan|nonton|bioskop|game|skincare|kosmetik|shopee|tokopedia)\b/i.test(
+        lower
+      );
+    const txType = isIncome
+      ? 'Pemasukan'
+      : isSavings
+        ? 'Tabungan'
+        : isWant
+          ? 'Keinginan'
+          : 'Kebutuhan';
+
+    const accClauseMatch = trimmed.match(
+      /\b(?:pakai|via|dari|lewat|dengan|ke|akun)\s+([a-z0-9.\s&-]+?)(?=\s+(?:hari\s+ini|kemarin|kategori|$)|$)/i
+    );
+    const matchedAccount =
+      (accClauseMatch ? matchKnownAccountInPhrase(accClauseMatch[1], working) : null) ||
+      matchKnownAccountInPhrase(trimmed, working) ||
+      (isSavings ? 'SeaBank' : 'Cash');
+
+    let descRaw = trimmed
+      .replace(
+        /^(?:tolong\s+)?(?:catat|tambah|tambahkan|input|masukkan)\s+(?:transaksi\s+)?(?:pengeluaran|pemasukan|setoran\s+tabungan)?\s*/i,
+        ''
+      )
+      .replace(/^(?:pengeluaran|pemasukan)\s+/i, '')
+      .replace(amtToken.raw, '')
+      .replace(/\b(?:sebesar|senilai|nominal|rp\.?)\b/gi, '')
+      .replace(/\b(?:hari\s+ini|kemarin)\b/gi, '');
+
+    if (accClauseMatch && matchKnownAccountInPhrase(accClauseMatch[1], working)) {
+      descRaw = descRaw.replace(accClauseMatch[0], '');
+    }
+
+    const category = isIncome
+      ? inferFastIncomeCategory(lower)
+      : isSavings
+        ? 'Tabungan'
+        : inferFastExpenseCategory(lower);
+
+    const cleanedDesc = toTitleCaseWords(descRaw.replace(/\s+/g, ' ').trim());
+    const finalDescription =
+      cleanedDesc ||
+      (isIncome
+        ? category
+        : isSavings
+          ? `Setor Tabungan ${matchedAccount}`
+          : category);
+
+    const exec = executeFinanceToolCall(
+      'add_transaction',
+      {
+        description: finalDescription,
+        amount: amtToken.value,
+        type: txType,
+        category,
+        account: matchedAccount,
+        date: parsedDate,
+      },
+      finance,
+      working
+    );
+
+    if (exec.response.ok) {
+      return {
+        reply: formatExecutedToolSummary([{ name: 'add_transaction', args: {}, result: exec }]),
+        actions: exec.badge ? [exec.badge] : [],
+      };
+    }
+  }
+
+  return null;
+}
+
 export async function sendFinanceAssistantMessage(params: {
   userMessage: string;
   history: GeminiContent[];
@@ -1531,7 +2159,7 @@ export async function sendFinanceAssistantMessage(params: {
 }): Promise<{
   reply: string;
   actions: string[];
-  mode: 'gemini';
+  mode: 'gemini' | 'fast';
   updatedHistory: GeminiContent[];
 }> {
   const { userMessage, history, finance } = params;
@@ -1548,94 +2176,102 @@ export async function sendFinanceAssistantMessage(params: {
     budgets: [...finance.budgets],
   };
 
+  // 1. Safe Instant Local Fast-Path (< 50ms, zero network wait)
+  const fastResult = tryRunInstantFastPath(trimmed, finance, working);
+  if (fastResult) {
+    const nextHistory: GeminiContent[] = [
+      ...history.slice(-10),
+      { role: 'user', parts: [{ text: trimmed }] },
+      { role: 'model', parts: [{ text: fastResult.reply }] },
+    ];
+    return {
+      reply: fastResult.reply,
+      actions: fastResult.actions,
+      mode: 'fast',
+      updatedHistory: nextHistory,
+    };
+  }
+
   const workingHistory: GeminiContent[] = [
-    ...history.slice(-14),
+    ...history.slice(-6),
     { role: 'user', parts: [{ text: trimmed }] },
   ];
 
   const actionBadges: string[] = [];
 
-  for (let round = 0; round < 4; round += 1) {
-    const response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: workingHistory,
-        financialContext: buildFinancialContextSnapshot(finance),
-        todayIso,
-      }),
+  const response = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: workingHistory,
+      financialContext: buildFinancialContextSnapshot(finance),
+      todayIso,
+    }),
+  });
+
+  if (!response.ok) {
+    let errMessage = `HTTP ${response.status}`;
+    try {
+      const errJson = (await response.json()) as {
+        error?: string;
+        code?: string;
+        status?: number;
+      };
+      if (errJson.error) {
+        errMessage = `[HTTP ${errJson.status || response.status}] ${errJson.error}`;
+      }
+    } catch {
+      const textBody = await response.text().catch(() => '');
+      if (textBody) errMessage = `[HTTP ${response.status}] ${textBody.slice(0, 240)}`;
+    }
+    throw new Error(errMessage);
+  }
+
+  const data = (await response.json()) as {
+    type: 'tool_calls' | 'text';
+    functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
+    modelContent?: GeminiContent | null;
+    reply?: string;
+  };
+
+  // 2. Single round-trip tool execution: execute optimistically and render structured Indonesian confirmation immediately
+  if (
+    data.type === 'tool_calls' &&
+    Array.isArray(data.functionCalls) &&
+    data.functionCalls.length > 0
+  ) {
+    if (data.modelContent) {
+      workingHistory.push(data.modelContent);
+    } else {
+      workingHistory.push({
+        role: 'model',
+        parts: data.functionCalls.map((fc) => ({
+          functionCall: { id: fc.id, name: fc.name, args: fc.args },
+        })),
+      });
+    }
+
+    const executedItems: ExecutedToolSummaryItem[] = [];
+    const functionResponseParts: GeminiContentPart[] = data.functionCalls.map((fc) => {
+      const args = fc.args || {};
+      const result = executeFinanceToolCall(fc.name, args, finance, working);
+      if (result.badge) {
+        actionBadges.push(result.badge);
+      }
+      executedItems.push({ name: fc.name, args, result });
+      return {
+        functionResponse: {
+          ...(fc.id ? { id: fc.id } : {}),
+          name: fc.name,
+          response: result.response,
+        },
+      };
     });
 
-    if (!response.ok) {
-      let errMessage = `HTTP ${response.status}`;
-      try {
-        const errJson = (await response.json()) as {
-          error?: string;
-          code?: string;
-          status?: number;
-        };
-        if (errJson.error) {
-          errMessage = `[HTTP ${errJson.status || response.status}] ${errJson.error}`;
-        }
-      } catch {
-        const textBody = await response.text().catch(() => '');
-        if (textBody) errMessage = `[HTTP ${response.status}] ${textBody.slice(0, 240)}`;
-      }
-      throw new Error(errMessage);
-    }
-
-    const data = (await response.json()) as {
-      type: 'tool_calls' | 'text';
-      functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
-      modelContent?: GeminiContent | null;
-      reply?: string;
-    };
-
-    if (
-      data.type === 'tool_calls' &&
-      Array.isArray(data.functionCalls) &&
-      data.functionCalls.length > 0
-    ) {
-      if (data.modelContent) {
-        workingHistory.push(data.modelContent);
-      } else {
-        workingHistory.push({
-          role: 'model',
-          parts: data.functionCalls.map((fc) => ({
-            functionCall: { id: fc.id, name: fc.name, args: fc.args },
-          })),
-        });
-      }
-
-      const functionResponseParts: GeminiContentPart[] = data.functionCalls.map((fc) => {
-        const result = executeFinanceToolCall(fc.name, fc.args || {}, finance, working);
-        if (result.badge) {
-          actionBadges.push(result.badge);
-        }
-        return {
-          functionResponse: {
-            ...(fc.id ? { id: fc.id } : {}),
-            name: fc.name,
-            response: result.response,
-          },
-        };
-      });
-
-      workingHistory.push({
-        role: 'user',
-        parts: functionResponseParts,
-      });
-      continue;
-    }
-
-    const replyText =
-      (data.reply || '').trim() ||
-      (actionBadges.length > 0
-        ? 'Perubahan data keuangan telah berhasil diterapkan.'
-        : 'Saya siap membantu mengelola keuangan Anda.');
-
+    const replyText = formatExecutedToolSummary(executedItems, data.reply);
     workingHistory.push(
-      data.modelContent || { role: 'model', parts: [{ text: replyText }] }
+      { role: 'user', parts: functionResponseParts },
+      { role: 'model', parts: [{ text: replyText }] }
     );
 
     return {
@@ -1646,11 +2282,15 @@ export async function sendFinanceAssistantMessage(params: {
     };
   }
 
+  const replyText =
+    (data.reply || '').trim() || 'Saya siap membantu mengelola keuangan Anda.';
+
+  workingHistory.push(
+    data.modelContent || { role: 'model', parts: [{ text: replyText }] }
+  );
+
   return {
-    reply:
-      actionBadges.length > 0
-        ? 'Semua perubahan data keuangan Anda telah berhasil diproses.'
-        : 'Permintaan membutuhkan terlalu banyak langkah. Silakan coba sederhanakan instruksi Anda.',
+    reply: replyText,
     actions: actionBadges,
     mode: 'gemini',
     updatedHistory: workingHistory,

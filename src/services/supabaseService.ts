@@ -304,13 +304,15 @@ export async function fetchUserTransactionsFromSupabase(userId: string): Promise
   }
 }
 
-export async function saveUserTransactionsToSupabase(userId: string, txs: Transaction[]): Promise<void> {
+export async function saveUserTransactionsToSupabase(
+  userId: string,
+  txs: Transaction[]
+): Promise<{ ok: boolean; error?: string }> {
   saveUserTransactions(userId, txs); // sinkron ke local cache
   saveLocalReceiptMetaMap(userId, txs);
-  if (USE_LOCAL_FALLBACK) return;
+  if (USE_LOCAL_FALLBACK) return { ok: true };
 
   try {
-    // Untuk kesederhanaan sinkronisasi massal, kita upsert row by row atau sync
     const rows = txs.map((t) => ({
       user_id: userId,
       tanggal: t.tanggal,
@@ -328,12 +330,24 @@ export async function saveUserTransactionsToSupabase(userId: string, txs: Transa
     }));
 
     // Hapus data lama user ini lalu masukkan batch baru
-    await supabase.from('transactions').delete().eq('user_id', userId);
-    if (rows.length > 0) {
-      await supabase.from('transactions').insert(rows);
+    const { error: delError } = await supabase
+      .from('transactions')
+      .delete()
+      .eq('user_id', userId);
+    if (delError) {
+      return { ok: false, error: delError.message };
     }
+    if (rows.length > 0) {
+      const { error: insError } = await supabase.from('transactions').insert(rows);
+      if (insError) {
+        return { ok: false, error: insError.message };
+      }
+    }
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron transaksi ke Supabase';
     console.error('Gagal sync transaksi ke Supabase:', err);
+    return { ok: false, error: message };
   }
 }
 
@@ -363,9 +377,12 @@ export async function fetchUserAccountsFromSupabase(userId: string): Promise<Acc
   }
 }
 
-export async function saveUserAccountsToSupabase(userId: string, accs: Account[]): Promise<void> {
+export async function saveUserAccountsToSupabase(
+  userId: string,
+  accs: Account[]
+): Promise<{ ok: boolean; error?: string }> {
   saveUserAccounts(userId, accs);
-  if (USE_LOCAL_FALLBACK) return;
+  if (USE_LOCAL_FALLBACK) return { ok: true };
 
   try {
     const rows = accs.map((a) => ({
@@ -377,12 +394,24 @@ export async function saveUserAccountsToSupabase(userId: string, accs: Account[]
       note: a.note || null,
     }));
 
-    await supabase.from('accounts').delete().eq('user_id', userId);
-    if (rows.length > 0) {
-      await supabase.from('accounts').upsert(rows);
+    const { error: delError } = await supabase
+      .from('accounts')
+      .delete()
+      .eq('user_id', userId);
+    if (delError) {
+      return { ok: false, error: delError.message };
     }
+    if (rows.length > 0) {
+      const { error: upsertError } = await supabase.from('accounts').upsert(rows);
+      if (upsertError) {
+        return { ok: false, error: upsertError.message };
+      }
+    }
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron akun ke Supabase';
     console.error('Gagal sync akun ke Supabase:', err);
+    return { ok: false, error: message };
   }
 }
 
@@ -411,9 +440,12 @@ export async function fetchUserSavingsGoalsFromSupabase(userId: string): Promise
   }
 }
 
-export async function saveUserSavingsGoalsToSupabase(userId: string, goals: SavingsGoal[]): Promise<void> {
+export async function saveUserSavingsGoalsToSupabase(
+  userId: string,
+  goals: SavingsGoal[]
+): Promise<{ ok: boolean; error?: string }> {
   saveUserSavingsGoals(userId, goals);
-  if (USE_LOCAL_FALLBACK) return;
+  if (USE_LOCAL_FALLBACK) return { ok: true };
 
   try {
     const rows = goals.map((g) => ({
@@ -426,12 +458,24 @@ export async function saveUserSavingsGoalsToSupabase(userId: string, goals: Savi
       target_date: g.targetDate,
     }));
 
-    await supabase.from('savings_goals').delete().eq('user_id', userId);
-    if (rows.length > 0) {
-      await supabase.from('savings_goals').upsert(rows);
+    const { error: delError } = await supabase
+      .from('savings_goals')
+      .delete()
+      .eq('user_id', userId);
+    if (delError) {
+      return { ok: false, error: delError.message };
     }
+    if (rows.length > 0) {
+      const { error: upsertError } = await supabase.from('savings_goals').upsert(rows);
+      if (upsertError) {
+        return { ok: false, error: upsertError.message };
+      }
+    }
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron target tabungan ke Supabase';
     console.error('Gagal sync savings goals ke Supabase:', err);
+    return { ok: false, error: message };
   }
 }
 

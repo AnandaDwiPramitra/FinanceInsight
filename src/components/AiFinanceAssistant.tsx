@@ -332,6 +332,7 @@ export const AiFinanceAssistant: React.FC = () => {
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const voiceTranscriptRef = useRef<string>('');
   const autoSubmittedVoiceRef = useRef<boolean>(false);
+  const lastWarmupAtRef = useRef<number>(0);
 
   const financeHandle: FinanceAssistantHandle = useMemo(
     () => ({
@@ -375,6 +376,13 @@ export const AiFinanceAssistant: React.FC = () => {
 
   useEffect(() => {
     if (isOpen) {
+      const now = Date.now();
+      if (now - lastWarmupAtRef.current > 30_000) {
+        lastWarmupAtRef.current = now;
+        void fetch('/api/chat', { method: 'OPTIONS' }).catch(() => {
+          // ignore warm-up ping failure
+        });
+      }
       const timer = window.setTimeout(() => {
         inputRef.current?.focus();
       }, 120);

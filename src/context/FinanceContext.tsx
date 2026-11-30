@@ -14,7 +14,10 @@ import {
   getLastImportSummary,
   resetUserDemoData,
   saveLastImportSummary,
+  saveUserAccounts,
   saveUserCategories,
+  saveUserSavingsGoals,
+  saveUserTransactions,
 } from '../services/storageService';
 import {
   fetchUserTransactionsFromSupabase,
@@ -67,6 +70,7 @@ import { computeMovingAveragePrediction } from '../utils/prediction';
 import { validateFinanceDataset } from '../utils/validation';
 import { formatMoney, getMonthLabel, MONTH_LOOKUP } from '../utils/formatMoney';
 import { useAuth } from './AuthContext';
+import { useToast } from './ToastContext';
 
 export const STANDARD_EXPENSE_CATEGORIES: string[] = [
   'Makanan & Minuman',
@@ -633,6 +637,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const savingsGoalTxMapRef = useRef<Record<string, number[]>>(savingsGoalTxMap);
   const expenseCategoriesRef = useRef<string[]>(expenseCategories);
   const incomeCategoriesRef = useRef<string[]>(incomeCategories);
+  const { showToast } = useToast();
 
   const categories = useMemo(
     () => dedupeSimple([...expenseCategories, ...incomeCategories]),
@@ -764,29 +769,77 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const persistTransactions = useCallback(
     (next: Transaction[]) => {
+      const prev = transactionsRef.current;
       transactionsRef.current = next;
       setTransactions(next);
-      if (user) saveUserTransactionsToSupabase(user.id, next);
+      if (user) {
+        void saveUserTransactionsToSupabase(user.id, next).then((res) => {
+          if (!res.ok) {
+            if (transactionsRef.current === next) {
+              transactionsRef.current = prev;
+              setTransactions(prev);
+              saveUserTransactions(user.id, prev);
+            }
+            showToast({
+              type: 'error',
+              title: 'Gagal menyimpan transaksi ke Supabase',
+              description: res.error || 'Perubahan dikembalikan ke kondisi sebelumnya.',
+            });
+          }
+        });
+      }
     },
-    [user]
+    [user, showToast]
   );
 
   const persistAccounts = useCallback(
     (next: Account[]) => {
+      const prev = accountsRef.current;
       accountsRef.current = next;
       setAccounts(next);
-      if (user) saveUserAccountsToSupabase(user.id, next);
+      if (user) {
+        void saveUserAccountsToSupabase(user.id, next).then((res) => {
+          if (!res.ok) {
+            if (accountsRef.current === next) {
+              accountsRef.current = prev;
+              setAccounts(prev);
+              saveUserAccounts(user.id, prev);
+            }
+            showToast({
+              type: 'error',
+              title: 'Gagal menyimpan akun ke Supabase',
+              description: res.error || 'Perubahan dikembalikan ke kondisi sebelumnya.',
+            });
+          }
+        });
+      }
     },
-    [user]
+    [user, showToast]
   );
 
   const persistSavingsGoals = useCallback(
     (next: SavingsGoal[]) => {
+      const prev = savingsGoalsRef.current;
       savingsGoalsRef.current = next;
       setSavingsGoals(next);
-      if (user) saveUserSavingsGoalsToSupabase(user.id, next);
+      if (user) {
+        void saveUserSavingsGoalsToSupabase(user.id, next).then((res) => {
+          if (!res.ok) {
+            if (savingsGoalsRef.current === next) {
+              savingsGoalsRef.current = prev;
+              setSavingsGoals(prev);
+              saveUserSavingsGoals(user.id, prev);
+            }
+            showToast({
+              type: 'error',
+              title: 'Gagal menyimpan target tabungan ke Supabase',
+              description: res.error || 'Perubahan dikembalikan ke kondisi sebelumnya.',
+            });
+          }
+        });
+      }
     },
-    [user]
+    [user, showToast]
   );
 
   const persistBudgets = useCallback(
