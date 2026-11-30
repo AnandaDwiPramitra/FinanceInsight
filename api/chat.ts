@@ -6,7 +6,7 @@ const FALLBACK_MODELS = [
   'gemini-3.8-pro',
 ] as const;
 
-const RETRY_DELAY_MS = 400;
+const RETRY_DELAY_MS = 650;
 
 function extractGeminiErrorDetails(err: unknown): {
   httpStatus: number;
@@ -43,7 +43,8 @@ function extractGeminiErrorDetails(err: unknown): {
   const isRetryable =
     httpStatus === 503 ||
     httpStatus === 429 ||
-    /UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(`${code} ${message}`);
+    httpStatus === 404 ||
+    /UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND/i.test(`${code} ${message}`);
 
   return {
     httpStatus,
