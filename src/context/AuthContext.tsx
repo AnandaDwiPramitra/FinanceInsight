@@ -301,11 +301,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!res.ok) {
       return { ok: false, error: res.error || 'Gagal memperbarui password.' };
     }
-    if (res.user) {
-      seedUserFinanceData(res.user.id, Boolean(res.user.isDemo));
-      setUser(res.user);
-    }
+    // JANGAN auto-login setelah reset: sesi recovery dari link email
+    // adalah sesi sementara yang harus diakhiri. User WAJIB login ulang
+    // manual dengan password barunya — halaman login menampilkan pesan
+    // sukses dan form login biasa. Dulu, user langsung dilempar ke
+    // dashboard tanpa login ulang, sehingga tidak jelas apakah password
+    // baru benar-benar bisa dipakai untuk login.
     setIsPasswordRecovery(false);
+    setCurrentUser(null);
+    setUser(null);
+    try {
+      await supabaseLogout();
+    } catch {
+      // Abaikan jika sesi sudah berakhir
+    }
     return { ok: true };
   }, []);
 
