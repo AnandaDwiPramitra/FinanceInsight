@@ -188,6 +188,73 @@ function getLastDayOfMonthIso(year: number, month1To12: number): string {
   return `${year}-${String(month1To12).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
 
+function formatMonthYearIndonesian(isoDate: string): string {
+  const dt = new Date(`${isoDate}T00:00:00Z`);
+  if (isNaN(dt.getTime())) return isoDate;
+  return dt.toLocaleDateString('id-ID', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function buildPastDeadlineRejectionMessage(pastDeadlineIso: string, todayIso: string): string {
+  const pastLabel = formatMonthYearIndonesian(pastDeadlineIso);
+  const currentMonthLabel = formatMonthYearIndonesian(todayIso);
+  const todayDate = new Date(`${todayIso}T00:00:00Z`);
+  const nextMonthDate = new Date(
+    Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + 1, 1)
+  );
+  const nextMonthLabel = formatMonthYearIndonesian(nextMonthDate.toISOString().slice(0, 10));
+
+  return `Target tabungan untuk ${pastLabel} tidak bisa dibuat karena tanggal tersebut (${pastDeadlineIso}) sudah berlalu. Mau coba buat target tabungan untuk bulan ini (${currentMonthLabel}) atau bulan depan (${nextMonthLabel})?`;
+}
+
+const GENERIC_GOAL_NAMES = new Set([
+  'bulan',
+  'tahun',
+  'minggu',
+  'hari',
+  'target',
+  'tabungan',
+  'target tabungan',
+  'target tabungan baru',
+  'goal',
+  'untuk',
+  'buat',
+  'ini',
+  'depan',
+  'akhir',
+  'sampai',
+  'hingga',
+  'tanggal',
+]);
+
+function normalizeSavingsGoalName(rawName: string, deadlineIso: string, todayIso: string): string {
+  let clean = (rawName || '').trim();
+  clean = clean
+    .replace(
+      /\b(?:bulan\s+|akhir\s+|pertengahan\s+|awal\s+)?(januari|january|jan|februari|february|feb|maret|march|mar|april|apr|mei|may|juni|june|jun|juli|july|jul|agustus|august|agu|ags|aug|september|sept|sep|oktober|october|okt|oct|november|nov|desember|december|des|dec)(?:\s+\d{4})?\b/gi,
+      ''
+    )
+    .replace(/\b20\d{2}-\d{2}-\d{2}\b/g, '')
+    .replace(/\b20\d{2}\b/g, '')
+    .replace(
+      /\b(?:akhir\s+bulan|bulan\s+ini|bulan\s+depan|tahun\s+ini|tahun\s+depan|minggu\s+depan|hari\s+ini|besok|lusa)\b/gi,
+      ''
+    )
+    .replace(/\b(?:untuk|buat|nama|target|tabungan|sebesar|nominal|senilai|tenggat|deadline|sampai|hingga|pada|di)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!clean || clean.length < 2 || GENERIC_GOAL_NAMES.has(clean.toLowerCase())) {
+    const refIso = deadlineIso || todayIso;
+    return `Tabungan ${formatMonthYearIndonesian(refIso)}`;
+  }
+
+  return toTitleCaseWords(clean);
+}
+
 function parseIndonesianDateOrDeadline(
   raw: unknown,
   todayIso: string,
@@ -223,6 +290,9 @@ function parseIndonesianDateOrDeadline(
   }
   if (/\blusa\b/.test(lower)) {
     return new Date(todayDate.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+  }
+  if (/\bbulan\s*ini\b|\bthis\s*month\b/.test(lower)) {
+    return getLastDayOfMonthIso(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + 1);
   }
   if (/\bbulan\s*depan\b|\bnext\s*month\b/.test(lower)) {
     const nextYear =
@@ -965,7 +1035,6 @@ function executeFinanceToolCall(
       if (existing) {
         const curBal = getAccountBalanceFromWorking(existing.name, working);
         if (initialBalance > 0 && curBal !== initialBalance) {
-          // Adjust existing account balance if user asked to create with a specific balance
           return executeFinanceToolCall(
             'update_account_balance',
             { accountName: existing.name, balance: initialBalance },
@@ -1133,7 +1202,6 @@ function executeFinanceToolCall(
     }
 
     case 'create_savings_goal': {
-      const goalName = String(args.goalName || '').trim() || 'Target Tabungan Baru';
       const targetAmount = parseIndonesianAmount(args.targetAmount);
       if (targetAmount <= 0) {
         return {
@@ -1148,6 +1216,22 @@ function executeFinanceToolCall(
             asDeadline: true,
             fallbackToday: false,
           });
+
+      // Validasi universal tanggal masa lalu untuk seluruh jalur (Fast-Path maupun Gemini Tool Call)
+      if (!removeDeadline && validDeadline && validDeadline < today) {
+        return {
+          response: {
+            ok: false,
+            error: buildPastDeadlineRejectionMessage(validDeadline, today),
+          },
+        };
+      }
+
+      const goalName = normalizeSavingsGoalName(
+        String(args.goalName || ''),
+        validDeadline,
+        today
+      );
       const currentAmount =
         args.currentAmount !== undefined ? parseIndonesianAmount(args.currentAmount) : 0;
       const accountNameRaw =
@@ -1209,6 +1293,16 @@ function executeFinanceToolCall(
             asDeadline: true,
             fallbackToday: false,
           });
+
+      if (!removeDeadline && validDeadline && validDeadline < today) {
+        return {
+          response: {
+            ok: false,
+            error: buildPastDeadlineRejectionMessage(validDeadline, today),
+          },
+        };
+      }
+
       const accountObj =
         typeof args.accountName === 'string' && args.accountName.trim()
           ? resolveOrCreateAccount(args.accountName.trim(), finance, working)
@@ -1622,7 +1716,7 @@ function extractExplicitAmountMatches(text: string): Array<{ raw: string; value:
     const standaloneDigits = m[4];
     if (standaloneDigits && !raw.includes('.')) {
       const n = Number(standaloneDigits);
-      if (n >= 2020 && n <= 2035) continue; // likely a year like 2026
+      if (n >= 2020 && n <= 2035) continue;
     }
     const val = parseIndonesianAmount(raw);
     if (val >= 100) {
@@ -2131,7 +2225,7 @@ function tryRunInstantFastPath(
     const amtToken = amountMatches[0];
     const removeDeadline = /\b(tanpa\s*batas|fleksibel)\b/i.test(rest);
     const deadlineMatch = rest.match(
-      /\b(20\d{2}-\d{2}-\d{2}|bulan\s+depan|tahun\s+depan|(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|mar|apr|jun|jul|agu|ags|sep|sept|okt|des)\s+20\d{2})\b/i
+      /\b(20\d{2}-\d{2}-\d{2}|bulan\s+ini|bulan\s+depan|tahun\s+depan|(?:bulan\s+)?(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|mar|apr|jun|jul|agu|ags|sep|sept|okt|des)(?:\s+20\d{2})?)\b/i
     );
     const deadlineIso =
       !removeDeadline && deadlineMatch
@@ -2144,23 +2238,19 @@ function tryRunInstantFastPath(
     const accMatch = rest.match(/\b(?:di|ke|pakai|akun)\s+([a-z0-9\s.&-]+)$/i);
     const detectedAcc = accMatch ? matchKnownAccountInPhrase(accMatch[1], working) : null;
 
-    let cleanGoalName = rest
+    let rawGoalName = rest
       .replace(amtToken.raw, '')
-      .replace(/\b(tanpa\s*batas(?:\s*waktu)?|fleksibel)\b/gi, '')
-      .replace(/\b(?:sebesar|nominal|target|senilai|tenggat|deadline|sampai|hingga)\b/gi, '');
-    if (deadlineMatch) cleanGoalName = cleanGoalName.replace(deadlineMatch[0], '');
-    if (detectedAcc && accMatch) cleanGoalName = cleanGoalName.replace(accMatch[0], '');
-    cleanGoalName = cleanGoalName
-      .replace(/^(?:untuk|buat|nama)\s+/i, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    cleanGoalName = toTitleCaseWords(cleanGoalName);
+      .replace(/\b(tanpa\s*batas(?:\s*waktu)?|fleksibel)\b/gi, '');
+    if (deadlineMatch) rawGoalName = rawGoalName.replace(deadlineMatch[0], '');
+    if (detectedAcc && accMatch) rawGoalName = rawGoalName.replace(accMatch[0], '');
 
-    if (cleanGoalName.length >= 2 && amtToken.value > 0) {
+    const normalizedGoalName = normalizeSavingsGoalName(rawGoalName, deadlineIso, todayIso);
+
+    if (amtToken.value > 0) {
       const exec = executeFinanceToolCall(
         'create_savings_goal',
         {
-          goalName: cleanGoalName,
+          goalName: normalizedGoalName,
           targetAmount: amtToken.value,
           removeDeadline,
           ...(deadlineIso ? { deadline: deadlineIso } : {}),
@@ -2175,6 +2265,12 @@ function tryRunInstantFastPath(
             { name: 'create_savings_goal', args: {}, result: exec },
           ]),
           actions: exec.badge ? [exec.badge] : [],
+        };
+      }
+      if (typeof exec.response.error === 'string' && exec.response.error) {
+        return {
+          reply: exec.response.error,
+          actions: [],
         };
       }
     }
