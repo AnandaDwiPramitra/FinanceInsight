@@ -108,12 +108,12 @@ export const LoginPage: React.FC = () => {
     setSubmitting(false);
 
     if (!res.ok) {
-      setError(res.error || 'Gagal mengirim link reset password.');
+      setError(res.error || 'Gagal mengirim link ubah password.');
       return;
     }
 
     setInfoMessage(
-      `Link reset password sudah dikirim ke ${cleanEmail}. Cek inbox atau folder spam email kamu lalu klik linknya untuk membuat password baru.`
+      `Link ubah password sudah dikirim ke ${cleanEmail}. Cek inbox atau folder spam email kamu lalu klik linknya untuk membuat password baru.`
     );
   };
 
@@ -140,12 +140,15 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    showToast({
-      type: 'success',
-      title: 'Password berhasil diperbarui',
-      description: 'Kamu langsung masuk ke dashboard dengan password barumu.',
-    });
-    navigate('/dashboard', { replace: true });
+    // TIDAK auto-login / auto-dashboard. Tampilkan info sukses di form
+    // login dan minta user login ulang manual dengan password barunya.
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setMode('login');
+    setInfoMessage(
+      'Password berhasil diubah. Silakan login lagi dengan password barumu.'
+    );
+    navigate('/login', { replace: true });
   };
 
   return (
@@ -250,10 +253,10 @@ export const LoginPage: React.FC = () => {
             <>
               <div>
                 <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
-                  Reset Password
+                  Ubah Password
                 </h2>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                  Masukkan email akunmu untuk menerima link reset password.
+                  Masukkan email akunmu untuk menerima link ubah password.
                 </p>
               </div>
 
@@ -301,7 +304,7 @@ export const LoginPage: React.FC = () => {
                   className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Mail className="h-4 w-4" />
-                  <span>{submitting ? 'Mengirim...' : 'Kirim Link Reset Password'}</span>
+                  <span>{submitting ? 'Mengirim...' : 'Kirim Link Ubah Password'}</span>
                 </button>
               </form>
 
@@ -333,6 +336,16 @@ export const LoginPage: React.FC = () => {
                   className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
                 >
                   {error}
+                </div>
+              )}
+
+              {infoMessage && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300 flex items-start gap-2.5"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{infoMessage}</span>
                 </div>
               )}
 
