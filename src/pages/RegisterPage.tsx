@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CreditCard, UserPlus } from 'lucide-react';
+import { CheckCircle2, CreditCard, UserPlus } from 'lucide-react';
+import { GoogleOAuthButton } from '../components/GoogleOAuthButton';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
 export const RegisterPage: React.FC = () => {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -14,11 +15,14 @@ export const RegisterPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [confirmationMessage, setConfirmationMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setConfirmationMessage('');
 
     if (!name.trim()) {
       setError('Nama wajib diisi.');
@@ -46,12 +50,36 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
+    if (res.requiresEmailConfirmation) {
+      setConfirmationMessage(
+        res.message ||
+          'Akun berhasil dibuat! Silakan cek inbox atau folder spam email kamu untuk mengonfirmasi akun sebelum login.'
+      );
+      showToast({
+        type: 'info',
+        title: 'Cek email kamu',
+        description: 'Klik link verifikasi di email untuk mengaktifkan akun.',
+      });
+      return;
+    }
+
     showToast({
       type: 'success',
       title: 'Registrasi berhasil',
-      description: 'Akun baru telah dibuat dengan ruang data terisolasi.',
+      description: 'Akun baru telah dibuat dan langsung siap digunakan.',
     });
     navigate('/dashboard');
+  };
+
+  const handleGoogleRegister = async () => {
+    setError('');
+    setConfirmationMessage('');
+    setGoogleSubmitting(true);
+    const res = await loginWithGoogle();
+    if (!res.ok) {
+      setGoogleSubmitting(false);
+      setError(res.error || 'Gagal menghubungkan ke akun Google.');
+    }
   };
 
   return (
@@ -85,6 +113,26 @@ export const RegisterPage: React.FC = () => {
               className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
             >
               {error}
+            </div>
+          )}
+
+          {confirmationMessage && (
+            <div
+              role="status"
+              className="rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300 space-y-2"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{confirmationMessage}</span>
+              </div>
+              <div className="pl-6">
+                <Link
+                  to="/login"
+                  className="text-xs font-semibold underline hover:opacity-80"
+                >
+                  Ke halaman Login
+                </Link>
+              </div>
             </div>
           )}
 
@@ -139,6 +187,7 @@ export const RegisterPage: React.FC = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimal 6 karakter"
                 required
+                minLength={6}
                 className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
               />
             </div>
@@ -157,19 +206,26 @@ export const RegisterPage: React.FC = () => {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Ulangi password"
                 required
+                minLength={6}
                 className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors"
+              disabled={submitting || googleSubmitting}
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
               <span>{submitting ? 'Mendaftarkan...' : 'Daftar'}</span>
             </button>
           </form>
+
+          <GoogleOAuthButton
+            onClick={handleGoogleRegister}
+            loading={googleSubmitting}
+            disabled={submitting}
+          />
 
           <p className="text-center text-sm text-zinc-600 dark:text-zinc-400">
             Sudah punya akun?{' '}

@@ -269,9 +269,9 @@ export const TransactionsPage: React.FC = () => {
 
       {/* Filter & Search Bar - Only rendered when transactions exist */}
       {transactions.length > 0 && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="relative md:col-span-2">
+        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 space-y-3 overflow-visible">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full overflow-visible">
+            <div className="relative flex-1 w-full">
               <Search className="h-4 w-4 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -285,11 +285,11 @@ export const TransactionsPage: React.FC = () => {
               />
             </div>
 
-            <div className="relative">
+            <div className="relative shrink-0 overflow-visible">
               <button
                 type="button"
                 onClick={() => setSortDropdownOpen((prev) => !prev)}
-                className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-between gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
+                className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-between gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <div className="flex items-center gap-2">
                   <ArrowUpDown className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
@@ -303,7 +303,7 @@ export const TransactionsPage: React.FC = () => {
                     }
                   </span>
                 </div>
-                <ChevronDown className="h-4 w-4 text-zinc-400" />
+                <ChevronDown className={`h-4 w-4 text-zinc-400 transition-transform ${sortDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {sortDropdownOpen && (
@@ -312,7 +312,7 @@ export const TransactionsPage: React.FC = () => {
                     className="fixed inset-0 z-20"
                     onClick={() => setSortDropdownOpen(false)}
                   />
-                  <div className="absolute right-0 mt-2 z-30 w-52 rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181B] shadow-lg py-1">
+                  <div className="absolute right-0 top-full mt-2 z-30 min-w-[200px] rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181B] shadow-lg py-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -320,7 +320,7 @@ export const TransactionsPage: React.FC = () => {
                         setSortDropdownOpen(false);
                         setCurrentPage(1);
                       }}
-                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] ${
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer ${
                         sortMode === 'date_desc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
                       }`}
                     >
@@ -334,7 +334,7 @@ export const TransactionsPage: React.FC = () => {
                         setSortDropdownOpen(false);
                         setCurrentPage(1);
                       }}
-                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] ${
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer ${
                         sortMode === 'date_asc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
                       }`}
                     >
@@ -348,7 +348,7 @@ export const TransactionsPage: React.FC = () => {
                         setSortDropdownOpen(false);
                         setCurrentPage(1);
                       }}
-                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] ${
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer ${
                         sortMode === 'created_desc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
                       }`}
                     >

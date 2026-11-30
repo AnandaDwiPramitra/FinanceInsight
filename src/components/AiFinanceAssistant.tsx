@@ -20,6 +20,7 @@ import {
   FinanceAssistantHandle,
   GeminiContent,
   saveScannedReceiptTransaction,
+  sanitizeAssistantPlainText,
   ScannedReceiptData,
   scanReceiptImage,
   sendFinanceAssistantMessage,
@@ -94,7 +95,7 @@ const QUICK_SUGGESTIONS = [
 const WELCOME_MESSAGE: ChatUiMessage = {
   id: 'welcome',
   role: 'assistant',
-  text: 'Halo! Saya siap membantu menganalisis pengeluaran, memantau progres tabungan, memindai foto struk/bon, mendengarkan perintah suara, hingga mengelola transaksi & akun Anda.',
+  text: 'Halo! Aku siap bantu cek pengeluaran, pantau target tabungan, scan foto struk, dengar perintah suara, sampai kelola transaksi & akunmu.',
   createdAt: new Date().toISOString(),
 };
 
@@ -544,9 +545,9 @@ export const AiFinanceAssistant: React.FC = () => {
           role: 'assistant',
           text:
             receipt.source === 'gemini' || (receipt.source === 'ocr' && receipt.amount > 0)
-              ? `Saya menemukan transaksi "${receipt.description}" sebesar ${formatMoney(receipt.amount)}. Periksa detail di bawah lalu klik Simpan Transaksi.`
+              ? `Aku nemuin transaksi "${receipt.description}" sebesar ${formatMoney(receipt.amount)}. Cek detail di bawah lalu klik Simpan Transaksi ya.`
               : receipt.notes ||
-                'Pratinjau struk siap. Periksa atau lengkapi nominal di bawah lalu klik Simpan Transaksi.',
+                'Pratinjau struk sudah siap. Cek atau lengkapi nominal di bawah lalu klik Simpan Transaksi ya.',
           receiptImageUrl: dataUrl,
           receiptDraft: receipt,
           receiptSaved: false,
@@ -625,7 +626,7 @@ export const AiFinanceAssistant: React.FC = () => {
         {
           id: `a-voice-unavail-${Date.now()}`,
           role: 'assistant',
-          text: 'Browser Anda belum mendukung input suara (Web Speech API). Silakan ketik perintah Anda atau gunakan Chrome/Edge terbaru.',
+          text: 'Browser kamu belum mendukung input suara (Web Speech API). Ketik pesan langsung atau pakai Chrome/Edge terbaru ya.',
           createdAt: new Date().toISOString(),
         },
       ]);
@@ -687,7 +688,7 @@ export const AiFinanceAssistant: React.FC = () => {
           {
             id: `a-voice-err-${Date.now()}`,
             role: 'assistant',
-            text: 'Pengenalan suara terhenti. Silakan coba rekam ulang atau ketik pesan Anda.',
+            text: 'Rekaman suara terhenti. Coba rekam ulang atau ketik pesanmu aja ya.',
             createdAt: new Date().toISOString(),
           },
         ]);
@@ -862,7 +863,7 @@ export const AiFinanceAssistant: React.FC = () => {
                       </div>
                     )}
 
-                    <span>{msg.text}</span>
+                    <span>{isUser ? msg.text : sanitizeAssistantPlainText(msg.text)}</span>
 
                     {msg.receiptDraft && (
                       <ReceiptDraftCard

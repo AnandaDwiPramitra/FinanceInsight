@@ -1,3 +1,4 @@
+import { DEFAULT_CASH_ACCOUNT } from '../data/initialData';
 import { Account, BudgetLimit, SavingsGoal, Transaction, User } from '../types/finance';
 import { isSupabaseConfigured, supabase, supabaseUrlError } from './supabaseClient';
 import {
@@ -20,6 +21,102 @@ import {
 
 const USE_LOCAL_FALLBACK = !isSupabaseConfigured && !supabaseUrlError;
 
+export function translateSupabaseAuthError(rawMessage: string): string {
+  const msg = (rawMessage || '').trim();
+  const lower = msg.toLowerCase();
+
+  if (!msg) return 'Terjadi kesalahan autentikasi. Coba lagi ya.';
+  if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
+    return 'Email atau password salah. Periksa kembali lalu coba lagi.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Email belum dikonfirmasi. Cek inbox atau folder spam email kamu ya.';
+  }
+  if (
+    lower.includes('user already registered') ||
+    lower.includes('already been registered') ||
+    lower.includes('already exists')
+  ) {
+    return 'Email ini sudah terdaftar. Silakan login atau klik Lupa password?.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Password minimal 6 karakter.';
+  }
+  if (lower.includes('new password should be different')) {
+    return 'Password baru harus berbeda dari password sebelumnya.';
+  }
+  if (lower.includes('unable to validate email') || lower.includes('invalid email')) {
+    return 'Format email tidak valid.';
+  }
+  if (
+    lower.includes('rate limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('only request this after')
+  ) {
+    return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi ya.';
+  }
+  if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
+    return 'Login Google belum diaktifkan di konfigurasi Supabase proyek ini.';
+  }
+  if (lower.includes('auth session missing') || lower.includes('session_not_found')) {
+    return 'Sesi reset password sudah kedaluwarsa. Silakan minta link reset baru.';
+  }
+  return msg;
+}
+
+export async function syncSupabaseAuthUser(authUser: {
+  id: string;
+  email?: string | null;
+  created_at?: string;
+  user_metadata?: Record<string, unknown>;
+}): Promise<User> {
+  const fallbackName =
+    (typeof authUser.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name) ||
+    (typeof authUser.user_metadata?.name === 'string' && authUser.user_metadata.name) ||
+    (authUser.email ? authUser.email.split('@')[0] : 'User');
+
+  let profileName = fallbackName;
+  let profileCreatedAt = authUser.created_at || new Date().toISOString();
+  let isDemo = false;
+
+  try {
+    const { data: profile } = await supabase
+      .from('users')
+      .select('name, created_at, is_demo')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    if (profile?.name) profileName = profile.name;
+    if (profile?.created_at) profileCreatedAt = profile.created_at;
+    if (typeof profile?.is_demo === 'boolean') isDemo = profile.is_demo;
+
+    if (!profile) {
+      await supabase.from('users').upsert({
+        id: authUser.id,
+        name: profileName,
+        email: (authUser.email || '').toLowerCase(),
+        password_hash: '',
+        created_at: profileCreatedAt,
+        is_demo: false,
+      });
+    }
+  } catch {
+    // Tetap gunakan metadata auth Supabase jika tabel users belum tersedia
+  }
+
+  const userObj: User = {
+    id: authUser.id,
+    name: profileName,
+    email: (authUser.email || '').toLowerCase(),
+    passwordHash: '',
+    createdAt: profileCreatedAt,
+    isDemo,
+  };
+
+  setCurrentUser(userObj);
+  return userObj;
+}
+
 export async function supabaseLogin(
   email: string,
   pass: string
@@ -28,6 +125,13 @@ export async function supabaseLogin(
     return { ok: false, error: supabaseUrlError };
   }
   const normEmail = email.trim().toLowerCase();
+  if (!normEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail)) {
+    return { ok: false, error: 'Masukkan alamat email yang valid.' };
+  }
+  if (!pass) {
+    return { ok: false, error: 'Password wajib diisi.' };
+  }
+
   if (USE_LOCAL_FALLBACK) {
     // Fallback ke local storage auth jika credentials supabase belum diset
     const users = await ensureDemoUserExists();
@@ -43,29 +147,21 @@ export async function supabaseLogin(
       password: pass,
     });
     if (error || !data.user) {
-      return { ok: false, error: error?.message || 'Login Supabase gagal.' };
+      return {
+        ok: false,
+        error: translateSupabaseAuthError(error?.message || 'Login Supabase gagal.'),
+      };
     }
 
-    // Ambil profil dari public.users
-    const { data: profile } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', data.user.id)
-      .single();
-
-    const userObj: User = {
-      id: data.user.id,
-      name: profile?.name || data.user.user_metadata?.name || 'User',
-      email: data.user.email || normEmail,
-      passwordHash: '',
-      createdAt: profile?.created_at || data.user.created_at,
-      isDemo: profile?.is_demo || false,
-    };
-
-    setCurrentUser(userObj);
+    const userObj = await syncSupabaseAuthUser(data.user);
     return { ok: true, user: userObj };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Kesalahan koneksi Supabase.' };
+    return {
+      ok: false,
+      error: translateSupabaseAuthError(
+        err instanceof Error ? err.message : 'Kesalahan koneksi Supabase.'
+      ),
+    };
   }
 }
 
@@ -73,7 +169,13 @@ export async function supabaseRegister(params: {
   name: string;
   email: string;
   password: string;
-}): Promise<{ ok: boolean; user?: User; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  user?: User;
+  requiresEmailConfirmation?: boolean;
+  message?: string;
+  error?: string;
+}> {
   if (supabaseUrlError) {
     return { ok: false, error: supabaseUrlError };
   }
@@ -81,10 +183,18 @@ export async function supabaseRegister(params: {
   const email = params.email.trim().toLowerCase();
   const password = params.password;
 
+  if (!name) return { ok: false, error: 'Nama wajib diisi.' };
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Masukkan alamat email yang valid.' };
+  }
+  if (password.length < 6) {
+    return { ok: false, error: 'Password minimal 6 karakter.' };
+  }
+
   if (USE_LOCAL_FALLBACK) {
     const users = await ensureDemoUserExists();
     if (users.some((u) => u.email.toLowerCase() === email)) {
-      return { ok: false, error: 'Email sudah terdaftar.' };
+      return { ok: false, error: 'Email sudah terdaftar. Silakan login.' };
     }
     const newUser: User = {
       id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -96,7 +206,7 @@ export async function supabaseRegister(params: {
     };
     saveUsers([...users, newUser]);
     setCurrentUser(newUser);
-    return { ok: true, user: newUser };
+    return { ok: true, user: newUser, requiresEmailConfirmation: false };
   }
 
   try {
@@ -109,7 +219,27 @@ export async function supabaseRegister(params: {
     });
 
     if (error || !data.user) {
-      return { ok: false, error: error?.message || 'Registrasi Supabase gagal.' };
+      return {
+        ok: false,
+        error: translateSupabaseAuthError(error?.message || 'Registrasi Supabase gagal.'),
+      };
+    }
+
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return {
+        ok: false,
+        error: 'Email ini sudah terdaftar. Silakan login atau klik Lupa password?.',
+      };
+    }
+
+    // Jika konfirmasi email aktif di Supabase (data.session null), tampilkan pesan cek email tanpa masuk paksa
+    if (!data.session) {
+      return {
+        ok: true,
+        requiresEmailConfirmation: true,
+        message:
+          'Akun berhasil dibuat! Silakan cek inbox atau folder spam email kamu untuk mengonfirmasi akun sebelum login.',
+      };
     }
 
     const newUser: User = {
@@ -121,20 +251,133 @@ export async function supabaseRegister(params: {
       isDemo: false,
     };
 
-    // Upsert ke tabel public.users
-    await supabase.from('users').upsert({
-      id: newUser.id,
-      name: newUser.name,
-      email: newUser.email,
-      password_hash: '',
-      created_at: newUser.createdAt,
-      is_demo: false,
-    });
+    try {
+      await supabase.from('users').upsert({
+        id: newUser.id,
+        name: newUser.name,
+        email: newUser.email,
+        password_hash: '',
+        created_at: newUser.createdAt,
+        is_demo: false,
+      });
+    } catch {
+      // Abaikan jika tabel users belum dimigrasi
+    }
 
     setCurrentUser(newUser);
-    return { ok: true, user: newUser };
+    return { ok: true, user: newUser, requiresEmailConfirmation: false };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Kesalahan koneksi Supabase.' };
+    return {
+      ok: false,
+      error: translateSupabaseAuthError(
+        err instanceof Error ? err.message : 'Kesalahan koneksi Supabase.'
+      ),
+    };
+  }
+}
+
+export async function supabaseSignInWithGoogle(): Promise<{ ok: boolean; error?: string }> {
+  if (supabaseUrlError) {
+    return { ok: false, error: supabaseUrlError };
+  }
+  if (USE_LOCAL_FALLBACK) {
+    return {
+      ok: false,
+      error: 'Login Google belum tersedia karena konfigurasi Supabase belum aktif.',
+    };
+  }
+
+  try {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+    if (error) {
+      return { ok: false, error: translateSupabaseAuthError(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateSupabaseAuthError(
+        err instanceof Error ? err.message : 'Gagal menghubungkan ke akun Google.'
+      ),
+    };
+  }
+}
+
+export async function supabaseResetPasswordForEmail(
+  email: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (supabaseUrlError) {
+    return { ok: false, error: supabaseUrlError };
+  }
+  const normEmail = email.trim().toLowerCase();
+  if (!normEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail)) {
+    return { ok: false, error: 'Masukkan alamat email yang valid.' };
+  }
+  if (USE_LOCAL_FALLBACK) {
+    return {
+      ok: false,
+      error: 'Reset password via email memerlukan konfigurasi Supabase yang aktif.',
+    };
+  }
+
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(normEmail, {
+      redirectTo: window.location.origin,
+    });
+    if (error) {
+      return { ok: false, error: translateSupabaseAuthError(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateSupabaseAuthError(
+        err instanceof Error ? err.message : 'Gagal mengirim link reset password.'
+      ),
+    };
+  }
+}
+
+export async function supabaseUpdatePassword(
+  newPassword: string
+): Promise<{ ok: boolean; user?: User; error?: string }> {
+  if (supabaseUrlError) {
+    return { ok: false, error: supabaseUrlError };
+  }
+  if (newPassword.length < 6) {
+    return { ok: false, error: 'Password baru minimal 6 karakter.' };
+  }
+  if (USE_LOCAL_FALLBACK) {
+    return {
+      ok: false,
+      error: 'Pembaruan password memerlukan konfigurasi Supabase yang aktif.',
+    };
+  }
+
+  try {
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) {
+      return { ok: false, error: translateSupabaseAuthError(error.message) };
+    }
+    if (data.user) {
+      const userObj = await syncSupabaseAuthUser(data.user);
+      return { ok: true, user: userObj };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateSupabaseAuthError(
+        err instanceof Error ? err.message : 'Gagal menyimpan password baru.'
+      ),
+    };
   }
 }
 
@@ -503,9 +746,12 @@ export async function fetchUserBudgetsFromSupabase(userId: string): Promise<Budg
   }
 }
 
-export async function saveUserBudgetsToSupabase(userId: string, budgets: BudgetLimit[]): Promise<void> {
+export async function saveUserBudgetsToSupabase(
+  userId: string,
+  budgets: BudgetLimit[]
+): Promise<{ ok: boolean; error?: string }> {
   saveUserBudgets(userId, budgets);
-  if (USE_LOCAL_FALLBACK) return;
+  if (USE_LOCAL_FALLBACK) return { ok: true };
 
   try {
     const rows = budgets.map((b) => ({
@@ -518,11 +764,66 @@ export async function saveUserBudgetsToSupabase(userId: string, budgets: BudgetL
     }));
 
     const { error: delError } = await supabase.from('budgets').delete().eq('user_id', userId);
-    if (delError) return;
+    if (delError) return { ok: false, error: delError.message };
     if (rows.length > 0) {
-      await supabase.from('budgets').upsert(rows);
+      const { error: upsertError } = await supabase.from('budgets').upsert(rows);
+      if (upsertError) return { ok: false, error: upsertError.message };
     }
-  } catch {
-    // Table may not exist yet in Supabase; local cache already persisted
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron anggaran ke Supabase';
+    return { ok: false, error: message };
+  }
+}
+
+export async function resetAllUserDataInSupabase(
+  userId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanAccounts: Account[] = [{ ...DEFAULT_CASH_ACCOUNT }];
+
+  saveUserTransactions(userId, []);
+  saveLocalReceiptMetaMap(userId, []);
+  saveUserAccounts(userId, cleanAccounts);
+  saveUserSavingsGoals(userId, []);
+  saveUserBudgets(userId, []);
+
+  if (USE_LOCAL_FALLBACK) {
+    return { ok: true };
+  }
+
+  try {
+    const [txRes, goalsRes, accRes] = await Promise.all([
+      supabase.from('transactions').delete().eq('user_id', userId),
+      supabase.from('savings_goals').delete().eq('user_id', userId),
+      supabase.from('accounts').delete().eq('user_id', userId),
+    ]);
+
+    if (txRes.error) return { ok: false, error: txRes.error.message };
+    if (goalsRes.error) return { ok: false, error: goalsRes.error.message };
+    if (accRes.error) return { ok: false, error: accRes.error.message };
+
+    const { error: defaultAccErr } = await supabase.from('accounts').upsert([
+      {
+        id: DEFAULT_CASH_ACCOUNT.id,
+        user_id: userId,
+        name: DEFAULT_CASH_ACCOUNT.name,
+        type: DEFAULT_CASH_ACCOUNT.type,
+        initial_balance: DEFAULT_CASH_ACCOUNT.initialBalance,
+        note: DEFAULT_CASH_ACCOUNT.note || null,
+      },
+    ]);
+    if (defaultAccErr) return { ok: false, error: defaultAccErr.message };
+
+    // Budgets table may be optional depending on schema migration; ignore missing-table errors safely
+    try {
+      await supabase.from('budgets').delete().eq('user_id', userId);
+    } catch {
+      // ignore optional budgets table error
+    }
+
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal mereset data di Supabase';
+    return { ok: false, error: message };
   }
 }

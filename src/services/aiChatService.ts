@@ -29,6 +29,19 @@ export {
   scanReceiptImage,
 } from './receiptOcrService';
 
+export function sanitizeAssistantPlainText(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/`/g, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*\*[ \t]+/gm, '- ')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|[.,!?]|$)/g, '$1$2')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export interface GeminiContentPart {
   text?: string;
   functionCall?: {
@@ -1812,19 +1825,19 @@ function formatExecutedToolSummary(
       case 'get_financial_summary': {
         const accs = (res.accounts as Array<{ name: string; balance: number }>) || [];
         const totalBal = accs.reduce((s, a) => s + (Number(a.balance) || 0), 0);
-        const accLines = accs.map((a) => `• ${a.name}: ${formatMoney(a.balance)}`).join('\n');
+        const accLines = accs.map((a) => `- ${a.name}: ${formatMoney(a.balance)}`).join('\n');
         const goals = (res.savingsGoals as SavingsGoalProgress[]) || [];
         const goalLines =
           goals.length > 0
             ? goals
                 .map(
                   (g) =>
-                    `• ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%)`
+                    `- ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%)`
                 )
                 .join('\n')
             : 'Belum ada target tabungan aktif.';
         lines.push(
-          `Ringkasan Keuangan:\n• Pemasukan: ${formatMoney(Number(res.income) || 0)}\n• Pengeluaran konsumsi: ${formatMoney(Number(res.consumptionExpense) || 0)}\n• Arus kas bersih: ${formatMoney(Number(res.netBalance) || 0)}\n• Total saldo akun: ${formatMoney(totalBal)}\n\nSaldo Akun:\n${accLines}\n\nTarget Tabungan:\n${goalLines}`
+          `Ringkasan Keuanganmu:\n- Pemasukan: ${formatMoney(Number(res.income) || 0)}\n- Pengeluaran konsumsi: ${formatMoney(Number(res.consumptionExpense) || 0)}\n- Arus kas bersih: ${formatMoney(Number(res.netBalance) || 0)}\n- Total saldo akun: ${formatMoney(totalBal)}\n\nSaldo Akun:\n${accLines}\n\nTarget Tabungan:\n${goalLines}`
         );
         break;
       }
@@ -1837,10 +1850,13 @@ function formatExecutedToolSummary(
   }
 
   if (lines.length > 0) {
-    return lines.join('\n');
+    return sanitizeAssistantPlainText(lines.join('\n'));
   }
 
-  return (aiIntroText || '').trim() || 'Perubahan data keuangan telah berhasil diterapkan.';
+  return (
+    sanitizeAssistantPlainText(aiIntroText || '') ||
+    'Oke, perubahan data keuanganmu sudah berhasil disimpan.'
+  );
 }
 
 function tryRunInstantFastPath(
@@ -1877,10 +1893,10 @@ function tryRunInstantFastPath(
       .reduce((s, a) => s + a.currentBalance, 0);
     const digitalTotal = totalSaldo - cashTotal;
     const accLines = working.accountsWithBalance
-      .map((a) => `• ${a.name}: ${formatMoney(a.currentBalance)}`)
+      .map((a) => `- ${a.name}: ${formatMoney(a.currentBalance)}`)
       .join('\n');
     return {
-      reply: `Total Sisa Saldo Anda saat ini: ${formatMoney(totalSaldo)} (Tunai: ${formatMoney(cashTotal)}, Saldo Digital: ${formatMoney(digitalTotal)}).\n\nRincian Akun:\n${accLines || '• Cash: Rp0'}`,
+      reply: `Total sisa saldomu sekarang: ${formatMoney(totalSaldo)} (Tunai: ${formatMoney(cashTotal)}, Saldo Digital: ${formatMoney(digitalTotal)}).\n\nRincian akun:\n${accLines || '- Cash: Rp0'}`,
       actions: [],
     };
   }
@@ -1895,12 +1911,12 @@ function tryRunInstantFastPath(
         ? working.goalsProgress
             .map(
               (g) =>
-                `• ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%${g.targetDate ? `, tenggat ${g.targetDate}` : ', tanpa batas waktu'})`
+                `- ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%${g.targetDate ? `, tenggat ${g.targetDate}` : ', tanpa batas waktu'})`
             )
             .join('\n')
         : 'Belum ada target tabungan aktif.';
     return {
-      reply: `Ringkasan Target Tabungan Anda:\n${goalLines}\n\nTotal tabungan aktual tercatat: ${formatMoney(finance.kpi.savingsFromTransactions)}.`,
+      reply: `Ringkasan target tabunganmu:\n${goalLines}\n\nTotal tabungan aktual tercatat: ${formatMoney(finance.kpi.savingsFromTransactions)}.`,
       actions: [],
     };
   }
@@ -1912,7 +1928,7 @@ function tryRunInstantFastPath(
   ) {
     const totalSaldo = working.accountsWithBalance.reduce((s, a) => s + a.currentBalance, 0);
     return {
-      reply: `Ringkasan Keuangan Anda:\n• Pemasukan: ${formatMoney(finance.kpi.totalIncome)}\n• Pengeluaran konsumsi: ${formatMoney(finance.kpi.consumptionExpense)}\n• Arus kas bersih: ${formatMoney(finance.kpi.balance)}\n• Total saldo semua akun: ${formatMoney(totalSaldo)}`,
+      reply: `Ringkasan keuanganmu:\n- Pemasukan: ${formatMoney(finance.kpi.totalIncome)}\n- Pengeluaran konsumsi: ${formatMoney(finance.kpi.consumptionExpense)}\n- Arus kas bersih: ${formatMoney(finance.kpi.balance)}\n- Total saldo semua akun: ${formatMoney(totalSaldo)}`,
       actions: [],
     };
   }
@@ -2310,7 +2326,8 @@ export async function sendFinanceAssistantMessage(params: {
   }
 
   const replyText =
-    (data.reply || '').trim() || 'Saya siap membantu mengelola keuangan Anda.';
+    sanitizeAssistantPlainText(data.reply || '') ||
+    'Aku siap bantu kelola dan cek keuanganmu.';
 
   workingHistory.push(
     data.modelContent || { role: 'model', parts: [{ text: replyText }] }

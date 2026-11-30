@@ -28,6 +28,7 @@ import {
   saveUserSavingsGoalsToSupabase,
   fetchUserBudgetsFromSupabase,
   saveUserBudgetsToSupabase,
+  resetAllUserDataInSupabase,
 } from '../services/supabaseService';
 import {
   Account,
@@ -588,6 +589,7 @@ interface FinanceContextValue {
     note?: string;
   }) => { outgoing: Transaction; incoming: Transaction; transferId: string };
   resetDemoData: () => void;
+  resetAllData: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 const FinanceContext = createContext<FinanceContextValue | undefined>(undefined);
@@ -1606,6 +1608,43 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSelectedPeriod('all');
   }, [user, persistSavingsGoalAccounts, persistSavingsGoalTxMap, persistTypedCategories]);
 
+  const resetAllData = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!user) {
+      return { ok: false, error: 'Tidak ada sesi pengguna aktif.' };
+    }
+
+    const cleanAccounts: Account[] = [{ ...DEFAULT_CASH_ACCOUNT }];
+
+    transactionsRef.current = [];
+    accountsRef.current = cleanAccounts;
+    savingsGoalsRef.current = [];
+    budgetsRef.current = [];
+    savingsGoalAccountsRef.current = {};
+    savingsGoalTxMapRef.current = {};
+    expenseCategoriesRef.current = [...STANDARD_EXPENSE_CATEGORIES];
+    incomeCategoriesRef.current = [...STANDARD_INCOME_CATEGORIES];
+
+    setTransactions([]);
+    setAccounts(cleanAccounts);
+    setSavingsGoals([]);
+    setBudgets([]);
+    setSavingsGoalAccounts({});
+    setSavingsGoalTxMap({});
+    setExpenseCategories([...STANDARD_EXPENSE_CATEGORIES]);
+    setIncomeCategories([...STANDARD_INCOME_CATEGORIES]);
+    setLastImportSummary(null);
+    setSelectedPeriod('all');
+    setAutoBalanceEnabled(true);
+
+    writeSavingsGoalAccountsForUser(user.id, {});
+    writeSavingsGoalTxMapForUser(user.id, {});
+    wipeCustomCategoryKeysInStorage(user.id);
+    writeTypedCategoriesForUser(user.id, [...STANDARD_EXPENSE_CATEGORIES], [...STANDARD_INCOME_CATEGORIES]);
+    saveLastImportSummary(user.id, null);
+
+    return resetAllUserDataInSupabase(user.id);
+  }, [user, setAutoBalanceEnabled]);
+
   const availablePeriods = useMemo(() => getAvailablePeriods(transactions), [transactions]);
 
   useEffect(() => {
@@ -1923,6 +1962,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     linkTransactionToGoal,
     addTransferPair,
     resetDemoData,
+    resetAllData,
   };
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;

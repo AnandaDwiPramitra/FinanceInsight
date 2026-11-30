@@ -26,7 +26,7 @@ const ProtectedShell: React.FC<{
     latestAiAnalysis: AiAnalysisResult | null;
   }) => React.ReactNode;
 }> = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, isPasswordRecovery } = useAuth();
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [latestAiAnalysis, setLatestAiAnalysis] = useState<AiAnalysisResult | null>(null);
 
@@ -38,7 +38,7 @@ const ProtectedShell: React.FC<{
     );
   }
 
-  if (!user) {
+  if (isPasswordRecovery || !user) {
     return <Navigate to="/login" replace />;
   }
 
@@ -53,9 +53,9 @@ const ProtectedShell: React.FC<{
 };
 
 const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, isPasswordRecovery } = useAuth();
   if (loading) return null;
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user && !isPasswordRecovery) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
 

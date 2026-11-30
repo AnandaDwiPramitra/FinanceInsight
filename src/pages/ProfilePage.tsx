@@ -197,7 +197,7 @@ export const ProfilePage: React.FC = () => {
                 onClick={() => setShowLogoutConfirm(false)}
                 className="flex-1 min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
-                Tidak
+                Batal
               </button>
               <button
                 type="button"
@@ -208,7 +208,7 @@ export const ProfilePage: React.FC = () => {
                 }}
                 className="flex-1 min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors shadow-sm cursor-pointer"
               >
-                Iya
+                Ya, Logout
               </button>
             </div>
           </div>

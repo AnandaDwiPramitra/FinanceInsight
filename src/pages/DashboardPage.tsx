@@ -10,6 +10,7 @@ import {
   Filter,
   ListOrdered,
   Plus,
+  RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Target,
@@ -63,16 +64,43 @@ export const DashboardPage: React.FC = () => {
     optimization,
     prediction,
     periodComparison,
+    resetAllData,
   } = useFinance();
   const { showToast, confirmAction } = useToast();
   const navigate = useNavigate();
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [isResettingData, setIsResettingData] = useState(false);
   const [showNotifInfo, setShowNotifInfo] = useState(false);
   const [showHealthScoreInfo, setShowHealthScoreInfo] = useState(false);
   const healthInfoRef = useRef<HTMLDivElement>(null);
   const notifInfoRef = useRef<HTMLDivElement>(null);
+
+  const handleConfirmResetData = async () => {
+    if (isResettingData) return;
+    setIsResettingData(true);
+    try {
+      const res = await resetAllData();
+      setResetModalOpen(false);
+      if (res.ok) {
+        showToast({
+          type: 'success',
+          title: 'Semua data berhasil direset',
+          description: 'Transaksi, target tabungan, anggaran, dan akun kustom telah dihapus.',
+        });
+      } else {
+        showToast({
+          type: 'warning',
+          title: 'Data lokal direset, sinkronisasi server terkendala',
+          description: res.error || 'Silakan coba muat ulang beberapa saat lagi.',
+        });
+      }
+    } finally {
+      setIsResettingData(false);
+    }
+  };
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -302,7 +330,7 @@ export const DashboardPage: React.FC = () => {
       )}
 
       {/* Toolbar: Brand Title, Period Filter & Primary Actions */}
-      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <section className="flex flex-col md:flex-row md:items-start lg:items-center md:justify-between gap-4">
         <div>
           <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA]">
             Ringkasan Keuangan & Business Intelligence
@@ -312,14 +340,31 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <div className="flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 min-h-[42px]">
+        <div className="grid grid-cols-2 gap-2.5 w-full md:w-auto lg:min-w-[390px] shrink-0">
+          {/* Row 1: Import Data | Export Data */}
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Upload className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <span>Import Data</span>
+          </button>
+
+          <ExportDataButton
+            transactions={filteredTransactions}
+            filePrefix={`finance-insight-${selectedPeriod}`}
+            fullWidth
+          />
+
+          {/* Row 2: Semua Periode | + Tambah Transaksi */}
+          <div className="w-full min-h-[42px] flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3">
             <Filter className="h-4 w-4 text-zinc-500 shrink-0" />
             <select
               aria-label="Filter Periode"
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="bg-transparent text-sm font-medium text-zinc-900 dark:text-[#FAFAFA] focus:outline-none py-1.5"
+              className="w-full min-w-0 bg-transparent text-sm font-medium text-zinc-900 dark:text-[#FAFAFA] focus:outline-none py-1.5 cursor-pointer"
             >
               {availablePeriods.map((p) => (
                 <option key={p.value} value={p.value} className="bg-white dark:bg-[#121215] text-zinc-900 dark:text-[#FAFAFA]">
@@ -332,31 +377,28 @@ export const DashboardPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setTxModalOpen(true)}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>Tambah Transaksi</span>
           </button>
 
+          {/* Row 3: Reset Data | Unduh Laporan */}
           <button
             type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+            onClick={() => setResetModalOpen(true)}
+            className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10 bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Upload className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-            <span>Import Data</span>
+            <RotateCcw className="h-4 w-4 shrink-0" />
+            <span>Reset Data</span>
           </button>
-
-          <ExportDataButton
-            transactions={filteredTransactions}
-            filePrefix={`finance-insight-${selectedPeriod}`}
-          />
 
           <PrintableReport
             healthMode={healthMode}
             activeHealthScore={currentHealthScore}
             manualMaxWants={manualMaxWants}
             manualMinSavings={manualMinSavings}
+            fullWidth
           />
         </div>
       </section>
@@ -1269,6 +1311,53 @@ export const DashboardPage: React.FC = () => {
 
       <TransactionFormModal isOpen={txModalOpen} onClose={() => setTxModalOpen(false)} />
       <ImportModal isOpen={importModalOpen} onClose={() => setImportModalOpen(false)} />
+
+      {/* Modal Konfirmasi Reset Data */}
+      {resetModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
+          <div
+            className="fixed inset-0"
+            onClick={() => {
+              if (!isResettingData) setResetModalOpen(false);
+            }}
+          />
+          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#18181B] p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <RotateCcw className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                Apakah Anda ingin reset data?
+              </h3>
+              <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                Perhatian: Semua data di akun Anda akan terhapus.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isResettingData}
+                onClick={() => setResetModalOpen(false)}
+                className="flex-1 min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isResettingData}
+                onClick={handleConfirmResetData}
+                className="flex-1 min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors shadow-sm disabled:opacity-60 cursor-pointer"
+              >
+                {isResettingData ? 'Mereset...' : 'Ya, Reset Data'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

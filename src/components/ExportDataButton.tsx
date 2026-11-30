@@ -7,11 +7,13 @@ import { Transaction } from '../types/finance';
 interface ExportDataButtonProps {
   transactions: Transaction[];
   filePrefix?: string;
+  fullWidth?: boolean;
 }
 
 export const ExportDataButton: React.FC<ExportDataButtonProps> = ({
   transactions,
   filePrefix = 'finance-insight',
+  fullWidth = false,
 }) => {
   const { showToast } = useToast();
   const [open, setOpen] = useState(false);
@@ -48,17 +50,19 @@ export const ExportDataButton: React.FC<ExportDataButtonProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative inline-block">
+    <div ref={containerRef} className={`relative ${fullWidth ? 'block w-full' : 'inline-block'}`}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+        className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          fullWidth ? 'w-full' : ''
+        }`}
       >
-        <Download className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+        <Download className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
         <span>Export Data</span>
-        <ChevronDown className={`h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
