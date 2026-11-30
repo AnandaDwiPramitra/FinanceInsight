@@ -647,7 +647,7 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       contents: contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
       config: {
         systemInstruction: buildSystemInstruction(financialContext, safeToday),
