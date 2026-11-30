@@ -2,8 +2,8 @@ import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 
 const FALLBACK_MODELS = [
   'gemini-3.8-flash',
-  'gemini-3.8-flash-lite',
-  'gemini-3.0-flash',
+  'gemini-3.8-flash',
+  'gemini-3.8-pro',
 ] as const;
 
 const RETRY_DELAY_MS = 400;
