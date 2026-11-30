@@ -1066,28 +1066,18 @@ function executeFinanceToolCall(
           ? requestedType
           : detectAccountTypeFromName(cleanName) || 'Bank';
 
+      // Saldo awal disimpan sebagai initialBalance akun — TANPA transaksi
+      // "Saldo Awal" sama sekali. Dulu, mode auto-balance membuat transaksi
+      // Pemasukan fiktif yang hanya menambah kolam arus global, lalu
+      // penyeimbang membagi-baginya secara proporsional ke semua akun:
+      // Bank Jago Rp50rb jadi Rp39.042 dan Cash ikut berubah. Saldo awal
+      // bukan pemasukan, jadi tidak boleh masuk ke laporan pemasukan juga.
       const created = finance.addAccount({
         name: accType === 'Cash' ? 'Cash' : cleanName,
         type: accType,
-        initialBalance: finance.autoBalanceEnabled ? 0 : initialBalance,
+        initialBalance,
       });
       working.accounts = [...working.accounts, created];
-
-      if (finance.autoBalanceEnabled && initialBalance > 0) {
-        const openingTx = finance.addTransaction({
-          tanggal: today,
-          tipe: 'Pemasukan',
-          kategori: 'Saldo Awal',
-          metode: created.type === 'Cash' ? 'Tunai' : 'Transfer',
-          akun: created.name,
-          masuk: initialBalance,
-          keluar: 0,
-          keterangan: `Saldo Awal ${created.name}`,
-          jenisPengeluaran: 'Pemasukan',
-          bulan: today.slice(0, 7),
-        });
-        working.transactions = [...working.transactions, openingTx];
-      }
 
       refreshWorkingBalances(working, finance.autoBalanceEnabled);
       const actualBalance = getAccountBalanceFromWorking(created.name, working);
@@ -1117,14 +1107,27 @@ function executeFinanceToolCall(
 
       const existingWithBal = working.accountsWithBalance.find((a) => a.id === existing.id);
       const currentBalance = existingWithBal ? existingWithBal.currentBalance : 0;
+      // Arus bersih akun ini saja (masuk - keluar), tanpa saldo awal.
+      const rawFinal =
+        (existingWithBal ? existingWithBal.totalIn - existingWithBal.totalOut : 0);
 
-      if (!finance.autoBalanceEnabled) {
-        const txNetDelta = currentBalance - existing.initialBalance;
-        const nextInitial = targetBalance - txNetDelta;
-        const updatedAcc: Account = { ...existing, initialBalance: nextInitial };
+      // Atur saldo HANYA lewat saldo awal (initialBalance) akun ini —
+      // berlaku sama di mode auto-balance maupun pure. Dulu, mode
+      // auto-balance membuat transaksi penyesuaian yang masuk ke kolam
+      // arus global lalu dibagi proporsional ke semua akun, sehingga
+      // "ubah saldo Bank Jago jadi 50rb" malah menghasilkan Rp48.918 dan
+      // Cash ikut berubah. Sekarang: saldo = saldoAwal + arus akun itu
+      // sendiri, akun lain tidak tersentuh.
+      //   saldoAwalBaru = target - arusBersih
+      // Kalau target lebih kecil dari arus bersih (saldoAwal negatif),
+      // saldo awal dijepit ke 0 dan selisihnya dicatat sebagai SATU
+      // transaksi pengeluaran "Penyesuaian Saldo" di akun ini saja.
+      const neededInitial = targetBalance - rawFinal;
+      if (neededInitial >= 0) {
+        const updatedAcc: Account = { ...existing, initialBalance: neededInitial };
         finance.updateAccount(updatedAcc);
         working.accounts = working.accounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
-        refreshWorkingBalances(working, false);
+        refreshWorkingBalances(working, finance.autoBalanceEnabled);
         const finalBal = getAccountBalanceFromWorking(updatedAcc.name, working);
         return {
           response: { ok: true, account: updatedAcc, currentBalance: finalBal },
@@ -1132,29 +1135,28 @@ function executeFinanceToolCall(
         };
       }
 
-      const diff = targetBalance - currentBalance;
-      if (diff !== 0) {
-        const isIncrease = diff > 0;
-        const adjustTx = finance.addTransaction({
-          tanggal: today,
-          tipe: isIncrease ? 'Pemasukan' : 'Pengeluaran',
-          kategori: isIncrease ? 'Saldo Awal' : 'Penyesuaian Saldo',
-          metode: existing.type === 'Cash' ? 'Tunai' : 'Transfer',
-          akun: existing.name,
-          masuk: isIncrease ? diff : 0,
-          keluar: isIncrease ? 0 : Math.abs(diff),
-          keterangan: `Penyesuaian Saldo ${existing.name}`,
-          jenisPengeluaran: isIncrease ? 'Pemasukan' : 'Kebutuhan',
-          bulan: today.slice(0, 7),
-        });
-        working.transactions = [...working.transactions, adjustTx];
-        refreshWorkingBalances(working, true);
-      }
+      const updatedAcc: Account = { ...existing, initialBalance: 0 };
+      finance.updateAccount(updatedAcc);
+      working.accounts = working.accounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
+      const adjustTx = finance.addTransaction({
+        tanggal: today,
+        tipe: 'Pengeluaran',
+        kategori: 'Penyesuaian Saldo',
+        metode: existing.type === 'Cash' ? 'Tunai' : 'Transfer',
+        akun: existing.name,
+        masuk: 0,
+        keluar: Math.abs(neededInitial),
+        keterangan: `Penyesuaian Saldo ${existing.name}`,
+        jenisPengeluaran: 'Kebutuhan',
+        bulan: today.slice(0, 7),
+      });
+      working.transactions = [...working.transactions, adjustTx];
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
 
       const finalBal = getAccountBalanceFromWorking(existing.name, working);
       return {
-        response: { ok: true, account: existing, currentBalance: finalBal },
-        badge: `Saldo ${existing.name} disesuaikan: ${formatMoney(finalBal)}`,
+        response: { ok: true, account: updatedAcc, currentBalance: finalBal },
+        badge: `Saldo ${updatedAcc.name} disesuaikan: ${formatMoney(finalBal)}`,
       };
     }
 

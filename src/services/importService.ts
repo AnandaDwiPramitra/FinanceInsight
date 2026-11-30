@@ -1041,63 +1041,24 @@ export function rebalanceLiquidBalances(params: {
   seaBankBalance?: number;
   netCashflow?: number;
 }): { cashBalance: number; digitalBalance: number; seaBankBalance: number; liquidBalance: number } {
-  const rawCash = Number(params.cashBalance) || 0;
-  const rawDigital = Number(params.digitalBalance) || 0;
-  const rawSeaBank = Math.max(0, Number(params.seaBankBalance) || 0);
-
-  if (rawCash >= 0 && rawDigital >= 0) {
-    return {
-      cashBalance: rawCash,
-      digitalBalance: rawDigital,
-      seaBankBalance: Math.min(rawSeaBank, rawDigital),
-      liquidBalance: rawCash + rawDigital,
-    };
-  }
-
-  if (params.netCashflow !== undefined) {
-    const totalNet = Math.max(0, params.netCashflow);
-    if (totalNet === 0) {
-      return {
-        cashBalance: 0,
-        digitalBalance: 0,
-        seaBankBalance: 0,
-        liquidBalance: 0,
-      };
-    }
-
-    if (rawCash <= 0 && rawDigital <= 0) {
-      return {
-        cashBalance: totalNet,
-        digitalBalance: 0,
-        seaBankBalance: 0,
-        liquidBalance: totalNet,
-      };
-    }
-
-    if (rawCash <= 0) {
-      return {
-        cashBalance: 0,
-        digitalBalance: totalNet,
-        seaBankBalance: Math.min(rawSeaBank, totalNet),
-        liquidBalance: totalNet,
-      };
-    }
-
-    return {
-      cashBalance: totalNet,
-      digitalBalance: 0,
-      seaBankBalance: 0,
-      liquidBalance: totalNet,
-    };
-  }
-
-  const cash = Math.max(0, rawCash);
-  const digital = Math.max(0, rawDigital);
+  // DULU fungsi ini memaksa total saldo = netCashflow (arus bersih) dengan
+  // menimpa saldo Cash/Digital — itu akar kedua bug "saldo menular":
+  // mengubah satu akun ikut mengubah akun lain. netCashflow adalah ARUS
+  // (masuk - keluar), bukan SALDO, jadi tidak boleh dipakai untuk
+  // menggeser saldo per akun. Sekarang fungsi ini hanya menjepit nilai
+  // negatif ke 0 dan mengembalikan saldo apa adanya, per akun.
+  void params.netCashflow;
+  const rawCash = Math.max(0, Number(params.cashBalance) || 0);
+  const rawDigital = Math.max(0, Number(params.digitalBalance) || 0);
+  const rawSeaBank = Math.min(
+    Math.max(0, Number(params.seaBankBalance) || 0),
+    rawDigital
+  );
   return {
-    cashBalance: cash,
-    digitalBalance: digital,
+    cashBalance: rawCash,
+    digitalBalance: rawDigital,
     seaBankBalance: rawSeaBank,
-    liquidBalance: cash + digital,
+    liquidBalance: rawCash + rawDigital,
   };
 }
 
