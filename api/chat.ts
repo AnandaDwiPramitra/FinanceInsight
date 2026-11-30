@@ -1,5 +1,84 @@
 import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 
+const FALLBACK_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.8-flash-lite',
+  'gemini-3.0-flash',
+] as const;
+
+const RETRY_DELAY_MS = 400;
+
+function extractGeminiErrorDetails(err: unknown): {
+  httpStatus: number;
+  code: string;
+  message: string;
+  isRetryable: boolean;
+} {
+  const rawErr = err as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    error?: { code?: number; message?: string; status?: string };
+  };
+  const message =
+    rawErr?.error?.message ||
+    (err instanceof Error ? err.message : String(err || 'Unexpected Gemini API error'));
+  const code = String(rawErr?.error?.status || '');
+  let httpStatus =
+    Number(rawErr?.status || rawErr?.statusCode || rawErr?.error?.code) || 500;
+  if (httpStatus < 400 || httpStatus > 599) httpStatus = 500;
+
+  if (/UNAVAILABLE|high demand|overloaded|\b503\b/i.test(`${code} ${message}`) && httpStatus === 500) {
+    httpStatus = 503;
+  } else if (/RESOURCE_EXHAUSTED|quota|rate limit|\b429\b/i.test(`${code} ${message}`) && httpStatus === 500) {
+    httpStatus = 429;
+  } else if (/API_KEY_INVALID|API key not valid/i.test(message) && httpStatus === 500) {
+    httpStatus = 400;
+  } else if (/PERMISSION_DENIED/i.test(message) && httpStatus === 500) {
+    httpStatus = 403;
+  } else if (/NOT_FOUND/i.test(message) && httpStatus === 500) {
+    httpStatus = 404;
+  }
+
+  const isRetryable =
+    httpStatus === 503 ||
+    httpStatus === 429 ||
+    /UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(`${code} ${message}`);
+
+  return {
+    httpStatus,
+    code: code || 'GEMINI_API_ERROR',
+    message,
+    isRetryable,
+  };
+}
+
+async function generateContentWithFallback(
+  ai: GoogleGenAI,
+  request: Omit<Parameters<typeof ai.models.generateContent>[0], 'model'>
+) {
+  let lastError: unknown;
+
+  for (let i = 0; i < FALLBACK_MODELS.length; i += 1) {
+    const model = FALLBACK_MODELS[i];
+    try {
+      return await ai.models.generateContent({
+        ...request,
+        model,
+      });
+    } catch (err) {
+      lastError = err;
+      const details = extractGeminiErrorDetails(err);
+      if (!details.isRetryable || i === FALLBACK_MODELS.length - 1) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+
+  throw lastError;
+}
+
 export interface ApiRequest {
   method?: string;
   body?: unknown;
@@ -540,8 +619,7 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     }
 
     try {
-      const scanResponse = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+      const scanResponse = await generateContentWithFallback(ai, {
         contents: [
           {
             role: 'user',
@@ -626,14 +704,15 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
       });
       return;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unexpected vision error';
+      const details = extractGeminiErrorDetails(err);
       const isKeyError =
-        /API_KEY_INVALID|PERMISSION_DENIED|API key not valid/i.test(message);
-      res.status(isKeyError ? 401 : 500).json({
+        /API_KEY_INVALID|PERMISSION_DENIED|API key not valid/i.test(details.message);
+      res.status(isKeyError ? 401 : details.httpStatus).json({
         error: isKeyError
           ? 'Kunci API Gemini pada server tidak valid.'
-          : 'Gagal memindai gambar struk. Silakan coba lagi.',
-        code: isKeyError ? 'API_KEY_INVALID' : 'GEMINI_VISION_ERROR',
+          : details.message || 'Gagal memindai gambar struk. Silakan coba lagi.',
+        status: isKeyError ? 401 : details.httpStatus,
+        code: isKeyError ? 'API_KEY_INVALID' : details.code,
         fallbackAvailable: isKeyError,
       });
       return;
@@ -646,8 +725,7 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+    const response = await generateContentWithFallback(ai, {
       contents: contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
       config: {
         systemInstruction: buildSystemInstruction(financialContext, safeToday),
@@ -680,32 +758,11 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
       modelContent,
     });
   } catch (err) {
-    const rawErr = err as {
-      status?: number;
-      statusCode?: number;
-      message?: string;
-      error?: { code?: number; message?: string; status?: string };
-    };
-    const message =
-      rawErr?.error?.message ||
-      (err instanceof Error ? err.message : String(err || 'Unexpected Gemini API error'));
-    let httpStatus =
-      Number(rawErr?.status || rawErr?.statusCode || rawErr?.error?.code) || 500;
-    if (httpStatus < 400 || httpStatus > 599) httpStatus = 500;
-    if (/API_KEY_INVALID|API key not valid/i.test(message) && httpStatus === 500) {
-      httpStatus = 400;
-    } else if (/PERMISSION_DENIED/i.test(message) && httpStatus === 500) {
-      httpStatus = 403;
-    } else if (/NOT_FOUND/i.test(message) && httpStatus === 500) {
-      httpStatus = 404;
-    } else if (/RESOURCE_EXHAUSTED|quota|rate limit/i.test(message) && httpStatus === 500) {
-      httpStatus = 429;
-    }
-
-    res.status(httpStatus).json({
-      error: message,
-      status: httpStatus,
-      code: rawErr?.error?.status || 'GEMINI_API_ERROR',
+    const details = extractGeminiErrorDetails(err);
+    res.status(details.httpStatus).json({
+      error: details.message,
+      status: details.httpStatus,
+      code: details.code,
     });
   }
 }
