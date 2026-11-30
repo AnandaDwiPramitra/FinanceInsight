@@ -307,6 +307,13 @@ async function generateContentWithFallback(
         if (lastWorkingModel === model) lastWorkingModel = null;
         continue;
       }
+      // 429 / RESOURCE_EXHAUSTED = kuota API key habis (dipakai bersama
+      // semua model). Jangan coba model lain — semuanya kena kuota yang
+      // sama, hanya membakar waktu. Lempar langsung agar pemanggil bisa
+      // menampilkan analisis lokal + pesan kuota habis.
+      if (details.httpStatus === 429) {
+        throw err;
+      }
       if (!details.isRetryable) {
         throw err;
       }
@@ -1360,10 +1367,17 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
       res.end();
       return;
     }
+    // Kuota/token Gemini habis: beri pesan yang jelas + tandai agar
+    // frontend bisa menampilkan analisis lokal (fallback) alih-alih
+    // error mentah. Jangan suruh user retry berkali-kali.
+    const isQuota = details.httpStatus === 429;
     res.status(details.httpStatus).json({
-      error: details.message,
+      error: isQuota
+        ? 'Kuota/token Google AI (Gemini) habis. AI chat tidak tersedia sementara — analisis lokal di Dashboard & Prediksi tetap jalan. Coba lagi setelah kuota direset, atau ganti API key di Vercel.'
+        : details.message,
       status: details.httpStatus,
       code: details.code,
+      fallbackAvailable: isQuota,
     });
   }
 }
