@@ -1,5 +1,4 @@
 {
-  "regions": ["sin1"],
   "rewrites": [
     { "source": "/api/:match*", "destination": "/api/:match*" },
     { "source": "/((?!assets/).*)", "destination": "/index.html" }
