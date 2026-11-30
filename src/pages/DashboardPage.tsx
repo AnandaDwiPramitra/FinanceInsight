@@ -329,77 +329,84 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Toolbar: Brand Title, Period Filter & Primary Actions */}
-      <section className="flex flex-col md:flex-row md:items-start lg:items-center md:justify-between gap-4">
-        <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA]">
-            Ringkasan Keuangan & Business Intelligence
-          </h2>
-          <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-            Periode aktif: {getMonthLabel(selectedPeriod)} · <span className="font-mono-num tabular-nums">{kpi.transactionCount}</span> transaksi tercatat
-          </p>
+      {/* Toolbar: Brand Title, Primary CTA & Grouped Secondary Controls */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+          <div className="min-w-0">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA]">
+              Ringkasan Keuangan & Business Intelligence
+            </h2>
+            <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+              Periode aktif: {getMonthLabel(selectedPeriod)} ·{' '}
+              <span className="font-mono-num tabular-nums">{kpi.transactionCount}</span> transaksi tercatat
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setResetModalOpen(true)}
+              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200/80 dark:border-rose-500/20 bg-transparent px-3 text-xs sm:text-sm font-medium text-rose-600/90 dark:text-rose-400/90 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:border-rose-300 dark:hover:border-rose-500/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span>Reset Data</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTxModalOpen(true)}
+              className="h-10 flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 px-4 text-sm font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>Tambah Transaksi</span>
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 w-full md:w-auto lg:min-w-[390px] shrink-0">
-          {/* Row 1: Import Data | Export Data */}
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Upload className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
-            <span>Import Data</span>
-          </button>
-
-          <ExportDataButton
-            transactions={filteredTransactions}
-            filePrefix={`finance-insight-${selectedPeriod}`}
-            fullWidth
-          />
-
-          {/* Row 2: Semua Periode | + Tambah Transaksi */}
-          <div className="w-full min-h-[42px] flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3">
-            <Filter className="h-4 w-4 text-zinc-500 shrink-0" />
+        {/* Secondary Action Toolbar */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/50 p-2">
+          <div className="h-9 sm:h-10 inline-flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-zinc-700 dark:text-zinc-200 w-full sm:w-auto">
+            <Filter className="h-4 w-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
             <select
               aria-label="Filter Periode"
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="w-full min-w-0 bg-transparent text-sm font-medium text-zinc-900 dark:text-[#FAFAFA] focus:outline-none py-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none py-1 cursor-pointer"
             >
               {availablePeriods.map((p) => (
-                <option key={p.value} value={p.value} className="bg-white dark:bg-[#121215] text-zinc-900 dark:text-[#FAFAFA]">
+                <option
+                  key={p.value}
+                  value={p.value}
+                  className="bg-white dark:bg-[#121215] text-zinc-900 dark:text-zinc-200"
+                >
                   {p.label}
                 </option>
               ))}
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setTxModalOpen(true)}
-            className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>Tambah Transaksi</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              <span>Import Data</span>
+            </button>
 
-          {/* Row 3: Reset Data | Unduh Laporan */}
-          <button
-            type="button"
-            onClick={() => setResetModalOpen(true)}
-            className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10 bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RotateCcw className="h-4 w-4 shrink-0" />
-            <span>Reset Data</span>
-          </button>
+            <ExportDataButton
+              transactions={filteredTransactions}
+              filePrefix={`finance-insight-${selectedPeriod}`}
+            />
 
-          <PrintableReport
-            healthMode={healthMode}
-            activeHealthScore={currentHealthScore}
-            manualMaxWants={manualMaxWants}
-            manualMinSavings={manualMinSavings}
-            fullWidth
-          />
+            <PrintableReport
+              healthMode={healthMode}
+              activeHealthScore={currentHealthScore}
+              manualMaxWants={manualMaxWants}
+              manualMinSavings={manualMinSavings}
+            />
+          </div>
         </div>
       </section>
 
