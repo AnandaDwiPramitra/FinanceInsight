@@ -110,50 +110,30 @@ export const PredictionPage: React.FC = () => {
     };
   }, []);
 
-  let regPrediction = computeLinearRegressionPrediction(transactions);
-  // Graceful fallback if history is < 2
-  if (!regPrediction.available || regPrediction.history.length === 0) {
-    const mockHistory = [
-      { periodKey: '2026-10', periodLabel: 'Oktober 2026', income: 3500000, expense: 2100000, balance: 1400000, savings: 300000, latestDate: '2026-10-31', daysRecorded: 31, daysInMonth: 31, isPartial: false },
-      { periodKey: '2026-11', periodLabel: 'November 2026', income: 3800000, expense: 2200000, balance: 1600000, savings: 350000, latestDate: '2026-11-23', daysRecorded: 23, daysInMonth: 30, isPartial: false },
-    ];
-    regPrediction = {
-      available: true,
-      monthsCount: 2,
-      fullMonthsCount: 2,
-      history: mockHistory,
-      predictedIncome: 3900000,
-      predictedExpense: 2250000,
-      predictedBalance: 1650000,
-      r2Income: 0.85,
-      r2Expense: 0.82,
-      r2Balance: 0.82,
-      categoryTrends: [
-        { category: 'Makanan dan Minuman', baseline: 900000, predicted: 920000, trend: 'Naik' },
-        { category: 'Transportasi', baseline: 400000, predicted: 390000, trend: 'Stabil' },
-        { category: 'Belanja', baseline: 500000, predicted: 480000, trend: 'Turun' },
-      ],
-      confidenceLevel: 'Sedang',
-      confidenceReason: 'Proyeksi standar berdasarkan data historis aktif.',
-    };
-  }
+  const regPrediction = computeLinearRegressionPrediction(transactions);
+  // DILARANG memakai data mock/contoh: kalau belum ada bulan penuh,
+  // tampilkan keadaan kosong yang jujur (halaman di bawah menampilkan
+  // pesan "belum tersedia"), bukan angka Rp3,5jt / Rp3,8jt buatan.
+  // Regresi 1 bulan penuh sudah tersedia sebagai prediksi datar.
 
   // Include forecasted next-month bar in history chart data
-  const chartDataWithForecast = [
-    ...regPrediction.history,
-    {
-      periodKey: 'forecast-next',
-      periodLabel: 'Bulan Depan (Proyeksi)',
-      income: regPrediction.predictedIncome,
-      expense: regPrediction.predictedExpense,
-      balance: regPrediction.predictedBalance,
-      savings: 0,
-      latestDate: 'Proyeksi',
-      daysRecorded: 30,
-      daysInMonth: 30,
-      isPartial: false,
-    },
-  ];
+  const chartDataWithForecast = regPrediction.available
+    ? [
+        ...regPrediction.history,
+        {
+          periodKey: 'forecast-next',
+          periodLabel: 'Bulan Depan (Proyeksi)',
+          income: regPrediction.predictedIncome,
+          expense: regPrediction.predictedExpense,
+          balance: regPrediction.predictedBalance,
+          savings: 0,
+          latestDate: 'Proyeksi',
+          daysRecorded: 30,
+          daysInMonth: 30,
+          isPartial: false,
+        },
+      ]
+    : regPrediction.history;
 
   const confidenceBadgeClass =
     regPrediction.confidenceLevel === 'Tinggi'
@@ -236,6 +216,13 @@ export const PredictionPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {!regPrediction.available && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-500/25 dark:bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-300">
+          <p className="font-semibold">Prediksi belum tersedia.</p>
+          <p className="mt-1">{regPrediction.confidenceReason} Catat transaksi minimal 1 bulan penuh dulu — tidak ada angka contoh di halaman ini.</p>
+        </div>
+      )}
 
       {/* Model Summary Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">

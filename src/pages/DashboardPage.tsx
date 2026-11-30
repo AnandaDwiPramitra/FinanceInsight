@@ -246,6 +246,7 @@ export const DashboardPage: React.FC = () => {
           cash: balancedBalances.cashBalance,
           shopeePay: balancedBalances.digitalBalance,
           seaBank: balancedBalances.seaBankBalance,
+          digital: balancedBalances.digitalBalance,
         },
         kategoriPengeluaran: unifiedCategoryExpenseData.slice(0, 8),
         kebutuhanNominal: kpi.needsExpense,
@@ -1178,7 +1179,7 @@ export const DashboardPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
                 <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-                  Prediksi (MA 3 Bulan)
+                  Prediksi (MA {Math.max(1, Math.min(3, prediction.monthsCount))} Bulan)
                 </h3>
               </div>
               <Link
@@ -1227,8 +1228,8 @@ export const DashboardPage: React.FC = () => {
                   Prediksi belum tersedia.
                 </p>
                 <p>
-                  Dibutuhkan minimal 3 periode data historis (saat ini: {prediction.monthsCount}{' '}
-                  bulan).
+                  {prediction.note || 'Catat transaksi minimal 1 bulan dulu untuk melihat prediksi.'}
+                  {' '}(Saat ini: {prediction.monthsCount} bulan.)
                 </p>
               </div>
             )}
