@@ -27,6 +27,12 @@ function detectInitialRecoveryUrl(): boolean {
   return /[?&#]type=recovery(?:&|$)/i.test(combined);
 }
 
+function detectOAuthCallbackInUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const combined = `${window.location.search}${window.location.hash}`;
+  return /[?&#](access_token|refresh_token|code)=/i.test(combined);
+}
+
 function detectInitialAuthErrorFromUrl(): string {
   if (typeof window === 'undefined') return '';
   const searchParams = new URLSearchParams(window.location.search);
@@ -101,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let mounted = true;
     const hasRecoveryParam = detectInitialRecoveryUrl();
+    const isOAuthCallback = detectOAuthCallbackInUrl();
 
     (async () => {
       await ensureDemoUserExists();
@@ -121,11 +128,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (hasRecoveryParam) {
               setIsPasswordRecovery(true);
             }
+            if (isOAuthCallback) {
+              window.history.replaceState(null, '', `${window.location.pathname}#/dashboard`);
+            }
             setLoading(false);
             return;
           }
+
+          // Jika URL membawa token OAuth tetapi getSession() belum selesai memprosesnya,
+          // biarkan loading tetap true agar onAuthStateChange (SIGNED_IN) yang menyelesaikannya
+          if (isOAuthCallback) {
+            return;
+          }
         } catch {
-          // Lanjutkan cek fallback user lokal
+          if (isOAuthCallback) return;
         }
       }
 
@@ -163,9 +179,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!mounted) return;
             seedUserFinanceData(synced.id, false);
             setUser(synced);
+            setLoading(false);
           });
+        } else {
+          setLoading(false);
         }
-        setLoading(false);
         return;
       }
 
@@ -175,9 +193,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!mounted) return;
             seedUserFinanceData(synced.id, Boolean(synced.isDemo));
             setUser(synced);
+            if (window.location.hash.includes('access_token')) {
+              window.history.replaceState(null, '', `${window.location.pathname}#/dashboard`);
+            }
+            setLoading(false);
           });
+        } else {
+          setLoading(false);
         }
-        setLoading(false);
         return;
       }
 
@@ -280,12 +303,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
-    // 1. Reset state & penyimpanan lokal secara instan agar UI langsung merespons 1x klik
     setIsPasswordRecovery(false);
     setCurrentUser(null);
     setUser(null);
 
-    // 2. Hapus token sesi Supabase di localStorage
     if (typeof window !== 'undefined') {
       Object.keys(localStorage).forEach((key) => {
         if (key.startsWith('sb-') && key.endsWith('-auth-token')) {
@@ -293,14 +314,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       });
 
-      // Bersihkan sisa hash #access_token dari Google OAuth jika masih menempel di URL
       if (window.location.hash.includes('access_token')) {
         window.history.replaceState(null, '', window.location.pathname);
       }
       window.location.hash = '#/login';
     }
 
-    // 3. Jalankan signOut ke Supabase di latar belakang
     try {
       await supabaseLogout();
     } catch {
