@@ -1,8 +1,9 @@
 import { FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const FALLBACK_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
   'gemini-3.1-flash-lite',
-  'gemini-4-hydrogen',
 ] as const;
 
 const RETRY_DELAY_MS = 250;
@@ -106,8 +107,8 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
     }
 
     const scoreModel = (name: string) => {
-      if (/3\.1-flash-lite|flash-lite/i.test(name)) return 0;
-      if (/hydrogen/i.test(name)) return 1;
+      if (/2\.5-flash/i.test(name)) return 0;
+      if (/flash-lite/i.test(name)) return 1;
       if (/flash/i.test(name)) return 2;
       return 3;
     };
@@ -794,13 +795,14 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'create_savings_goal',
     description:
-      'Buat target tabungan baru sehingga langsung tampil sebagai kartu target di halaman Tabungan. Mendukung tanggal natural bahasa Indonesia (mis. "desember 2026", "bulan depan").',
+      'Buat target tabungan baru sehingga langsung tampil sebagai kartu target di halaman Tabungan. HANYA panggil jika tenggat waktu belum berlalu (>= hari ini) dan nominal > 0. Dilarang menamai target dengan kata waktu seperti "Bulan".',
     parameters: {
       type: Type.OBJECT,
       properties: {
         goalName: {
           type: Type.STRING,
-          description: 'Nama target tabungan (mis. Liburan, Dana Darurat, Beli Laptop).',
+          description:
+            'Nama tujuan target tabungan (mis. Liburan, Dana Darurat, Beli Laptop). Jika user tidak menyebut tujuan spesifik, gunakan "Tabungan [Nama Bulan] [Tahun]". JANGAN isi dengan kata "Bulan".',
         },
         targetAmount: {
           type: Type.NUMBER,
@@ -812,7 +814,7 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         deadline: {
           type: Type.STRING,
-          description: 'Tenggat waktu target (format YYYY-MM-DD, YYYY-MM, atau teks natural seperti "desember 2026" / "bulan depan"). Kosongkan jika tanpa batas.',
+          description: 'Tenggat waktu target (format YYYY-MM-DD, YYYY-MM, atau teks natural seperti "januari 2027" / "bulan depan"). Wajib >= tanggal hari ini.',
         },
         removeDeadline: {
           type: Type.BOOLEAN,
@@ -956,7 +958,12 @@ function buildSystemInstruction(financialContext: unknown, todayIso: string): st
 Gunakan bahasa Indonesia hangat, ramah, singkat, dan langsung ke inti dengan sapaan "aku"/"kamu" (hindari "Anda"/"Saya" atau "gue"/"lu").
 WAJIB teks polos tanpa Markdown: DILARANG memakai **, *, __, #, atau backtick; untuk daftar pakai tanda hubung "- ".
 Nominal singkat: rb/k = x1.000, jt/juta = x1.000.000; format Rupiah pakai titik ribuan (contoh: Rp25.000).
-Jangan mengarang angka di luar data konteks/hasil tool. Hanya panggil tool mutasi jika diminta mengubah/mencatat/menghapus data; dukung multi-aksi paralel. Untuk pertanyaan/analisis/saran, jawab langsung dari data live atau query_financial_summary.
+Jangan mengarang angka di luar data konteks/hasil tool. Hanya panggil tool mutasi jika diminta mengubah/mencatat/menghapus data; dukung multi-aksi paralel.
+
+ATURAN WAJIB TARGET TABUNGAN:
+- Tanggal tenggat (deadline) target tabungan WAJIB >= ${todayIso}. Jika pengguna menyebut bulan/tanggal yang sudah berlalu (misal bulan lalu sebelum ${todayIso}), TOLAK dengan sopan dan tawarkan bulan ini atau bulan depan—JANGAN panggil create_savings_goal meskipun nominal sudah disebutkan.
+- Ekstrak nama tujuan spesifik (mis. "Liburan", "Dana Darurat"). DILARANG menamai target dengan kata keterangan waktu seperti "Bulan" atau "Target". Jika pengguna tidak menyebut tujuan spesifik, gunakan format "Tabungan [Bulan] [Tahun]".
+- Jika tanggal valid tetapi nominal belum disebutkan, tanyakan nominal targetnya terlebih dahulu sebelum memanggil tool.
 
 Data Live Keuangan (JSON):
 ${safeContext}`;
@@ -1007,27 +1014,27 @@ ${caption ? `Catatan/caption dari pengguna: "${caption}"` : ''}
 Tugas Anda:
 Analisis gambar struk / bon belanja / bukti transaksi / mutasi bank / bukti setor tabungan berikut secara cermat, lalu ekstrak menjadi JSON terstruktur:
 1. "amount" (PRIORITAS GRAND TOTAL):
-   - Pindai struk dari BAWAH ke ATAS untuk menemukan label total pembayaran eksplisit: "GRAND TOTAL", "TOTAL BAYAR", "TOTAL BELANJA", "TOTAL", atau "HARGA JUAL" (contoh: 44,300 -> 44300, 22,400 -> 22400, 230.000 -> 230000, 27,000 -> 27000).
-   - WAJIB ABAIKAN angka diskon dalam kurung seperti "(7,500)" atau baris DISKON/HEMAT/VOUCHER, abaikan nominal bayar "TUNAI"/"CASH" (misal uang pecahan yang diserahkan kasir), abaikan "KEMBALI", serta abaikan baris pajak "PPN"/"DPP".
-   - DILARANG mengembalikan angka kuantitas item seperti 1 atau 2.
+  - Pindai struk dari BAWAH ke ATAS untuk menemukan label total pembayaran eksplisit: "GRAND TOTAL", "TOTAL BAYAR", "TOTAL BELANJA", "TOTAL", atau "HARGA JUAL" (contoh: 44,300 -> 44300, 22,400 -> 22400, 230.000 -> 230000, 27,000 -> 27000).
+  - WAJIB ABAIKAN angka diskon dalam kurung seperti "(7,500)" atau baris DISKON/HEMAT/VOUCHER, abaikan nominal bayar "TUNAI"/"CASH" (misal uang pecahan yang diserahkan kasir), abaikan "KEMBALI", serta abaikan baris pajak "PPN"/"DPP".
+  - DILARANG mengembalikan angka kuantitas item seperti 1 atau 2.
 2. "date" (VALIDASI TANGGAL KETAT):
-   - Format YYYY-MM-DD dari tanggal transaksi pada struk (mis. DD.MM.YY atau DD/MM/YYYY -> 29.11.26 menjadi 2026-11-29).
-   - ABAIKAN kode kasir, nomor terminal, atau kode struk. Tahun WAJIB berada di rentang 2020–2030. Jika tidak terbaca atau tahun di luar 2020–2030, WAJIB gunakan "${todayIso}".
+  - Format YYYY-MM-DD dari tanggal transaksi pada struk (mis. DD.MM.YY atau DD/MM/YYYY -> 29.11.26 menjadi 2026-11-29).
+  - ABAIKAN kode kasir, nomor terminal, atau kode struk. Tahun WAJIB berada di rentang 2020–2030. Jika tidak terbaca atau tahun di luar 2020–2030, WAJIB gunakan "${todayIso}".
 3. "description" (FORMAT WAJIB):
-   - Format WAJIB: "<Merchant Name> - <Category>" (contoh: "Indomaret - Makanan dan Minuman", "Indomaret - Kesehatan", "Alfamart - Belanja", "Point Coffee - Makanan dan Minuman").
-   - Deteksi merchant dengan bersih (Indomaret, Alfamart, Alfamidi, Superindo, Lawson, FamilyMart, SeaBank, BCA, BRI, Mandiri, dll) dan gabungkan dengan kategori standar.
-   - DILARANG menggunakan teks generik seperti "Transaksi Struk".
+  - Format WAJIB: "<Merchant Name> - <Category>" (contoh: "Indomaret - Makanan dan Minuman", "Indomaret - Kesehatan", "Alfamart - Belanja", "Point Coffee - Makanan dan Minuman").
+  - Deteksi merchant dengan bersih (Indomaret, Alfamart, Alfamidi, Superindo, Lawson, FamilyMart, SeaBank, BCA, BRI, Mandiri, dll) dan gabungkan dengan kategori standar.
+  - DILARANG menggunakan teks generik seperti "Transaksi Struk".
 4. "category" (KATEGORI STANDAR):
-   - Petakan ke SALAH SATU kategori standar berikut:
+  - Petakan ke SALAH SATU kategori standar berikut:
      "Kesehatan", "Makanan dan Minuman", "Belanja", "Skincare", "Transportasi", "Internet", "Hiburan", "Tabungan", "Pemasukan", "Lainnya".
 5. "items" (DAFTAR BARANG DARI BON):
-   - Ekstrak semua item/barang yang dibeli pada struk sebagai array string rapi, format: "NAMA ITEM (Qx · RpHarga)" atau "NAMA ITEM (RpHarga)" jika qty 1. Contoh: ["PARACETAMOL 500mg (2x · Rp30.000)", "VITAMIN C 1000mg (1x · Rp50.000)"]. Jika bukti transfer/non-barang, kembalikan [].
+- Ekstrak semua item/barang yang dibeli pada struk sebagai array string rapi, format: "NAMA ITEM (Qx · RpHarga)" atau "NAMA ITEM (RpHarga)" jika qty 1. Contoh: ["PARACETAMOL 500mg (2x · Rp30.000)", "VITAMIN C 1000mg (1x · Rp50.000)"]. Jika bukti transfer/non-barang, kembalikan [].
 6. "type": Pilih SATU:
-   - "Pemasukan" (transfer masuk, gaji, bonus, penjualan)
-   - "Tabungan" (setor tabungan, deposito, reksadana)
-   - "Transfer" (pindah dana antar akun sendiri)
-   - "Keinginan" (kafe/kopi, jajan, snack/dessert, skincare/kosmetik, hiburan)
-   - "Kebutuhan" (obat/kesehatan, makanan pokok, minimarket harian, bensin/transportasi, internet/tagihan)
+- "Pemasukan" (transfer masuk, gaji, bonus, penjualan)
+  - "Tabungan" (setor tabungan, deposito, reksadana)
+  - "Transfer" (pindah dana antar akun sendiri)
+  - "Keinginan" (kafe/kopi, jajan, snack/dessert, skincare/kosmetik, hiburan)
+  - "Kebutuhan" (obat/kesehatan, makanan pokok, minimarket harian, bensin/transportasi, internet/tagihan)
 7. "account": "TUNAI"/"CASH" -> "Cash"; "SHOPEEPAY" -> "ShopeePay"; "GOPAY" -> "GoPay"; "OVO" -> "OVO"; "DANA" -> "DANA"; "QRIS" -> "QRIS"; "BCA"/"BRI"/"BNI"/"MANDIRI"/"SEABANK" -> nama bank tersebut.
 8. "method": "Tunai" (jika TUNAI/Cash), atau "QRIS", "Transfer", "E-Wallet", "Debit".
 9. "confidence": "high", "medium", atau "low".
