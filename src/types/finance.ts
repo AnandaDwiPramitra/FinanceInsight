@@ -150,6 +150,11 @@ export interface PredictionAccountBreakdown {
   cash: number;
   shopeePay: number;
   seaBank: number;
+  // Total semua saldo digital (E-Wallet + Bank), apa pun nama akunnya.
+  // Dipakai sebagai buffer kas likuid — jangan hanya ShopeePay.
+  // Opsional supaya pemanggil lama (AiModal) tetap kompilasi; kalau
+  // tidak diisi, prediction.ts memakai shopeePay + seaBank sebagai fallback.
+  digital?: number;
   total: number;
 }
 
