@@ -939,6 +939,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
     categoryExpenseData,
     paymentMethodData,
     needsVsWantsData,
+    accountsWithBalance,
     cashBalance,
     seaBankBalance,
     digitalBalance,
@@ -954,11 +955,22 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
     }));
   }, [paymentMethodData]);
 
+  // Hanya tampilkan bar Tabungan kalau akun tabungan itu benar-benar ada
+  // di data user (punya transaksi / saldo). eko.xlsx hanya punya Cash +
+  // DANA, jadi bar "Tabungan (SeaBank)" tidak boleh muncul sama sekali.
+  const savingsAccount = accountsWithBalance.find(
+    (a) => a.name.toLowerCase().replace(/\s+/g, '') === 'seabank'
+  );
+  const hasSavingsAccount = Boolean(
+    savingsAccount && (savingsAccount.transactionCount > 0 || savingsAccount.currentBalance !== 0)
+  );
   const cashDigitalChartData = [
     { name: 'Uang Tunai', saldo: cashBalance },
     { name: 'Saldo Digital', saldo: digitalBalance },
     { name: 'Sisa Kas Likuid', saldo: liquidBalance },
-    { name: 'Tabungan (SeaBank)', saldo: seaBankBalance },
+    ...(hasSavingsAccount
+      ? [{ name: 'Tabungan (SeaBank)', saldo: seaBankBalance }]
+      : []),
     { name: 'Total Aset', saldo: totalAccountBalance },
   ];
 
@@ -1175,7 +1187,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
 
         <ChartCard
           title="Uang Tunai vs Digital & Tabungan"
-          subtitle="Komposisi kas likuid (Uang Tunai, ShopeePay) terpisah dari tabungan SeaBank"
+          subtitle="Komposisi kas likuid (Uang Tunai + Saldo Digital). Bar Tabungan hanya muncul kalau akun tabungan itu ada di datamu."
         >
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -1238,12 +1250,14 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
                 {formatMoney(liquidBalance)}
               </span>
             </div>
-            <div>
-              <span className="text-zinc-500 dark:text-zinc-400 block">Tabungan (SeaBank)</span>
-              <span className="font-mono-num tabular-nums font-semibold text-amber-600 dark:text-amber-400">
-                {formatMoney(seaBankBalance)}
-              </span>
-            </div>
+            {hasSavingsAccount && (
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400 block">Tabungan (SeaBank)</span>
+                <span className="font-mono-num tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                  {formatMoney(seaBankBalance)}
+                </span>
+              </div>
+            )}
             <div className="col-span-2 sm:col-span-1">
               <span className="text-zinc-500 dark:text-zinc-400 block">Total Aset</span>
               <span className="font-mono-num tabular-nums font-semibold text-violet-600 dark:text-violet-400">
