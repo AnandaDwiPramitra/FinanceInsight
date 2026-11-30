@@ -381,6 +381,98 @@ export async function supabaseUpdatePassword(
   }
 }
 
+/**
+ * Perbarui NAMA dan EMAIL profil (TERPISAH dari password).
+ * - Nama: disimpan ke tabel `users` + user_metadata Supabase Auth.
+ * - Email: lewat `supabase.auth.updateUser({ email })` — Supabase mengirim
+ *   link konfirmasi ke email baru; email aktif baru berubah setelah
+ *   dikonfirmasi. Kembalikan `requiresEmailConfirmation: true` dalam
+ *   kasus itu, jangan klaim sukses penuh.
+ * - Mode lokal (Supabase tidak terkonfigurasi): kembalikan error yang
+ *   jujur, jangan pura-pura sukses.
+ */
+export async function supabaseUpdateProfileInfo(params: {
+  name: string;
+  email: string;
+}): Promise<{
+  ok: boolean;
+  user?: User;
+  error?: string;
+  requiresEmailConfirmation?: boolean;
+  message?: string;
+}> {
+  if (supabaseUrlError) {
+    return { ok: false, error: supabaseUrlError };
+  }
+  const name = params.name.trim();
+  const email = params.email.trim().toLowerCase();
+  if (!name) return { ok: false, error: 'Nama tidak boleh kosong.' };
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Format email tidak valid.' };
+  }
+  if (USE_LOCAL_FALLBACK) {
+    return {
+      ok: false,
+      error: 'Perubahan profil memerlukan konfigurasi Supabase yang aktif.',
+    };
+  }
+
+  try {
+    const {
+      data: { user: currentAuthUser },
+    } = await supabase.auth.getUser();
+    if (!currentAuthUser) {
+      return { ok: false, error: 'Tidak ada sesi aktif. Silakan login ulang.' };
+    }
+    const emailChanged = (currentAuthUser.email || '').toLowerCase() !== email;
+
+    // 1. Nama ke user_metadata (sumber fallback_name di syncSupabaseAuthUser)
+    const { error: metaError } = await supabase.auth.updateUser({
+      data: { full_name: name, name },
+    });
+    if (metaError) {
+      return { ok: false, error: translateSupabaseAuthError(metaError.message) };
+    }
+
+    // 2. Nama ke tabel users
+    const { error: tableError } = await supabase
+      .from('users')
+      .update({ name })
+      .eq('id', currentAuthUser.id);
+    if (tableError) {
+      // Jangan gagalkan semuanya kalau tabel users belum ada / RLS;
+      // metadata auth sudah tersimpan.
+      console.warn('[supabase] gagal update tabel users:', tableError.message);
+    }
+
+    // 3. Email (kalau berubah): Supabase butuh konfirmasi di email baru.
+    if (emailChanged) {
+      const { error: emailError } = await supabase.auth.updateUser({ email });
+      if (emailError) {
+        return { ok: false, error: translateSupabaseAuthError(emailError.message) };
+      }
+      const userObj = await syncSupabaseAuthUser(currentAuthUser);
+      return {
+        ok: true,
+        user: { ...userObj, name },
+        requiresEmailConfirmation: true,
+        message:
+          'Nama berhasil disimpan. Link konfirmasi dikirim ke email baru — email aktif berubah setelah kamu mengonfirmasinya.',
+      };
+    }
+
+    const synced = await syncSupabaseAuthUser(currentAuthUser);
+    return { ok: true, user: synced };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateSupabaseAuthError(
+        err instanceof Error ? err.message : 'Gagal menyimpan profil.'
+      ),
+    };
+  }
+}
+
 export async function supabaseLogout(): Promise<void> {
   setCurrentUser(null);
   if (!USE_LOCAL_FALLBACK) {

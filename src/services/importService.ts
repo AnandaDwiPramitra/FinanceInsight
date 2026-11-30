@@ -1626,14 +1626,28 @@ export async function parseImportFile(
         let masuk = hasMasuk ? parseCurrencyString(record.masuk) : 0;
         let keluar = hasKeluar ? parseCurrencyString(record.keluar) : 0;
 
-        // Auto-split nominal rupiah tunggal (Nominal / Jumlah / Amount) tanpa membalik tipe lewat Jumlah Bertanda
+        // Auto-split nominal rupiah tunggal (Nominal / Jumlah / Amount).
+        // Universal: kalau kolom Jenis tidak jelas, pakai tanda Jumlah
+        // Bertanda (ekspor Cashew: + = pemasukan, - = pengeluaran) sebagai
+        // penentu — sebelumnya kolom ini diabaikan total (ignoredSignedAmount).
         if (hasNominal && masuk === 0 && keluar === 0) {
           const nomVal = parseCurrencyString(record.nominal);
+          const signedRaw = record.ignoredSignedAmount;
+          const signedVal =
+            typeof signedRaw === 'number'
+              ? signedRaw
+              : parseCurrencyString(signedRaw, true);
 
           if (isIncomeTypeVal(effectiveRawTipe)) {
             masuk = nomVal;
             keluar = 0;
           } else if (isExpenseTypeVal(effectiveRawTipe)) {
+            keluar = nomVal;
+            masuk = 0;
+          } else if (signedVal > 0) {
+            masuk = nomVal;
+            keluar = 0;
+          } else if (signedVal < 0) {
             keluar = nomVal;
             masuk = 0;
           } else {
@@ -1865,9 +1879,9 @@ export async function parseImportFile(
         if (akunCompact === 'cash' && row.keluar > 0 && row.masuk === 0) {
           unmatchedTransferOut.push(row);
         } else if (
-          (akunCompact === 'rekening&e-wallet' ||
-            akunCompact === 'rekening&ewallet' ||
-            akunCompact === 'shopeepay') &&
+          // Generik: tujuan transfer adalah akun non-tunai mana pun,
+          // bukan hanya ShopeePay / Rekening & E-Wallet.
+          akunCompact !== 'cash' &&
           row.masuk > 0 &&
           row.keluar === 0
         ) {
@@ -1884,7 +1898,10 @@ export async function parseImportFile(
         if (akunCompact === 'cash' && row.keluar > 0 && row.masuk === 0) {
           unmatchedSavingsOut.push(row);
         } else if (
-          (akunCompact === 'tabungan' || akunCompact === 'seabank') &&
+          // Generik: tujuan setor tabungan adalah akun non-tunai mana pun
+          // yang tertulis di file (BCA, DANA, SeaBank, dsb.) — jangan
+          // pernah menebak SeaBank kalau file tidak menyebutnya.
+          akunCompact !== 'cash' &&
           row.masuk > 0 &&
           row.keluar === 0
         ) {

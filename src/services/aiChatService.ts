@@ -977,8 +977,14 @@ function executeFinanceToolCall(
     }
 
     case 'transfer_between_accounts': {
+      // Akun tujuan wajib disebut user — jangan pernah menebak SeaBank.
+      if (!args.toAccount || !String(args.toAccount).trim()) {
+        return {
+          response: { ok: false, error: 'Akun tujuan transfer wajib diisi. Contoh: "transfer 200rb dari Cash ke DANA".' },
+        };
+      }
       const fromAcc = resolveOrCreateAccount(String(args.fromAccount || 'Cash'), finance, working);
-      const toAcc = resolveOrCreateAccount(String(args.toAccount || 'SeaBank'), finance, working);
+      const toAcc = resolveOrCreateAccount(String(args.toAccount), finance, working);
       const amount = parseIndonesianAmount(args.amount);
 
       if (amount <= 0) {
@@ -2352,10 +2358,16 @@ function tryRunInstantFastPath(
     const accClauseMatch = trimmed.match(
       /\b(?:pakai|via|dari|lewat|dengan|ke|akun)\s+([a-z0-9.\s&-]+?)(?=\s+(?:hari\s+ini|kemarin|kategori|$)|$)/i
     );
+    // Akun tabungan generik kalau user tidak menyebut akun: jangan
+    // menebak SeaBank. Akun ini hanya dipakai kalau tidak ada akun
+    // non-tunai lain di data user.
+    const firstNonCash = working.accountsWithBalance.find(
+      (a) => a.name.toLowerCase().trim() !== 'cash'
+    );
     const matchedAccount =
       (accClauseMatch ? matchKnownAccountInPhrase(accClauseMatch[1], working) : null) ||
       matchKnownAccountInPhrase(trimmed, working) ||
-      (isSavings ? 'SeaBank' : 'Cash');
+      (isSavings ? firstNonCash?.name || 'Tabungan' : 'Cash');
 
     let descRaw = trimmed
       .replace(
@@ -2472,18 +2484,47 @@ export async function sendFinanceAssistantMessage(params: {
 
   if (!response.ok) {
     let errMessage = `HTTP ${response.status}`;
+    let isQuota = response.status === 429;
     try {
       const errJson = (await response.json()) as {
         error?: string;
         code?: string;
         status?: number;
+        fallbackAvailable?: boolean;
       };
       if (errJson.error) {
         errMessage = `[HTTP ${errJson.status || response.status}] ${errJson.error}`;
       }
+      if (errJson.fallbackAvailable || errJson.status === 429) isQuota = true;
     } catch {
       const textBody = await response.text().catch(() => '');
       if (textBody) errMessage = `[HTTP ${response.status}] ${textBody.slice(0, 240)}`;
+    }
+    // Kuota/token Gemini habis: jangan lempar error mentah. Balas dengan
+    // ringkasan lokal dari data user + penjelasan kuota, agar chat tetap
+    // berguna tanpa Gemini.
+    if (isQuota) {
+      const fallbackReply = [
+        'Kuota/token Google AI (Gemini) sedang habis, jadi aku jawab pakai data lokalmu dulu ya.',
+        '',
+        `Saldo kas likuid saat ini ${formatMoney(finance.liquidBalance)} (Uang Tunai ${formatMoney(finance.cashBalance)} + Saldo Digital ${formatMoney(finance.digitalBalance)}).`,
+        finance.transactions.length > 0
+          ? `Total transaksi tercatat: ${finance.transactions.length}.`
+          : 'Belum ada transaksi tercatat.',
+        '',
+        'Coba lagi setelah kuota direset, atau ganti API key di Vercel.',
+      ].join('\n');
+      const nextHistory: GeminiContent[] = [
+        ...history.slice(-10),
+        { role: 'user', parts: [{ text: trimmed }] },
+        { role: 'model', parts: [{ text: fallbackReply }] },
+      ];
+      return {
+        reply: fallbackReply,
+        actions: [],
+        mode: 'fast',
+        updatedHistory: nextHistory,
+      };
     }
     throw new Error(errMessage);
   }

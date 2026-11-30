@@ -10,6 +10,7 @@ export interface AiPromptSummary {
     cash: number;
     shopeePay: number;
     seaBank: number;
+    digital?: number;
   };
   kategoriPengeluaran: { kategori: string; total: number }[];
   kebutuhanNominal: number;
