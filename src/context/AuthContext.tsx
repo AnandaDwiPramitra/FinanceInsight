@@ -274,14 +274,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const cancelPasswordRecovery = useCallback(async () => {
     setIsPasswordRecovery(false);
-    await supabaseLogout();
+    setCurrentUser(null);
     setUser(null);
+    await supabaseLogout();
   }, []);
 
   const logout = useCallback(async () => {
+    // 1. Reset state & penyimpanan lokal secara instan agar UI langsung merespons 1x klik
     setIsPasswordRecovery(false);
-    await supabaseLogout();
+    setCurrentUser(null);
     setUser(null);
+
+    // 2. Hapus token sesi Supabase di localStorage
+    if (typeof window !== 'undefined') {
+      Object.keys(localStorage).forEach((key) => {
+        if (key.startsWith('sb-') && key.endsWith('-auth-token')) {
+          localStorage.removeItem(key);
+        }
+      });
+
+      // Bersihkan sisa hash #access_token dari Google OAuth jika masih menempel di URL
+      if (window.location.hash.includes('access_token')) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      window.location.hash = '#/login';
+    }
+
+    // 3. Jalankan signOut ke Supabase di latar belakang
+    try {
+      await supabaseLogout();
+    } catch {
+      // Abaikan jika gagal karena sesi lokal sudah dibersihkan
+    }
   }, []);
 
   const updateProfile = useCallback(
