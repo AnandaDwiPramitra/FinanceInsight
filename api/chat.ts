@@ -1,12 +1,13 @@
 import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 
-const FALLBACK_MODELS = [
+const PRIMARY_MODELS = [
   'gemini-3.8-flash',
   'gemini-3.8-flash',
-  'gemini-3.8-pro',
+  'gemini-3.8-flash',
 ] as const;
 
-const RETRY_DELAY_MS = 650;
+const RETRY_DELAY_MS = 800;
+let cachedDynamicModels: string[] | null = null;
 
 function extractGeminiErrorDetails(err: unknown): {
   httpStatus: number;
@@ -54,14 +55,54 @@ function extractGeminiErrorDetails(err: unknown): {
   };
 }
 
+async function getDynamicAvailableModels(ai: GoogleGenAI): Promise<string[]> {
+  if (cachedDynamicModels && cachedDynamicModels.length > 0) {
+    return cachedDynamicModels;
+  }
+  try {
+    const pager = await ai.models.list();
+    const valid: string[] = [];
+    for await (const m of pager) {
+      const rawName = (m.name || '').replace(/^models\//, '');
+      const actions =
+        (m as { supportedActions?: string[]; supportedGenerationMethods?: string[] })
+          .supportedActions ||
+        (m as { supportedGenerationMethods?: string[] }).supportedGenerationMethods ||
+        [];
+      if (
+        rawName.startsWith('gemini-') &&
+        !rawName.includes('embedding') &&
+        !rawName.includes('imagen') &&
+        !rawName.includes('veo') &&
+        !rawName.includes('tts') &&
+        !rawName.includes('image') &&
+        (actions.length === 0 || actions.includes('generateContent'))
+      ) {
+        valid.push(rawName);
+      }
+    }
+    valid.sort((a, b) => {
+      const aFlash = a.includes('flash') ? 0 : 1;
+      const bFlash = b.includes('flash') ? 0 : 1;
+      return aFlash - bFlash;
+    });
+    cachedDynamicModels = valid;
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
 async function generateContentWithFallback(
   ai: GoogleGenAI,
   request: Omit<Parameters<typeof ai.models.generateContent>[0], 'model'>
 ) {
   let lastError: unknown;
+  const tried = new Set<string>();
 
-  for (let i = 0; i < FALLBACK_MODELS.length; i += 1) {
-    const model = FALLBACK_MODELS[i];
+  for (let i = 0; i < PRIMARY_MODELS.length; i += 1) {
+    const model = PRIMARY_MODELS[i];
+    tried.add(model);
     try {
       return await ai.models.generateContent({
         ...request,
@@ -70,7 +111,26 @@ async function generateContentWithFallback(
     } catch (err) {
       lastError = err;
       const details = extractGeminiErrorDetails(err);
-      if (!details.isRetryable || i === FALLBACK_MODELS.length - 1) {
+      if (!details.isRetryable) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * (i + 1)));
+    }
+  }
+
+  const dynamicModels = await getDynamicAvailableModels(ai);
+  for (const model of dynamicModels) {
+    if (tried.has(model)) continue;
+    tried.add(model);
+    try {
+      return await ai.models.generateContent({
+        ...request,
+        model,
+      });
+    } catch (err) {
+      lastError = err;
+      const details = extractGeminiErrorDetails(err);
+      if (!details.isRetryable) {
         throw err;
       }
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
@@ -459,13 +519,13 @@ Tugas Utama:
 
 KEMAMPUAN PARSING BAHASA INDONESIA NATURAL:
 - Konversi singkatan nominal secara akurat sebelum memanggil tool:
-  * "rb" / "ribu" / "k" = x 1.000 (contoh: 25rb = 25000, 300k = 300000)
-  * "jt" / "juta" = x 1.000.000 (contoh: 1.5jt = 1500000, 2jt = 2000000)
+  - "rb" / "ribu" / "k" = x 1.000 (contoh: 25rb = 25000, 300k = 300000)
+  - "jt" / "juta" = x 1.000.000 (contoh: 1.5jt = 1500000, 2jt = 2000000)
 - Konversi tanggal relatif terhadap ${todayIso}:
-  * "hari ini" -> ${todayIso}
-  * "kemarin" -> ${yesterdayIso}
-  * "bulan depan" -> ${nextMonthIso} (atau tanggal di bulan ${nextMonthIso.slice(0, 7)})
-  * "desember 2026" -> 2026-12-31
+  - "hari ini" -> ${todayIso}
+  - "kemarin" -> ${yesterdayIso}
+  - "bulan depan" -> ${nextMonthIso} (atau tanggal di bulan ${nextMonthIso.slice(0, 7)})
+  - "desember 2026" -> 2026-12-31
 
 ATURAN EKSEKUSI & GUARDRAIL:
 - DUKUNG MULTI-AKSI (Parallel Function Calling): Jika pengguna meminta beberapa aksi sekaligus dalam satu pesan (contoh: "catat beli kopi 25rb pakai GoPay dan tambah target tabungan liburan 2jt bulan depan"), panggil SEMUA tool yang diperlukan sekaligus dalam satu giliran!
@@ -524,27 +584,27 @@ ${caption ? `Catatan/caption dari pengguna: "${caption}"` : ''}
 Tugas Anda:
 Analisis gambar struk / bon belanja / bukti transaksi / mutasi bank / bukti setor tabungan berikut secara cermat, lalu ekstrak menjadi JSON terstruktur:
 1. "amount" (PRIORITAS GRAND TOTAL):
-   - Pindai struk dari BAWAH ke ATAS untuk menemukan label total pembayaran eksplisit: "GRAND TOTAL", "TOTAL BAYAR", "TOTAL BELANJA", "TOTAL", atau "HARGA JUAL" (contoh: 44,300 -> 44300, 22,400 -> 22400, 230.000 -> 230000, 27,000 -> 27000).
-   - WAJIB ABAIKAN angka diskon dalam kurung seperti "(7,500)" atau baris DISKON/HEMAT/VOUCHER, abaikan nominal bayar "TUNAI"/"CASH" (misal uang pecahan yang diserahkan kasir), abaikan "KEMBALI", serta abaikan baris pajak "PPN"/"DPP".
-   - DILARANG mengembalikan angka kuantitas item seperti 1 atau 2.
+  - Pindai struk dari BAWAH ke ATAS untuk menemukan label total pembayaran eksplisit: "GRAND TOTAL", "TOTAL BAYAR", "TOTAL BELANJA", "TOTAL", atau "HARGA JUAL" (contoh: 44,300 -> 44300, 22,400 -> 22400, 230.000 -> 230000, 27,000 -> 27000).
+  - WAJIB ABAIKAN angka diskon dalam kurung seperti "(7,500)" atau baris DISKON/HEMAT/VOUCHER, abaikan nominal bayar "TUNAI"/"CASH" (misal uang pecahan yang diserahkan kasir), abaikan "KEMBALI", serta abaikan baris pajak "PPN"/"DPP".
+  - DILARANG mengembalikan angka kuantitas item seperti 1 atau 2.
 2. "date" (VALIDASI TANGGAL KETAT):
-   - Format YYYY-MM-DD dari tanggal transaksi pada struk (mis. DD.MM.YY atau DD/MM/YYYY -> 29.11.26 menjadi 2026-11-29).
-   - ABAIKAN kode kasir, nomor terminal, atau kode struk. Tahun WAJIB berada di rentang 2020–2030. Jika tidak terbaca atau tahun di luar 2020–2030, WAJIB gunakan "${todayIso}".
+  - Format YYYY-MM-DD dari tanggal transaksi pada struk (mis. DD.MM.YY atau DD/MM/YYYY -> 29.11.26 menjadi 2026-11-29).
+  - ABAIKAN kode kasir, nomor terminal, atau kode struk. Tahun WAJIB berada di rentang 2020–2030. Jika tidak terbaca atau tahun di luar 2020–2030, WAJIB gunakan "${todayIso}".
 3. "description" (FORMAT WAJIB):
-   - Format WAJIB: "<Merchant Name> - <Category>" (contoh: "Indomaret - Makanan dan Minuman", "Indomaret - Kesehatan", "Alfamart - Belanja", "Point Coffee - Makanan dan Minuman").
-   - Deteksi merchant dengan bersih (Indomaret, Alfamart, Alfamidi, Superindo, Lawson, FamilyMart, SeaBank, BCA, BRI, Mandiri, dll) dan gabungkan dengan kategori standar.
-   - DILARANG menggunakan teks generik seperti "Transaksi Struk".
+  - Format WAJIB: "<Merchant Name> - <Category>" (contoh: "Indomaret - Makanan dan Minuman", "Indomaret - Kesehatan", "Alfamart - Belanja", "Point Coffee - Makanan dan Minuman").
+  - Deteksi merchant dengan bersih (Indomaret, Alfamart, Alfamidi, Superindo, Lawson, FamilyMart, SeaBank, BCA, BRI, Mandiri, dll) dan gabungkan dengan kategori standar.
+  - DILARANG menggunakan teks generik seperti "Transaksi Struk".
 4. "category" (KATEGORI STANDAR):
-   - Petakan ke SALAH SATU kategori standar berikut:
+  - Petakan ke SALAH SATU kategori standar berikut:
      "Kesehatan", "Makanan dan Minuman", "Belanja", "Skincare", "Transportasi", "Internet", "Hiburan", "Tabungan", "Pemasukan", "Lainnya".
 5. "items" (DAFTAR BARANG DARI BON):
-   - Ekstrak semua item/barang yang dibeli pada struk sebagai array string rapi, format: "NAMA ITEM (Qx · RpHarga)" atau "NAMA ITEM (RpHarga)" jika qty 1. Contoh: ["PARACETAMOL 500mg (2x · Rp30.000)", "VITAMIN C 1000mg (1x · Rp50.000)"]. Jika bukti transfer/non-barang, kembalikan [].
+- Ekstrak semua item/barang yang dibeli pada struk sebagai array string rapi, format: "NAMA ITEM (Qx · RpHarga)" atau "NAMA ITEM (RpHarga)" jika qty 1. Contoh: ["PARACETAMOL 500mg (2x · Rp30.000)", "VITAMIN C 1000mg (1x · Rp50.000)"]. Jika bukti transfer/non-barang, kembalikan [].
 6. "type": Pilih SATU:
-   - "Pemasukan" (transfer masuk, gaji, bonus, penjualan)
-   - "Tabungan" (setor tabungan, deposito, reksadana)
-   - "Transfer" (pindah dana antar akun sendiri)
-   - "Keinginan" (kafe/kopi, jajan, snack/dessert, skincare/kosmetik, hiburan)
-   - "Kebutuhan" (obat/kesehatan, makanan pokok, minimarket harian, bensin/transportasi, internet/tagihan)
+- "Pemasukan" (transfer masuk, gaji, bonus, penjualan)
+  - "Tabungan" (setor tabungan, deposito, reksadana)
+  - "Transfer" (pindah dana antar akun sendiri)
+  - "Keinginan" (kafe/kopi, jajan, snack/dessert, skincare/kosmetik, hiburan)
+  - "Kebutuhan" (obat/kesehatan, makanan pokok, minimarket harian, bensin/transportasi, internet/tagihan)
 7. "account": "TUNAI"/"CASH" -> "Cash"; "SHOPEEPAY" -> "ShopeePay"; "GOPAY" -> "GoPay"; "OVO" -> "OVO"; "DANA" -> "DANA"; "QRIS" -> "QRIS"; "BCA"/"BRI"/"BNI"/"MANDIRI"/"SEABANK" -> nama bank tersebut.
 8. "method": "Tunai" (jika TUNAI/Cash), atau "QRIS", "Transfer", "E-Wallet", "Debit".
 9. "confidence": "high", "medium", atau "low".
