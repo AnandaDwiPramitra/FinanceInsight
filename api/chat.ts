@@ -1,20 +1,22 @@
 import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 
 const FALLBACK_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-3.8-flash-lite',
-  'gemini-3.0-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
 ] as const;
 
 const RETRY_DELAY_MS = 400;
 const MODELS_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedDiscoveredModels: { models: string[]; fetchedAt: number } | null = null;
+let lastWorkingModel: string | null = null;
+const unsupportedModels = new Set<string>();
 
 function extractGeminiErrorDetails(err: unknown): {
   httpStatus: number;
   code: string;
   message: string;
   isRetryable: boolean;
+  isModelNotFound: boolean;
 } {
   const rawErr = err as {
     status?: number;
@@ -36,13 +38,17 @@ function extractGeminiErrorDetails(err: unknown): {
     httpStatus = 400;
   } else if (/PERMISSION_DENIED/i.test(message) && httpStatus === 500) {
     httpStatus = 403;
-  } else if (/NOT_FOUND/i.test(message) && httpStatus === 500) {
+  } else if (/NOT_FOUND/i.test(`${code} ${message}`) && httpStatus === 500) {
     httpStatus = 404;
   } else if (/UNAVAILABLE|high demand|overloaded|\b503\b/i.test(`${code} ${message}`) && httpStatus === 500) {
     httpStatus = 503;
   } else if (/RESOURCE_EXHAUSTED|quota|rate limit|\b429\b/i.test(`${code} ${message}`) && httpStatus === 500) {
     httpStatus = 429;
   }
+
+  const isModelNotFound =
+    httpStatus === 404 ||
+    /NOT_FOUND|is not found|not supported for generateContent/i.test(`${code} ${message}`);
 
   const isRetryable =
     httpStatus === 503 ||
@@ -54,25 +60,31 @@ function extractGeminiErrorDetails(err: unknown): {
     code: code || 'GEMINI_API_ERROR',
     message,
     isRetryable,
+    isModelNotFound,
   };
 }
 
 async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
   const now = Date.now();
   if (cachedDiscoveredModels && now - cachedDiscoveredModels.fetchedAt < MODELS_CACHE_TTL_MS) {
-    return cachedDiscoveredModels.models;
+    return cachedDiscoveredModels.models.filter((m) => !unsupportedModels.has(m));
   }
 
   try {
     const pager = await ai.models.list();
     const collected: string[] = [];
-    const seen = new Set<string>(FALLBACK_MODELS);
+    const seen = new Set<string>([...FALLBACK_MODELS, ...unsupportedModels]);
 
     const pushModel = (rawName: unknown, actions?: unknown) => {
       if (typeof rawName !== 'string') return;
       const clean = rawName.replace(/^models\//, '').trim();
       if (!clean || seen.has(clean)) return;
-      if (!/gemini/i.test(clean) || /embedding|imagen|veo|lyria|tts|live|transcribe|audio|image/i.test(clean)) {
+      if (
+        !/gemini/i.test(clean) ||
+        /embedding|imagen|veo|lyria|tts|live|transcribe|audio|image|robotics|computer-use|deep-research/i.test(
+          clean
+        )
+      ) {
         return;
       }
       if (Array.isArray(actions) && actions.length > 0 && !actions.includes('generateContent')) {
@@ -85,7 +97,7 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
     if (pager && typeof (pager as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function') {
       for await (const item of pager as unknown as AsyncIterable<{ name?: string; supportedActions?: string[] }>) {
         pushModel(item?.name, item?.supportedActions);
-        if (collected.length >= 6) break;
+        if (collected.length >= 12) break;
       }
     } else if (Array.isArray((pager as unknown as { page?: unknown[] })?.page)) {
       for (const item of (pager as unknown as { page: Array<{ name?: string; supportedActions?: string[] }> }).page) {
@@ -93,14 +105,19 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
       }
     }
 
-    collected.sort((a, b) => {
-      const aFlash = /flash|hydrogen|lite/i.test(a) ? 0 : 1;
-      const bFlash = /flash|hydrogen|lite/i.test(b) ? 0 : 1;
-      return aFlash - bFlash;
-    });
+    const scoreModel = (name: string) => {
+      if (/hydrogen/i.test(name)) return 0;
+      if (/flash/i.test(name) && !/lite/i.test(name)) return 1;
+      if (/flash|lite/i.test(name)) return 2;
+      return 3;
+    };
 
-    const top = collected.slice(0, 3);
-    cachedDiscoveredModels = { models: top, fetchedAt: now };
+    collected.sort((a, b) => scoreModel(a) - scoreModel(b));
+
+    const top = collected.slice(0, 5);
+    if (top.length > 0) {
+      cachedDiscoveredModels = { models: top, fetchedAt: now };
+    }
     return top;
   } catch {
     return [];
@@ -227,48 +244,72 @@ async function generateContentWithFallback(
   request: Omit<Parameters<typeof ai.models.generateContent>[0], 'model'>
 ) {
   let lastError: unknown;
+  const tried = new Set<string>();
 
-  for (let i = 0; i < FALLBACK_MODELS.length; i += 1) {
-    const model = FALLBACK_MODELS[i];
+  const primaryCandidates = [
+    ...(lastWorkingModel ? [lastWorkingModel] : []),
+    ...FALLBACK_MODELS,
+  ].filter((model, index, arr) => arr.indexOf(model) === index && !unsupportedModels.has(model));
+
+  for (let i = 0; i < primaryCandidates.length; i += 1) {
+    const model = primaryCandidates[i];
+    tried.add(model);
     try {
-      return await ai.models.generateContent({
+      const response = await ai.models.generateContent({
         ...request,
         model,
         config: buildModelSpecificConfig(request.config),
       });
+      lastWorkingModel = model;
+      return response;
     } catch (err) {
       lastError = err;
       const details = extractGeminiErrorDetails(err);
+      if (details.isModelNotFound) {
+        unsupportedModels.add(model);
+        if (lastWorkingModel === model) lastWorkingModel = null;
+        continue;
+      }
       if (!details.isRetryable) {
         throw err;
       }
-      if (i < FALLBACK_MODELS.length - 1) {
+      if (i < primaryCandidates.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
       }
     }
   }
 
-  // Fallback via ai.models.list() discovery if primary models hit 503/429
-  const discovered = await discoverFallbackModels(ai);
+  // Fallback via ai.models.list() discovery if primary models hit 404/503/429
+  const discovered = (await discoverFallbackModels(ai)).filter(
+    (model) => !tried.has(model) && !unsupportedModels.has(model)
+  );
   for (let i = 0; i < discovered.length; i += 1) {
     const model = discovered[i];
     try {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      return await ai.models.generateContent({
+      const response = await ai.models.generateContent({
         ...request,
         model,
         config: buildModelSpecificConfig(request.config),
       });
+      lastWorkingModel = model;
+      return response;
     } catch (err) {
       lastError = err;
       const details = extractGeminiErrorDetails(err);
+      if (details.isModelNotFound) {
+        unsupportedModels.add(model);
+        continue;
+      }
       if (!details.isRetryable) {
         throw err;
+      }
+      if (i < discovered.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
       }
     }
   }
 
-  throw lastError;
+  throw lastError ?? new Error('No supported Gemini text model is available for this API key.');
 }
 
 export interface ApiRequest {
