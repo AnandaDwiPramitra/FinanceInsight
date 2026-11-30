@@ -439,7 +439,7 @@ function searchTransactions(query: string, txs: Transaction[]): Transaction[] {
 export function buildFinancialContextSnapshot(finance: FinanceAssistantHandle) {
   const recentTransactions = [...finance.transactions]
     .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.id - a.id)
-    .slice(0, 30)
+    .slice(0, 15)
     .map((t) => ({
       id: t.id,
       tanggal: t.tanggal,
@@ -1868,22 +1868,62 @@ function tryRunInstantFastPath(
   if (!trimmed) return null;
 
   const lower = trimmed.toLowerCase();
+  const normalizedShort = lower.replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim();
 
-  // 1. Strict guardrail: bypass fast-path immediately on questions, hypotheticals, advice, or analysis
+  // 0. Instant Conversational Greetings, Identity & Capabilities (< 5ms)
   if (
-    /\?/.test(trimmed) ||
-    /\b(apa|apakah|berapa|bagaimana|gimana|kalau|jika|misal|misalnya|andaikan|seandainya|kenapa|mengapa|saran|rekomendasi|analisis|analisa|prediksi|estimasi|bandingkan|evaluasi|jelaskan|ceritakan|menurutmu|kira-kira|mending|sebaiknya|haruskah|bisakah)\b/i.test(
-      lower
+    /^(?:halo+|hai+|hi+|hello+|hey+|pagi|selamat\s+pagi|siang|selamat\s+siang|sore|selamat\s+sore|malam|selamat\s+malam|permisi|assalamualaikum|p)$/i.test(
+      normalizedShort
     )
   ) {
-    return null;
+    return {
+      reply:
+        'Halo! Aku Asisten Keuangan AI di Finance Insight. Kamu mau catat transaksi, cek saldo, atau lihat progres tabungan hari ini?',
+      actions: [],
+    };
   }
 
-  const normalizedShort = lower.replace(/[.!]+$/g, '').trim();
-
-  // 2. Quick Balance / Summary Lookup (< 10ms)
   if (
-    /^(?:cek|lihat|tampilkan|info)?\s*(?:total\s+|semua\s+|sisa\s+)?saldo(?:\s+(?:semua\s+)?akun|\s+saya|\s+ku)?$/i.test(
+    /^(?:kamu\s+siapa(?:\s+sih)?|siapa\s+kamu(?:\s+sih)?|siapa\s+ini|kamu\s+ai\s+apa|perkenalkan\s+dirimu|kenalan\s+dong|siapa\s+namamu)$/i.test(
+      normalizedShort
+    )
+  ) {
+    return {
+      reply:
+        'Aku Asisten Keuangan AI kamu di aplikasi Finance Insight. Aku bisa bantu catat transaksi, transfer antar akun, kelola target tabungan, atur batas anggaran, scan foto struk, sampai menganalisis arus kasmu secara langsung.',
+      actions: [],
+    };
+  }
+
+  if (
+    /^(?:makasih|terima\s+kasih(?:\s+banyak)?|thanks|thank\s+you|thx|oke\s+makasih|siap\s+makasih)$/i.test(
+      normalizedShort
+    )
+  ) {
+    return {
+      reply: 'Sama-sama! Kalau ada transaksi atau target baru yang mau dicatat, tinggal kabari aku aja ya.',
+      actions: [],
+    };
+  }
+
+  if (
+    /^(?:kamu\s+)?(?:bisa\s+(?:bantu\s+)?apa(?:\s+aja|\s+saja)?|fitur\s+apa(?:\s+aja|\s+saja)?|bantuan|help|cara\s+pakai)$/i.test(
+      normalizedShort
+    )
+  ) {
+    return {
+      reply:
+        'Ini yang bisa aku bantu langsung buat kamu:\n- Catat pemasukan atau pengeluaran (contoh: "catat beli kopi 25rb pakai GoPay")\n- Transfer saldo antar akun (contoh: "transfer 200rb dari Cash ke SeaBank")\n- Buat & isi target tabungan (contoh: "buat target tabungan liburan 2jt bulan depan")\n- Atur batas anggaran kategori & cek saldo/pengeluaranmu\n- Scan foto struk belanja atau rekam perintah suara',
+      actions: [],
+    };
+  }
+
+  // 1. Instant Read-Only Live Finance Lookups (< 10ms, real live state)
+  if (
+    /^(?:(?:cek|lihat|tampilkan|info|berapa)\s+)?(?:total\s+|semua\s+|sisa\s+)?saldo(?:\s+(?:semua\s+)?akun|\s+saya|\s+ku|\s+sekarang|\s+berapa)?$/i.test(
+      normalizedShort
+    ) ||
+    /^(?:saldo\s+berapa|berapa\s+(?:total\s+|sisa\s+)?saldo(?:\s+saya|\s+ku|\s+sekarang)?)$/i.test(
       normalizedShort
     )
   ) {
@@ -1902,7 +1942,7 @@ function tryRunInstantFastPath(
   }
 
   if (
-    /^(?:ringkasan|cek|lihat|tampilkan|info|progres|progress)\s+(?:target\s+)?tabungan(?:\s+saya|\s+ku)?$/i.test(
+    /^(?:ringkasan|cek|lihat|tampilkan|info|progres|progress|daftar)\s+(?:target\s+)?tabungan(?:\s+saya|\s+ku)?$/i.test(
       normalizedShort
     )
   ) {
@@ -1931,6 +1971,86 @@ function tryRunInstantFastPath(
       reply: `Ringkasan keuanganmu:\n- Pemasukan: ${formatMoney(finance.kpi.totalIncome)}\n- Pengeluaran konsumsi: ${formatMoney(finance.kpi.consumptionExpense)}\n- Arus kas bersih: ${formatMoney(finance.kpi.balance)}\n- Total saldo semua akun: ${formatMoney(totalSaldo)}`,
       actions: [],
     };
+  }
+
+  if (
+    /^(?:(?:cek|lihat|info|berapa)\s+)?(?:total\s+)?pengeluaran(?:\s+bulan\s+ini|\s+saya|\s+ku|\s+berapa)?$/i.test(
+      normalizedShort
+    ) ||
+    /^berapa\s+(?:total\s+)?pengeluaran(?:\s+bulan\s+ini|\s+saya|\s+ku)?$/i.test(normalizedShort)
+  ) {
+    const topCats = finance.categoryExpenseData
+      .slice(0, 3)
+      .map((c) => `- ${c.kategori}: ${formatMoney(c.total)}`)
+      .join('\n');
+    return {
+      reply: `Total pengeluaran konsumsimu (${finance.selectedPeriod === 'all' ? 'semua periode' : finance.selectedPeriod}): ${formatMoney(finance.kpi.consumptionExpense)}.${topCats ? `\n\nKategori terbesar:\n${topCats}` : ''}`,
+      actions: [],
+    };
+  }
+
+  if (
+    /^(?:(?:cek|lihat|info|berapa)\s+)?(?:total\s+)?pemasukan(?:\s+bulan\s+ini|\s+saya|\s+ku|\s+berapa)?$/i.test(
+      normalizedShort
+    ) ||
+    /^berapa\s+(?:total\s+)?pemasukan(?:\s+bulan\s+ini|\s+saya|\s+ku)?$/i.test(normalizedShort)
+  ) {
+    return {
+      reply: `Total pemasukanmu (${finance.selectedPeriod === 'all' ? 'semua periode' : finance.selectedPeriod}): ${formatMoney(finance.kpi.totalIncome)}.`,
+      actions: [],
+    };
+  }
+
+  if (
+    /^(?:cek|lihat|daftar|info|sisa)\s+(?:batas\s+)?(?:anggaran|budget)(?:\s+saya|\s+ku)?$/i.test(
+      normalizedShort
+    )
+  ) {
+    const statuses = computeBudgetStatusList(
+      working.budgets,
+      working.transactions,
+      finance.selectedPeriod
+    );
+    if (statuses.length === 0) {
+      return {
+        reply: 'Kamu belum mengatur batas anggaran bulanan. Kamu bisa bilang misalnya "atur batas anggaran makanan 1jt".',
+        actions: [],
+      };
+    }
+    const lines = statuses
+      .map(
+        (b) =>
+          `- ${b.category}: terpakai ${formatMoney(b.spentThisMonth)} / ${formatMoney(b.monthlyLimit)} (${b.percentageUsed}%)`
+      )
+      .join('\n');
+    return {
+      reply: `Status batas anggaran bulan ini:\n${lines}`,
+      actions: [],
+    };
+  }
+
+  if (
+    /^(?:daftar|cek|lihat|info)\s+(?:akun|dompet|sumber\s+dana)(?:\s+saya|\s+ku)?$/i.test(
+      normalizedShort
+    )
+  ) {
+    const accLines = working.accountsWithBalance
+      .map((a) => `- ${a.name} (${a.type}): ${formatMoney(a.currentBalance)}`)
+      .join('\n');
+    return {
+      reply: `Daftar akunmu saat ini:\n${accLines || '- Cash (Cash): Rp0'}`,
+      actions: [],
+    };
+  }
+
+  // 2. Strict guardrail: bypass fast-path on analytical/hypothetical/advice questions -> route to Gemini
+  if (
+    /\?/.test(trimmed) ||
+    /\b(apa|apakah|berapa|bagaimana|gimana|kalau|jika|misal|misalnya|andaikan|seandainya|kenapa|mengapa|saran|rekomendasi|analisis|analisa|prediksi|estimasi|bandingkan|evaluasi|jelaskan|ceritakan|menurutmu|kira-kira|mending|sebaiknya|haruskah|bisakah|siapa)\b/i.test(
+      lower
+    )
+  ) {
+    return null;
   }
 
   // 3. Bypass edits, deletions, budgets, and account CRUD (route to Gemini)
@@ -2199,13 +2319,14 @@ export async function sendFinanceAssistantMessage(params: {
   userMessage: string;
   history: GeminiContent[];
   finance: FinanceAssistantHandle;
+  onStreamText?: (partialText: string) => void;
 }): Promise<{
   reply: string;
   actions: string[];
   mode: 'gemini' | 'fast';
   updatedHistory: GeminiContent[];
 }> {
-  const { userMessage, history, finance } = params;
+  const { userMessage, history, finance, onStreamText } = params;
   const trimmed = userMessage.trim();
   const todayIso = getTodayIso();
 
@@ -2219,7 +2340,7 @@ export async function sendFinanceAssistantMessage(params: {
     budgets: [...finance.budgets],
   };
 
-  // 1. Safe Instant Local Fast-Path (< 50ms, zero network wait)
+  // 1. Safe Instant Local Fast-Path (< 10ms, zero network wait)
   const fastResult = tryRunInstantFastPath(trimmed, finance, working);
   if (fastResult) {
     const nextHistory: GeminiContent[] = [
@@ -2249,6 +2370,7 @@ export async function sendFinanceAssistantMessage(params: {
       contents: workingHistory,
       financialContext: buildFinancialContextSnapshot(finance),
       todayIso,
+      stream: Boolean(onStreamText),
     }),
   });
 
@@ -2270,12 +2392,78 @@ export async function sendFinanceAssistantMessage(params: {
     throw new Error(errMessage);
   }
 
-  const data = (await response.json()) as {
+  let data: {
     type: 'tool_calls' | 'text';
     functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
     modelContent?: GeminiContent | null;
     reply?: string;
-  };
+  } = { type: 'text', reply: '' };
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/x-ndjson') && response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let streamedText = '';
+
+    const processLine = (line: string) => {
+      const cleanLine = line.trim();
+      if (!cleanLine) return;
+      const evt = JSON.parse(cleanLine) as {
+        type: 'delta' | 'tool_calls' | 'done' | 'error';
+        text?: string;
+        functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
+        modelContent?: GeminiContent | null;
+        reply?: string;
+        error?: string;
+        status?: number;
+      };
+
+      if (evt.type === 'delta' && evt.text) {
+        streamedText += evt.text;
+        onStreamText?.(sanitizeAssistantPlainText(streamedText));
+      } else if (evt.type === 'tool_calls') {
+        data = {
+          type: 'tool_calls',
+          functionCalls: evt.functionCalls,
+          modelContent: evt.modelContent,
+          reply: evt.reply,
+        };
+      } else if (evt.type === 'done') {
+        data = {
+          type: 'text',
+          reply: evt.reply || streamedText,
+          modelContent: evt.modelContent,
+        };
+      } else if (evt.type === 'error') {
+        throw new Error(
+          evt.status ? `[HTTP ${evt.status}] ${evt.error || 'AI error'}` : evt.error || 'AI error'
+        );
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processLine(line);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processLine(buffer);
+    }
+  } else {
+    data = (await response.json()) as {
+      type: 'tool_calls' | 'text';
+      functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
+      modelContent?: GeminiContent | null;
+      reply?: string;
+    };
+  }
 
   // 2. Single round-trip tool execution: execute optimistically and render structured Indonesian confirmation immediately
   if (
