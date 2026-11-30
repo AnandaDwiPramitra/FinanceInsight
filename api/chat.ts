@@ -1,4 +1,4 @@
-import { FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 
 const FALLBACK_MODELS = [
   'gemini-3.8-flash',
@@ -30,23 +30,24 @@ function extractGeminiErrorDetails(err: unknown): {
     Number(rawErr?.status || rawErr?.statusCode || rawErr?.error?.code) || 500;
   if (httpStatus < 400 || httpStatus > 599) httpStatus = 500;
 
-  if (/UNAVAILABLE|high demand|overloaded|\b503\b/i.test(`${code} ${message}`) && httpStatus === 500) {
-    httpStatus = 503;
-  } else if (/RESOURCE_EXHAUSTED|quota|rate limit|\b429\b/i.test(`${code} ${message}`) && httpStatus === 500) {
-    httpStatus = 429;
+  if (/INVALID_ARGUMENT/i.test(`${code} ${message}`) && httpStatus === 500) {
+    httpStatus = 400;
   } else if (/API_KEY_INVALID|API key not valid/i.test(message) && httpStatus === 500) {
     httpStatus = 400;
   } else if (/PERMISSION_DENIED/i.test(message) && httpStatus === 500) {
     httpStatus = 403;
   } else if (/NOT_FOUND/i.test(message) && httpStatus === 500) {
     httpStatus = 404;
+  } else if (/UNAVAILABLE|high demand|overloaded|\b503\b/i.test(`${code} ${message}`) && httpStatus === 500) {
+    httpStatus = 503;
+  } else if (/RESOURCE_EXHAUSTED|quota|rate limit|\b429\b/i.test(`${code} ${message}`) && httpStatus === 500) {
+    httpStatus = 429;
   }
 
   const isRetryable =
     httpStatus === 503 ||
     httpStatus === 429 ||
-    httpStatus === 404 ||
-    /UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND/i.test(`${code} ${message}`);
+    /UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(`${code} ${message}`);
 
   return {
     httpStatus,
@@ -107,17 +108,118 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
 }
 
 function buildModelSpecificConfig(
-  baseConfig: Parameters<GoogleGenAI['models']['generateContent']>[0]['config'],
-  model: string
+  baseConfig: Parameters<GoogleGenAI['models']['generateContent']>[0]['config']
 ) {
-  const isGemini4 = /^gemini-4-/i.test(model);
   return {
     ...baseConfig,
     maxOutputTokens: baseConfig?.maxOutputTokens ?? 512,
-    thinkingConfig: isGemini4
-      ? { thinkingLevel: ThinkingLevel.LOW }
-      : { thinkingBudget: 0 },
   };
+}
+
+interface SanitizedPart {
+  text?: string;
+  inlineData?: { mimeType: string; data: string };
+  functionCall?: { id?: string; name: string; args?: Record<string, unknown> };
+  functionResponse?: { id?: string; name: string; response: Record<string, unknown> };
+  thoughtSignature?: string;
+}
+
+interface SanitizedTurn {
+  role: 'user' | 'model';
+  parts: SanitizedPart[];
+}
+
+function sanitizeGeminiContents(rawContents: unknown): SanitizedTurn[] {
+  if (!Array.isArray(rawContents)) return [];
+
+  const sanitizedTurns: SanitizedTurn[] = [];
+
+  for (const item of rawContents) {
+    if (!item || typeof item !== 'object') continue;
+    const rawTurn = item as { role?: unknown; parts?: unknown };
+    const role: 'user' | 'model' = rawTurn.role === 'model' ? 'model' : 'user';
+    if (!Array.isArray(rawTurn.parts)) continue;
+
+    const cleanParts: SanitizedPart[] = [];
+    for (const partRaw of rawTurn.parts) {
+      if (!partRaw || typeof partRaw !== 'object') continue;
+      const p = partRaw as Record<string, unknown>;
+      const cleanPart: SanitizedPart = {};
+      let hasContent = false;
+
+      if (typeof p.text === 'string' && p.text.trim().length > 0) {
+        cleanPart.text = p.text;
+        hasContent = true;
+      }
+
+      if (p.inlineData && typeof p.inlineData === 'object') {
+        const idata = p.inlineData as { mimeType?: unknown; data?: unknown };
+        if (
+          typeof idata.mimeType === 'string' &&
+          idata.mimeType.trim().length > 0 &&
+          typeof idata.data === 'string' &&
+          idata.data.length > 0
+        ) {
+          cleanPart.inlineData = { mimeType: idata.mimeType, data: idata.data };
+          hasContent = true;
+        }
+      }
+
+      if (p.functionCall && typeof p.functionCall === 'object') {
+        const fc = p.functionCall as { id?: unknown; name?: unknown; args?: unknown };
+        if (typeof fc.name === 'string' && fc.name.trim().length > 0) {
+          cleanPart.functionCall = {
+            ...(typeof fc.id === 'string' && fc.id ? { id: fc.id } : {}),
+            name: fc.name,
+            args:
+              fc.args && typeof fc.args === 'object' && !Array.isArray(fc.args)
+                ? (fc.args as Record<string, unknown>)
+                : {},
+          };
+          hasContent = true;
+        }
+      }
+
+      if (p.functionResponse && typeof p.functionResponse === 'object') {
+        const fr = p.functionResponse as { id?: unknown; name?: unknown; response?: unknown };
+        if (typeof fr.name === 'string' && fr.name.trim().length > 0) {
+          cleanPart.functionResponse = {
+            ...(typeof fr.id === 'string' && fr.id ? { id: fr.id } : {}),
+            name: fr.name,
+            response:
+              fr.response && typeof fr.response === 'object' && !Array.isArray(fr.response)
+                ? (fr.response as Record<string, unknown>)
+                : {},
+          };
+          hasContent = true;
+        }
+      }
+
+      if (role === 'model' && typeof p.thoughtSignature === 'string' && p.thoughtSignature.length > 0) {
+        cleanPart.thoughtSignature = p.thoughtSignature;
+      }
+
+      if (hasContent) {
+        cleanParts.push(cleanPart);
+      }
+    }
+
+    if (cleanParts.length > 0) {
+      sanitizedTurns.push({ role, parts: cleanParts });
+    }
+  }
+
+  const sliced = sanitizedTurns.slice(-8);
+  while (sliced.length > 0) {
+    const first = sliced[0];
+    const hasUserTextOrMedia =
+      first.role === 'user' &&
+      first.parts.some((part) => Boolean(part.text) || Boolean(part.inlineData));
+    if (hasUserTextOrMedia) break;
+    sliced.shift();
+  }
+
+  return sliced;
 }
 
 async function generateContentWithFallback(
@@ -132,7 +234,7 @@ async function generateContentWithFallback(
       return await ai.models.generateContent({
         ...request,
         model,
-        config: buildModelSpecificConfig(request.config, model),
+        config: buildModelSpecificConfig(request.config),
       });
     } catch (err) {
       lastError = err;
@@ -146,7 +248,7 @@ async function generateContentWithFallback(
     }
   }
 
-  // Fallback via ai.models.list() discovery if all primary models were unavailable
+  // Fallback via ai.models.list() discovery if primary models hit 503/429
   const discovered = await discoverFallbackModels(ai);
   for (let i = 0; i < discovered.length; i += 1) {
     const model = discovered[i];
@@ -155,7 +257,7 @@ async function generateContentWithFallback(
       return await ai.models.generateContent({
         ...request,
         model,
-        config: buildModelSpecificConfig(request.config, model),
+        config: buildModelSpecificConfig(request.config),
       });
     } catch (err) {
       lastError = err;
@@ -809,20 +911,19 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     }
   }
 
-  if (!Array.isArray(contents) || contents.length === 0) {
-    res.status(400).json({ error: 'Request body must include non-empty contents array.' });
+  const sanitizedContents = sanitizeGeminiContents(contents);
+  if (sanitizedContents.length === 0) {
+    res.status(400).json({ error: 'Request body must include at least one valid user message.' });
     return;
   }
 
   try {
-    const trimmedContents = contents.slice(-6);
     const response = await generateContentWithFallback(ai, {
-      contents: trimmedContents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+      contents: sanitizedContents as Parameters<typeof ai.models.generateContent>[0]['contents'],
       config: {
         systemInstruction: buildSystemInstruction(financialContext, safeToday),
         tools: [{ functionDeclarations: FINANCE_TOOL_DECLARATIONS }],
         maxOutputTokens: 512,
-        thinkingConfig: { thinkingBudget: 0 },
       },
     });
 
