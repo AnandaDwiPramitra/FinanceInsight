@@ -977,7 +977,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           : new Date().toISOString().slice(0, 10);
       const safeAmount = Math.max(0, Math.round(Number(params.amount) || 0));
       const fromName = params.fromAccount.trim() || 'Cash';
-      const toName = params.toAccount.trim() || 'SeaBank';
+      // Jangan pernah menebak SeaBank sebagai tujuan transfer. Kalau
+      // pemanggil tidak memberi tujuan, pakai akun non-tunai pertama yang
+      // sudah ada di data user; kalau tidak ada, pakai nama generik Tabungan.
+      const existingNonCash = accountsRef.current.find(
+        (a) => a.name.toLowerCase().trim() !== 'cash' && a.name.toLowerCase().trim() !== fromName.toLowerCase().trim()
+      );
+      const toName = params.toAccount.trim() || existingNonCash?.name || 'Tabungan';
       const fromIsCash = /^(cash|tunai)$/i.test(fromName);
       const toIsCash = /^(cash|tunai)$/i.test(toName);
       const transferId = `trf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1859,6 +1865,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         cash: accountSummary.cashBalance,
         shopeePay: accountSummary.shopeePayBalance,
         seaBank: accountSummary.seaBankBalance,
+        digital: accountSummary.digitalBalance,
         total: accountSummary.totalAccountBalance,
       }),
     [
@@ -1866,6 +1873,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       accountSummary.cashBalance,
       accountSummary.shopeePayBalance,
       accountSummary.seaBankBalance,
+      accountSummary.digitalBalance,
       accountSummary.totalAccountBalance,
     ]
   );

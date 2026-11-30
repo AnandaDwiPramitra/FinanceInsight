@@ -5,6 +5,7 @@ import {
   getStoredTheme,
   getUsers,
   saveStoredTheme,
+  saveUsers,
   seedUserFinanceData,
   setCurrentUser,
 } from '../services/storageService';
@@ -16,6 +17,7 @@ import {
   supabaseResetPasswordForEmail,
   supabaseSignInWithGoogle,
   supabaseUpdatePassword,
+  supabaseUpdateProfileInfo,
   syncSupabaseAuthUser,
   translateSupabaseAuthError,
 } from '../services/supabaseService';
@@ -74,11 +76,23 @@ interface AuthContextValue {
   completePasswordRecovery: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   cancelPasswordRecovery: () => Promise<void>;
   logout: () => Promise<void>;
+  // Profil (nama+email) dan password DIPISAH. updateProfile dipertahankan
+  // sebagai wrapper lama yang TIDAK menyentuh password sama sekali.
   updateProfile: (params: {
     name: string;
     email: string;
     newPassword?: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
+  }) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  updateProfileInfo: (params: {
+    name: string;
+    email: string;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    message?: string;
+    requiresEmailConfirmation?: boolean;
+  }>;
+  changePassword: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -327,8 +341,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const updateProfile = useCallback(
-    async (params: { name: string; email: string; newPassword?: string }) => {
+  // --- Profil (nama + email) — TERPISAH dari password ---
+  const updateProfileInfo = useCallback(
+    async (params: { name: string; email: string }) => {
       if (!user) return { ok: false, error: 'Tidak ada sesi aktif.' };
       const name = params.name.trim();
       const email = params.email.trim().toLowerCase();
@@ -337,17 +352,67 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { ok: false, error: 'Format email tidak valid.' };
       }
 
-      const updatedUser: User = {
-        ...user,
-        name,
-        email,
-      };
+      if (isSupabaseConfigured) {
+        const res = await supabaseUpdateProfileInfo({ name, email });
+        if (!res.ok) {
+          return { ok: false, error: res.error || 'Gagal menyimpan profil.' };
+        }
+        if (res.user) {
+          setUser(res.user);
+        } else {
+          const updatedUser: User = { ...user, name, email };
+          setCurrentUser(updatedUser);
+          setUser(updatedUser);
+        }
+        return {
+          ok: true,
+          message: res.message,
+          requiresEmailConfirmation: res.requiresEmailConfirmation,
+        };
+      }
 
+      // Mode lokal: simpan ke daftar users JUGA (bukan hanya current user),
+      // supaya nama/email tidak balik lagi setelah refresh.
+      const updatedUser: User = { ...user, name, email };
+      const allUsers = getUsers();
+      saveUsers(
+        allUsers.some((u) => u.id === user.id)
+          ? allUsers.map((u) => (u.id === user.id ? updatedUser : u))
+          : [...allUsers, updatedUser]
+      );
       setCurrentUser(updatedUser);
       setUser(updatedUser);
       return { ok: true };
     },
     [user]
+  );
+
+  // --- Password — TERPISAH dari profil ---
+  // Dipanggil HANYA setelah user menekan "Ya, Ubah password" di popup
+  // konfirmasi. Untuk akun login Google (tanpa password), ini MENAMBAH
+  // password sehingga akun itu juga bisa login email+password.
+  const changePassword = useCallback(async (newPassword: string) => {
+    if (!user) return { ok: false, error: 'Tidak ada sesi aktif.' };
+    if (newPassword.length < 6) {
+      return { ok: false, error: 'Password baru minimal 6 karakter.' };
+    }
+    const res = await supabaseUpdatePassword(newPassword);
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Gagal mengubah password.' };
+    }
+    if (res.user) setUser(res.user);
+    return { ok: true };
+  }, [user]);
+
+  // Wrapper lama: newPassword di sini sengaja DIABAIKAN — password hanya
+  // berubah lewat changePassword() setelah konfirmasi. Ini mencegah
+  // "sukses palsu" lama: toast sukses padahal password tidak berubah.
+  const updateProfile = useCallback(
+    async (params: { name: string; email: string; newPassword?: string }) => {
+      void params.newPassword;
+      return updateProfileInfo({ name: params.name, email: params.email });
+    },
+    [updateProfileInfo]
   );
 
   return (
@@ -369,6 +434,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cancelPasswordRecovery,
         logout,
         updateProfile,
+        updateProfileInfo,
+        changePassword,
       }}
     >
       {children}
