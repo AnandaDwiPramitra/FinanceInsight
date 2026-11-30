@@ -1,5 +1,5 @@
 import { Account, SavingsGoal, Transaction, User } from '../types/finance';
-import { supabase } from './supabaseClient';
+import { isSupabaseConfigured, supabase, supabaseUrlError } from './supabaseClient';
 import {
   ensureDemoUserExists,
   getCurrentUser,
@@ -16,12 +16,15 @@ import {
   setCurrentUser,
 } from './storageService';
 
-const USE_LOCAL_FALLBACK = !import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY;
+const USE_LOCAL_FALLBACK = !isSupabaseConfigured && !supabaseUrlError;
 
 export async function supabaseLogin(
   email: string,
   pass: string
 ): Promise<{ ok: boolean; user?: User; error?: string }> {
+  if (supabaseUrlError) {
+    return { ok: false, error: supabaseUrlError };
+  }
   const normEmail = email.trim().toLowerCase();
   if (USE_LOCAL_FALLBACK) {
     // Fallback ke local storage auth jika credentials supabase belum diset
@@ -69,6 +72,9 @@ export async function supabaseRegister(params: {
   email: string;
   password: string;
 }): Promise<{ ok: boolean; user?: User; error?: string }> {
+  if (supabaseUrlError) {
+    return { ok: false, error: supabaseUrlError };
+  }
   const name = params.name.trim();
   const email = params.email.trim().toLowerCase();
   const password = params.password;

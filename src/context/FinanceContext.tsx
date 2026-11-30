@@ -1519,8 +1519,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [accounts, transactionsUpToPeriod, selectedPeriod, accountSummary, autoBalanceEnabled]);
 
   const totalManualInitialBalance = useMemo(
-    () => accountSummary.accountsWithBalance.reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0),
-    [accountSummary.accountsWithBalance]
+    () =>
+      autoBalanceEnabled
+        ? 0
+        : accountSummary.accountsWithBalance.reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0),
+    [accountSummary.accountsWithBalance, autoBalanceEnabled]
   );
 
   const transactionsWithBalance = useMemo(

@@ -1045,6 +1045,15 @@ export function rebalanceLiquidBalances(params: {
   const rawDigital = Number(params.digitalBalance) || 0;
   const rawSeaBank = Math.max(0, Number(params.seaBankBalance) || 0);
 
+  if (rawCash >= 0 && rawDigital >= 0) {
+    return {
+      cashBalance: rawCash,
+      digitalBalance: rawDigital,
+      seaBankBalance: Math.min(rawSeaBank, rawDigital),
+      liquidBalance: rawCash + rawDigital,
+    };
+  }
+
   if (params.netCashflow !== undefined) {
     const totalNet = Math.max(0, params.netCashflow);
     if (totalNet === 0) {
@@ -1074,23 +1083,10 @@ export function rebalanceLiquidBalances(params: {
       };
     }
 
-    if (rawDigital <= 0) {
-      return {
-        cashBalance: totalNet,
-        digitalBalance: 0,
-        seaBankBalance: 0,
-        liquidBalance: totalNet,
-      };
-    }
-
-    // Both are surplus (> 0)
-    const sumSurplus = rawCash + rawDigital;
-    const cash = Math.round((rawCash / sumSurplus) * totalNet);
-    const digital = totalNet - cash;
     return {
-      cashBalance: cash,
-      digitalBalance: digital,
-      seaBankBalance: Math.min(rawSeaBank, digital),
+      cashBalance: totalNet,
+      digitalBalance: 0,
+      seaBankBalance: 0,
       liquidBalance: totalNet,
     };
   }
