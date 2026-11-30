@@ -1,7 +1,8 @@
 import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 
-const PRIMARY_MODELS = ['gemini-3.8-flash', 'gemini-3.8-flash'] as const;
-const RETRY_DELAY_MS = 250;
+const PRIMARY_MODELS = ['gemini-3.8-flash'] as const;
+const RETRY_DELAY_MS = 200;
+let cachedDynamicModels: string[] | null = null;
 
 function extractGeminiErrorDetails(err: unknown): {
   httpStatus: number;
@@ -35,11 +36,11 @@ function extractGeminiErrorDetails(err: unknown): {
     httpStatus = 404;
   }
 
-  // HANYA retry untuk 503 (high demand) atau 429 (rate limit). JANGAN pernah retry 400/404.
   const isRetryable =
     httpStatus === 503 ||
     httpStatus === 429 ||
-    /UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(`${code} ${message}`);
+    httpStatus === 404 ||
+    /UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND/i.test(`${code} ${message}`);
 
   return {
     httpStatus,
@@ -49,81 +50,76 @@ function extractGeminiErrorDetails(err: unknown): {
   };
 }
 
+async function getDynamicAvailableModels(ai: GoogleGenAI): Promise<string[]> {
+  if (cachedDynamicModels && cachedDynamicModels.length > 0) {
+    return cachedDynamicModels;
+  }
+  try {
+    const pager = await ai.models.list();
+    const valid: string[] = [];
+    for await (const m of pager) {
+      const rawName = (m.name || '').replace(/^models\//, '');
+      const actions =
+        (m as { supportedActions?: string[]; supportedGenerationMethods?: string[] })
+          .supportedActions ||
+        (m as { supportedGenerationMethods?: string[] }).supportedGenerationMethods ||
+        [];
+      if (
+        rawName.startsWith('gemini-') &&
+        !rawName.includes('embedding') &&
+        !rawName.includes('imagen') &&
+        !rawName.includes('veo') &&
+        !rawName.includes('tts') &&
+        !rawName.includes('image') &&
+        !rawName.includes('audio') &&
+        !rawName.includes('robotics') &&
+        !rawName.includes('computer-use') &&
+        (actions.length === 0 || actions.includes('generateContent'))
+      ) {
+        valid.push(rawName);
+      }
+    }
+    valid.sort((a, b) => (a.includes('flash') ? 0 : 1) - (b.includes('flash') ? 0 : 1));
+    cachedDynamicModels = valid;
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
 async function generateContentWithFallback(
   ai: GoogleGenAI,
   request: Omit<Parameters<typeof ai.models.generateContent>[0], 'model'>
 ) {
   let lastError: unknown;
+  const tried = new Set<string>();
 
-  for (let i = 0; i < PRIMARY_MODELS.length; i += 1) {
-    const model = PRIMARY_MODELS[i];
+  for (const model of PRIMARY_MODELS) {
+    tried.add(model);
     try {
-      return await ai.models.generateContent({
-        ...request,
-        model,
-      });
+      return await ai.models.generateContent({ ...request, model });
     } catch (err) {
       lastError = err;
       const details = extractGeminiErrorDetails(err);
-      if (!details.isRetryable || i === PRIMARY_MODELS.length - 1) {
-        throw err;
-      }
+      if (!details.isRetryable) throw err;
+    }
+  }
+
+  const dynamicModels = await getDynamicAvailableModels(ai);
+  for (const model of dynamicModels) {
+    if (tried.has(model)) continue;
+    tried.add(model);
+    try {
+      return await ai.models.generateContent({ ...request, model });
+    } catch (err) {
+      lastError = err;
+      const details = extractGeminiErrorDetails(err);
+      if (!details.isRetryable) throw err;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
   }
 
   throw lastError;
-}
-
-function sanitizeContents(rawContents: unknown): Array<{ role: 'user' | 'model'; parts: Record<string, unknown>[] }> {
-  if (!Array.isArray(rawContents)) return [];
-
-  const cleaned: Array<{ role: 'user' | 'model'; parts: Record<string, unknown>[] }> = [];
-
-  for (const item of rawContents.slice(-8)) {
-    if (!item || typeof item !== 'object') continue;
-    const entry = item as { role?: string; parts?: unknown[]; text?: string; content?: string };
-    const role: 'user' | 'model' = entry.role === 'model' ? 'model' : 'user';
-
-    const validParts: Record<string, unknown>[] = [];
-    if (Array.isArray(entry.parts)) {
-      for (const p of entry.parts) {
-        if (!p || typeof p !== 'object') continue;
-        const part = p as Record<string, unknown>;
-        if (typeof part.text === 'string' && part.text.trim().length > 0) {
-          const cleanPart: Record<string, unknown> = { text: part.text };
-          if (part.thoughtSignature) cleanPart.thoughtSignature = part.thoughtSignature;
-          validParts.push(cleanPart);
-        } else if (part.inlineData && typeof part.inlineData === 'object') {
-          validParts.push({ inlineData: part.inlineData });
-        } else if (part.functionCall && typeof part.functionCall === 'object') {
-          const cleanPart: Record<string, unknown> = { functionCall: part.functionCall };
-          if (part.thoughtSignature) cleanPart.thoughtSignature = part.thoughtSignature;
-          validParts.push(cleanPart);
-        } else if (part.functionResponse && typeof part.functionResponse === 'object') {
-          validParts.push({ functionResponse: part.functionResponse });
-        }
-      }
-    } else if (typeof entry.text === 'string' && entry.text.trim()) {
-      validParts.push({ text: entry.text });
-    } else if (typeof entry.content === 'string' && entry.content.trim()) {
-      validParts.push({ text: entry.content });
-    }
-
-    if (validParts.length > 0) {
-      cleaned.push({ role, parts: validParts });
-    }
-  }
-
-  // Pastikan percakapan selalu dimulai dari turn 'user' yang berisi teks/gambar
-  while (
-    cleaned.length > 0 &&
-    (cleaned[0].role !== 'user' || cleaned[0].parts.some((p) => 'functionResponse' in p))
-  ) {
-    cleaned.shift();
-  }
-
-  return cleaned;
 }
 
 export interface ApiRequest {
