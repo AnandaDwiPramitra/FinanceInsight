@@ -19,6 +19,12 @@ import { TransactionDetailPage } from './pages/TransactionDetailPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { AiAnalysisResult } from './types/finance';
 
+const LoadingScreen: React.FC = () => (
+  <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-300 text-sm">
+    Menyiapkan sesi...
+  </div>
+);
+
 const ProtectedShell: React.FC<{
   children: (props: {
     openAiModal: () => void;
@@ -31,16 +37,12 @@ const ProtectedShell: React.FC<{
 
   const [forceReady, setForceReady] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setForceReady(true), 3000);
+    const timer = setTimeout(() => setForceReady(true), 4000);
     return () => clearTimeout(timer);
   }, []);
 
   if (loading && !forceReady) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#09090B] text-zinc-100 text-sm">
-        Memuat aplikasi...
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   if (isPasswordRecovery || !user) {
@@ -59,7 +61,7 @@ const ProtectedShell: React.FC<{
 
 const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading, isPasswordRecovery } = useAuth();
-  if (loading) return null;
+  if (loading) return <LoadingScreen />;
   if (user && !isPasswordRecovery) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
