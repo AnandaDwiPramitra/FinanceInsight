@@ -28,8 +28,7 @@ const ProtectedShell: React.FC<{
   const { user, loading, isPasswordRecovery } = useAuth();
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [latestAiAnalysis, setLatestAiAnalysis] = useState<AiAnalysisResult | null>(null);
-  
-  // Pelindung agar tidak infinite loading jika auth nyangkut
+
   const [forceReady, setForceReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setForceReady(true), 3000);
@@ -44,7 +43,7 @@ const ProtectedShell: React.FC<{
     );
   }
 
-  if (isPasswordRecovery) {
+  if (isPasswordRecovery || !user) {
     return <Navigate to="/login" replace />;
   }
 
@@ -59,9 +58,9 @@ const ProtectedShell: React.FC<{
 };
 
 const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, isPasswordRecovery } = useAuth();
   if (loading) return null;
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user && !isPasswordRecovery) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
 
