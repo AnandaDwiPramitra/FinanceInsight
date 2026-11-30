@@ -144,6 +144,9 @@ export function inferExpenseNature(kategori: string, tipe: 'Pemasukan' | 'Pengel
     'sewa',
     'kos',
     'transport',
+    'kebutuhan',
+    'harian',
+    'tagihan',
   ];
   const wantsKeywords = ['jajan', 'gorengan', 'kopi', 'hiburan', 'belanja', 'game', 'nongkrong', 'streaming'];
 
@@ -154,10 +157,20 @@ export function inferExpenseNature(kategori: string, tipe: 'Pemasukan' | 'Pengel
 
 export function inferAccountFromMethod(metode: string): string {
   const m = metode.toLowerCase().trim();
-  if (m === 'cash' || m === 'tunai') return 'Cash';
-  if (m === 'qris' || m === 'shopeepay' || m === 'shopee pay') return 'ShopeePay';
+  if (m === 'cash' || m === 'tunai' || m === 'uang tunai') return 'Cash';
+  if (m === 'tabungan') return 'Tabungan';
   if (m === 'seabank' || m === 'sea bank') return 'SeaBank';
-  if (m === 'e-wallet' || m === 'ewallet') return 'ShopeePay';
+  if (m === 'shopeepay' || m === 'shopee pay' || m === 'spay') return 'ShopeePay';
+  if (
+    m === 'qris' ||
+    m === 'e-wallet' ||
+    m === 'ewallet' ||
+    m === 'e wallet' ||
+    m === 'transfer' ||
+    m === 'tf'
+  ) {
+    return 'Rekening & E-Wallet';
+  }
   return 'Cash';
 }
 
@@ -167,75 +180,53 @@ export const INITIAL_TRANSACTIONS: Transaction[] = INITIAL_TRANSACTIONS_RAW.map(
   jenisPengeluaran: inferExpenseNature(item.kategori, item.tipe),
 }));
 
-export const DEFAULT_CATEGORIES: string[] = [
-  'uang harian',
-  'uang kuliah',
-  'listrik',
-  'bensin',
-  'kuota internet',
-  'makan',
-  'jajan',
-  'makanan kucing',
-  'air minum',
-  'gorengan',
-  'kopi',
-  'tabungan',
-  'Pemasukan',
+export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
+  'Makanan & Minuman',
+  'Transportasi',
+  'Kebutuhan Harian',
+  'Tagihan & Internet',
+  'Hiburan',
   'Lainnya',
 ];
 
-export const DEFAULT_PAYMENT_METHODS: string[] = ['Tunai', 'QRIS', 'ShopeePay', 'Transfer'];
+export const DEFAULT_INCOME_CATEGORIES: string[] = [
+  'Gaji / Uang Saku',
+  'Bonus / Hadiah',
+  'Penjualan / Usaha',
+  'Lainnya',
+];
+
+export const DEFAULT_CATEGORIES: string[] = [...DEFAULT_EXPENSE_CATEGORIES];
+
+export const DEFAULT_PAYMENT_METHODS: string[] = ['Tunai', 'QRIS', 'Transfer', 'E-Wallet'];
+
+export const DEFAULT_CASH_ACCOUNT: Account = {
+  id: 'acc-cash',
+  name: 'Cash',
+  type: 'Cash',
+  initialBalance: 0,
+  note: 'Dompet tunai harian',
+};
 
 export const DEFAULT_ACCOUNTS: Account[] = [
+  { ...DEFAULT_CASH_ACCOUNT },
   {
-    id: 'acc-cash',
-    name: 'Cash',
-    type: 'Cash',
-    initialBalance: 0,
-    note: 'Dompet tunai harian',
-  },
-  {
-    id: 'acc-shopeepay',
-    name: 'ShopeePay',
+    id: 'acc-rekening-ewallet',
+    name: 'Rekening & E-Wallet',
     type: 'E-Wallet',
     initialBalance: 0,
-    note: 'Akun digital ShopeePay / QRIS',
+    note: 'Dompet digital & rekening transaksi',
   },
   {
-    id: 'acc-seabank',
-    name: 'SeaBank',
+    id: 'acc-tabungan',
+    name: 'Tabungan',
     type: 'Bank',
     initialBalance: 0,
-    note: 'Rekening tabungan SeaBank',
+    note: 'Rekening tabungan utama',
   },
 ];
 
-export const DEFAULT_SAVINGS_GOALS: SavingsGoal[] = [
-  {
-    id: 'goal-2026-09',
-    name: 'Target Tabungan September 2026',
-    periodKey: '2026-09',
-    targetAmount: 300000,
-    manualSaved: 0,
-    targetDate: '2026-09-30',
-  },
-  {
-    id: 'goal-2026-10',
-    name: 'Target Tabungan Oktober 2026',
-    periodKey: '2026-10',
-    targetAmount: 300000,
-    manualSaved: 0,
-    targetDate: '2026-10-31',
-  },
-  {
-    id: 'goal-2026-11',
-    name: 'Target Tabungan November 2026',
-    periodKey: '2026-11',
-    targetAmount: 300000,
-    manualSaved: 0,
-    targetDate: '2026-11-30',
-  },
-];
+export const DEFAULT_SAVINGS_GOALS: SavingsGoal[] = [];
 
 export const BASE_PERIOD_OPTIONS = [
   { value: 'all', label: 'Semua Periode' },

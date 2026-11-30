@@ -1,6 +1,5 @@
 import { AiAnalysisResult, InsightItem, OptimizationResult, PredictionResult } from '../types/finance';
 import { formatMoney } from '../utils/formatMoney';
-import { getStoredGeminiApiKey } from './storageService';
 
 export interface AiPromptSummary {
   periode: string;
@@ -126,81 +125,5 @@ export async function runFinancialAiAnalysis(params: {
   optimization: OptimizationResult;
   prediction: PredictionResult;
 }): Promise<AiAnalysisResult> {
-  const apiKey = getStoredGeminiApiKey();
-
-  if (!apiKey) {
-    return buildFallbackAiAnalysis(params);
-  }
-
-  const promptText = `Anda adalah analis keuangan pribadi & Business Intelligence untuk aplikasi Finance Insight.
-Aturan ketat:
-1. Hanya gunakan angka yang ada di JSON, JANGAN mengarang angka baru.
-2. Gunakan format nominal mata uang Indonesia dengan pemisah ribuan titik (contoh: Rp1.000.000, Rp50.000, Rp10.000).
-3. Pisahkan dengan tegas antara Data Aktual, Prediksi, dan Rekomendasi.
-4. Jangan menganggap bulan yang ditandai "parsial: true" (misal November s.d. tgl 16) sebagai bulan penuh, dan jangan memprediksi tabungan bulan parsial seolah sudah terjadi.
-5. Pisahkan saldo akun Cash, ShopeePay, dan SeaBank, dan jangan menghitung transfer internal sebagai pemasukan baru.
-6. Jangan pernah menyarankan untuk menambah alokasi pos Keinginan jika pengguna sedang berhemat (keinginanNominal = 0), serta jangan mengklasifikasikan transaksi Perlu Ditinjau tanpa dasar.
-7. Jelaskan asumsi, rentang prediksi, tingkat keyakinan (${params.summary.tingkatKeyakinanPrediksi}), dan penyebab jika saldo proyeksi bernilai negatif.
-
-Data Agregat Pengguna:
-${JSON.stringify(params.summary, null, 2)}
-
-Berikan output JSON valid sesuai skema berikut (Bahasa Indonesia ringkas, profesional, dan actionable):
-{
-  "kondisiKeuangan": "DATA AKTUAL: ringkasan kondisi arus kas aktual, posisi akun Cash/ShopeePay/SeaBank, dan struktur pengeluaran",
-  "prediksi": "PREDIKSI: proyeksi MA3 beserta rentang prediksi, asumsi, dan tingkat keyakinan",
-  "risiko": ["daftar 2-3 risiko finansial nyata dari data"],
-  "rekomendasi": ["REKOMENDASI: daftar 3 langkah efisiensi kebutuhan dan tabungan tanpa menambah alokasi Keinginan"],
-  "targetTabungan": "evaluasi pencapaian target tabungan aktual dan strategi mencapainya"
-}`;
-
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [{ text: promptText }],
-            },
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-          },
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errBody.slice(0, 140)}`);
-    }
-
-    const data = await response.json();
-    const rawText: string | undefined = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      throw new Error('Respons Gemini kosong.');
-    }
-
-    const parsed = JSON.parse(rawText);
-    return {
-      source: 'gemini',
-      generatedAt: new Date().toISOString(),
-      kondisiKeuangan: String(parsed.kondisiKeuangan || ''),
-      prediksi: String(parsed.prediksi || ''),
-      risiko: Array.isArray(parsed.risiko) ? parsed.risiko.map(String) : [],
-      rekomendasi: Array.isArray(parsed.rekomendasi) ? parsed.rekomendasi.map(String) : [],
-      targetTabungan: String(parsed.targetTabungan || ''),
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Koneksi Gemini gagal';
-    return buildFallbackAiAnalysis({
-      ...params,
-      errorNote: `Mode Fallback aktif (${message}). Analisis tetap dihitung secara deterministik dari Rule Engine, Moving Average, dan Optimization Engine.`,
-    });
-  }
+  return buildFallbackAiAnalysis(params);
 }

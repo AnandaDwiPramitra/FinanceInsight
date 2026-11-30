@@ -1,14 +1,20 @@
 import * as XLSX from 'xlsx';
-import { inferAccountFromMethod } from '../data/initialData';
 import {
   Account,
+  DetectedMonthlySavingsGoal,
   ExpenseNature,
   ImportPreviewRow,
   ImportSummary,
   Transaction,
   TransactionType,
 } from '../types/finance';
-import { computeAccountBalances, computeKpis } from '../utils/calculations';
+import {
+  computeAccountBalances,
+  computeKpis,
+  isSavingsTransaction,
+  isTransferTransaction,
+  sortTransactionsChronological,
+} from '../utils/calculations';
 import {
   getMonthKey,
   getMonthLabel,
@@ -23,7 +29,6 @@ const HEADER_ALIASES: Record<string, string> = {
   no_transaksi: 'id',
   transaction_id: 'id',
   kode_transaksi: 'id',
-  no: 'id',
 
   transfer_id: 'transferId',
   transferid: 'transferId',
@@ -40,13 +45,17 @@ const HEADER_ALIASES: Record<string, string> = {
   time: 'tanggal',
   datetime: 'tanggal',
   hari_tanggal: 'tanggal',
+  hari_tgl: 'tanggal',
   tgl_transaksi: 'tanggal',
+  tanggal_transaksi: 'tanggal',
+  tanggaltransaksi: 'tanggal',
 
   tipe: 'tipe',
   type: 'tipe',
   tipe_transaksi: 'tipe',
   tipetransaksi: 'tipe',
   jenis_transaksi: 'tipe',
+  jenistransaksi: 'tipe',
   status_transaksi: 'tipe',
   direction: 'tipe',
   arus_kas: 'tipe',
@@ -76,24 +85,31 @@ const HEADER_ALIASES: Record<string, string> = {
   dompet: 'akun',
   rekening: 'akun',
   sumber_dana: 'akun',
+  sumberdana: 'akun',
   wallet: 'akun',
   bank: 'akun',
   rekening_sumber: 'akun',
 
   pemasukan: 'masuk',
+  pemasukan_rp: 'masuk',
   masuk: 'masuk',
+  masuk_rp: 'masuk',
   income: 'masuk',
   kredit: 'masuk',
   uang_masuk: 'masuk',
+  uang_masuk_rp: 'masuk',
   debit_masuk: 'masuk',
   cr: 'masuk',
   inflow: 'masuk',
 
   pengeluaran: 'keluar',
+  pengeluaran_rp: 'keluar',
   keluar: 'keluar',
+  keluar_rp: 'keluar',
   expense: 'keluar',
   debit: 'keluar',
   uang_keluar: 'keluar',
+  uang_keluar_rp: 'keluar',
   db: 'keluar',
   outflow: 'keluar',
   biaya_keluar: 'keluar',
@@ -104,7 +120,10 @@ const HEADER_ALIASES: Record<string, string> = {
   nominal_rp: 'nominal',
   nominalrp: 'nominal',
   jumlah: 'nominal',
+  jumlah_rp: 'nominal',
+  jumlah_rupiah: 'nominal',
   amount: 'nominal',
+  amount_rp: 'nominal',
   total: 'nominal',
   biaya: 'nominal',
   harga: 'nominal',
@@ -112,6 +131,11 @@ const HEADER_ALIASES: Record<string, string> = {
   rupiah: 'nominal',
   net: 'nominal',
   val: 'nominal',
+
+  jumlah_bertanda: 'ignoredSignedAmount',
+  jumlahbertanda: 'ignoredSignedAmount',
+  signed_amount: 'ignoredSignedAmount',
+  nominal_bertanda: 'ignoredSignedAmount',
 
   keterangan: 'keterangan',
   description: 'keterangan',
@@ -123,10 +147,17 @@ const HEADER_ALIASES: Record<string, string> = {
   transaksi: 'keterangan',
   detail: 'keterangan',
   memo: 'keterangan',
+  keperluan: 'keterangan',
+  nama_transaksi: 'keterangan',
+  item: 'keterangan',
+
+  judul: 'judul',
+  title: 'judul',
+  nama: 'judul',
 
   jenispengeluaran: 'jenisPengeluaran',
   jenis_pengeluaran: 'jenisPengeluaran',
-  jenis: 'jenisPengeluaran',
+  jenis: 'jenis',
   nature: 'jenisPengeluaran',
   tipe_pengeluaran: 'jenisPengeluaran',
   sifat_pengeluaran: 'jenisPengeluaran',
@@ -135,7 +166,18 @@ const HEADER_ALIASES: Record<string, string> = {
   saldo: 'saldo',
   balance: 'saldo',
   sisa_saldo: 'saldo',
+  sisasaldo: 'saldo',
   sisa: 'saldo',
+  saldo_akhir: 'saldo',
+  saldoakhir: 'saldo',
+  saldo_berjalan: 'saldo',
+  saldo_rp: 'saldo',
+  sisa_saldo_rp: 'saldo',
+  sisa_uang: 'saldo',
+  total_saldo: 'saldo',
+  saldo_kas: 'saldo',
+  ending_balance: 'saldo',
+  running_balance: 'saldo',
 
   bulan: 'bulan',
   month: 'bulan',
@@ -151,7 +193,42 @@ function normalizeHeader(header: string): string {
   return HEADER_ALIASES[cleaned] || cleaned;
 }
 
-function normalizeDate(raw: unknown): string {
+function inferFallbackDateFromText(text: string): string | null {
+  const cleaned = (text || '').trim();
+  if (!cleaned) return null;
+
+  const directKey = parseBulanToPeriodKey(cleaned);
+  if (directKey) return `${directKey}-01`;
+
+  const yearMatch = cleaned.match(/\b(20\d{2})\b/);
+  const tokens = cleaned
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  for (const token of tokens) {
+    const monthNum = MONTH_LOOKUP[token];
+    if (monthNum) {
+      const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+      return `${year}-${String(monthNum).padStart(2, '0')}-01`;
+    }
+  }
+  return null;
+}
+
+function inferFallbackDateFromPreamble(matrix: unknown[][], headerIdx: number): string | null {
+  for (let r = 0; r < headerIdx; r += 1) {
+    const row = matrix[r] || [];
+    for (const cell of row) {
+      const str = String(cell ?? '').trim();
+      if (!str) continue;
+      const inferred = inferFallbackDateFromText(str);
+      if (inferred) return inferred;
+    }
+  }
+  return null;
+}
+
+function normalizeDate(raw: unknown, fallbackYear?: number): string {
   if (raw === null || raw === undefined || raw === '') return '';
 
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
@@ -170,7 +247,7 @@ function normalizeDate(raw: unknown): string {
   }
 
   let str = String(raw).trim();
-  if (!str) return '';
+  if (!str || str === '-') return '';
 
   // Numeric string representing Excel serial date
   if (/^\d{5}(\.\d+)?$/.test(str)) {
@@ -185,6 +262,8 @@ function normalizeDate(raw: unknown): string {
 
   // Strip optional Indonesian/English weekday prefix e.g. "Senin, 16 November 2026"
   str = str.replace(/^[a-zA-Z]+,\s*/, '');
+
+  const resolvedFallbackYear = String(fallbackYear || new Date().getFullYear());
 
   // YYYY-MM-DD or YYYY/MM/DD
   const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
@@ -217,6 +296,22 @@ function normalizeDate(raw: unknown): string {
     }
   }
 
+  // DD/MM or DD-MM without year (e.g. "16/11")
+  const dmOnlyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})$/);
+  if (dmOnlyMatch) {
+    const part1 = parseInt(dmOnlyMatch[1], 10);
+    const part2 = parseInt(dmOnlyMatch[2], 10);
+    let day = part1;
+    let month = part2;
+    if (month > 12 && day <= 12) {
+      day = part2;
+      month = part1;
+    }
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${resolvedFallbackYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
   // Indonesian or English month name: "16 November 2026", "16 Nov 2026", "16-Nov-2026"
   const dMonthY = str.match(/^(\d{1,2})[\s-]+([a-zA-Z]+)[\s,-]+(\d{2,4})/);
   if (dMonthY) {
@@ -226,6 +321,16 @@ function normalizeDate(raw: unknown): string {
     if (year.length === 2) year = `20${year}`;
     if (monthNum && day >= 1 && day <= 31) {
       return `${year}-${String(monthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  // Day + Month without year: "16 November", "16-Nov"
+  const dMonthOnly = str.match(/^(\d{1,2})[\s-]+([a-zA-Z]+)$/);
+  if (dMonthOnly) {
+    const day = parseInt(dMonthOnly[1], 10);
+    const monthNum = MONTH_LOOKUP[dMonthOnly[2].toLowerCase()];
+    if (monthNum && day >= 1 && day <= 31) {
+      return `${resolvedFallbackYear}-${String(monthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }
 
@@ -254,17 +359,36 @@ function normalizeDate(raw: unknown): string {
 function isTotalRow(values: unknown[]): boolean {
   return values.some((val) => {
     if (typeof val !== 'string') return false;
-    const trimmed = val.trim().toLowerCase();
+    const trimmed = val.trim().toLowerCase().replace(/\s+/g, ' ');
     return (
       trimmed === 'total' ||
       trimmed === 'grand total' ||
       trimmed === 'jumlah total' ||
       trimmed === 'subtotal' ||
-      trimmed.startsWith('total ') ||
+      trimmed === 'ringkasan' ||
+      trimmed === 'sisa' ||
+      trimmed === 'sisa saldo' ||
+      trimmed === 'koreksi saldo' ||
       trimmed.startsWith('total:') ||
-      trimmed.startsWith('grand total')
+      /^total\s+(pemasukan|pengeluaran|transaksi|saldo|keseluruhan|akhir|semua|masuk|keluar|belanja|biaya|nominal|debit|kredit|keseluruhan|bulanan|harian)/i.test(
+        trimmed
+      ) ||
+      trimmed.startsWith('grand total') ||
+      trimmed.startsWith('sisa saldo') ||
+      trimmed.startsWith('koreksi saldo')
     );
   });
+}
+
+function isSummaryFieldKeyword(val: unknown): boolean {
+  const upper = String(val ?? '').trim().toUpperCase();
+  if (!upper) return false;
+  return (
+    upper.includes('TOTAL') ||
+    upper.includes('SISA') ||
+    upper.includes('RINGKASAN') ||
+    upper.includes('KOREKSI SALDO')
+  );
 }
 
 function findHeaderRowIndex(matrix: unknown[][]): number {
@@ -278,8 +402,10 @@ function findHeaderRowIndex(matrix: unknown[][]): number {
       normalized.includes('keluar') ||
       normalized.includes('nominal') ||
       normalized.includes('keterangan') ||
+      normalized.includes('judul') ||
       normalized.includes('kategori') ||
-      normalized.includes('tipe');
+      normalized.includes('tipe') ||
+      normalized.includes('jenis');
     if (hasTanggal && hasFinancialCol) {
       return i;
     }
@@ -339,6 +465,59 @@ function buildRowSignature(row: {
 }
 
 /**
+ * Format label kategori agar selalu rapi dalam Title Case
+ * (mis. "jajan" -> "Jajan", "perbaikan" -> "Perbaikan", "ponsel cloud" -> "Ponsel & Cloud").
+ */
+export function formatCategoryLabel(raw: string): string {
+  const cleaned = (raw || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return 'Lainnya';
+
+  const lower = cleaned.toLowerCase();
+  if (/^ponsel\s*(&|dan)?\s*cloud$/i.test(lower)) return 'Ponsel & Cloud';
+  if (/^makanan\s*(dan|&)\s*minuman$/i.test(lower)) return 'Makanan & Minuman';
+  if (/^tagihan\s*(dan|&)\s*internet$/i.test(lower)) return 'Tagihan & Internet';
+  if (/^kebutuhan\s*harian$/i.test(lower)) return 'Kebutuhan Harian';
+  if (/^gaji\s*(\/|atau|&|dan)?\s*uang\s*saku$/i.test(lower)) return 'Gaji / Uang Saku';
+  if (/^bonus\s*(\/|atau|&|dan)?\s*hadiah$/i.test(lower)) return 'Bonus / Hadiah';
+  if (/^penjualan\s*(\/|atau|&|dan)?\s*usaha$/i.test(lower)) return 'Penjualan / Usaha';
+  if (/^tranport$/i.test(lower)) return 'Transport';
+
+  const lowercaseWords = new Set(['dan', 'atau', 'di', 'ke', 'dari', 'untuk', 'yang']);
+  const specialWords: Record<string, string> = {
+    bbm: 'BBM',
+    pln: 'PLN',
+    pdam: 'PDAM',
+    atm: 'ATM',
+    bpjs: 'BPJS',
+    wifi: 'WiFi',
+    tv: 'TV',
+    sim: 'SIM',
+    tranport: 'Transport',
+  };
+
+  const formatSingleToken = (token: string, idx: number): string => {
+    if (token === '&' || token === '-' || token === '/') return token;
+    const wLower = token.toLowerCase();
+    if (specialWords[wLower]) return specialWords[wLower];
+    if (idx > 0 && lowercaseWords.has(wLower)) return wLower;
+    return wLower.charAt(0).toUpperCase() + wLower.slice(1);
+  };
+
+  return cleaned
+    .split(' ')
+    .map((word, idx) => {
+      if (word.includes('/') && word.length > 1) {
+        return word
+          .split('/')
+          .map((part, pIdx) => formatSingleToken(part, idx + pIdx))
+          .join('/');
+      }
+      return formatSingleToken(word, idx);
+    })
+    .join(' ');
+}
+
+/**
  * Normalisasi variasi nama kategori menjadi standar rapi aplikasi.
  */
 export function normalizeImportedCategory(
@@ -352,7 +531,7 @@ export function normalizeImportedCategory(
 
   // 1. Pemetaan kategori langsung
   if (
-    /^(bensin|uang\s*bensin|bbm|pertalite|pertamax|solar|parkir|ongkir|transport|transportasi|ojol|grab|gojek|toll|tol)/i.test(
+    /^(bensin|uang\s*bensin|bbm|pertalite|pertamax|solar|parkir|ongkir|transport|tranport|transportasi|ojol|grab|gojek|toll|tol)/i.test(
       lowerCat
     )
   ) {
@@ -363,7 +542,7 @@ export function normalizeImportedCategory(
       lowerCat
     )
   ) {
-    return 'Makanan dan Minuman';
+    return 'Makanan & Minuman';
   }
   if (
     /^(internet|kuota|kuota\s*internet|paket\s*data|pulsa|wifi|indihome|biznet|pln|listrik|pdam|air|tagihan|utilitas|langganan|subscription)/i.test(
@@ -373,11 +552,11 @@ export function normalizeImportedCategory(
     return 'Tagihan & Internet';
   }
   if (
-    /^(skincare|skin\s*care|perawatan|sabun|sampo|odol|kebersihan|laundry|kebutuhan\s*pribadi|personal\s*care)/i.test(
+    /^(skincare|skin\s*care|perawatan|sabun|sampo|odol|kebersihan|laundry|kebutuhan\s*(pribadi|harian)|personal\s*care)/i.test(
       lowerCat
     )
   ) {
-    return 'Kebutuhan Pribadi';
+    return 'Kebutuhan Harian';
   }
   if (
     /^(hiburan|entertainment|bioskop|nonton|game|gaming|topup\s*game|steam|wisata|rekreasi|hobi)/i.test(
@@ -400,11 +579,18 @@ export function normalizeImportedCategory(
     return 'Transfer';
   }
   if (
-    /^(gaji|salary|pemasukan|income|honor|bonus|freelance|omset|uang\s*saku)/i.test(
-      lowerCat
-    )
+    /^(gaji|salary|uang\s*saku|gaji\s*\/\s*uang\s*saku)/i.test(lowerCat)
   ) {
-    return 'Pemasukan';
+    return 'Gaji / Uang Saku';
+  }
+  if (/^(bonus|hadiah|thr|bonus\s*\/\s*hadiah)/i.test(lowerCat)) {
+    return 'Bonus / Hadiah';
+  }
+  if (/^(penjualan|usaha|omset|penjualan\s*\/\s*usaha)/i.test(lowerCat)) {
+    return 'Penjualan / Usaha';
+  }
+  if (/^(pemasukan|income|honor|freelance)/i.test(lowerCat)) {
+    return formatCategoryLabel(catTrim);
   }
 
   // 2. Jika kategori kosong atau "Lainnya", infer dari keterangan
@@ -419,7 +605,7 @@ export function normalizeImportedCategory(
         lowerKet
       )
     ) {
-      return 'Makanan dan Minuman';
+      return 'Makanan & Minuman';
     }
     if (
       /internet|kuota|pulsa|wifi|indihome|listrik|pln|pdam|tagihan/i.test(lowerKet)
@@ -427,7 +613,7 @@ export function normalizeImportedCategory(
       return 'Tagihan & Internet';
     }
     if (/skincare|sabun|sampo|odol|laundry/i.test(lowerKet)) {
-      return 'Kebutuhan Pribadi';
+      return 'Kebutuhan Harian';
     }
     if (/game|steam|bioskop|netflix|spotify|hiburan/i.test(lowerKet)) {
       return 'Hiburan';
@@ -438,13 +624,19 @@ export function normalizeImportedCategory(
     if (/top up|topup|transfer/i.test(lowerKet)) {
       return 'Transfer';
     }
-    if (/gaji|salary|honor|uang saku|pemasukan/i.test(lowerKet)) {
-      return 'Pemasukan';
+    if (/gaji|salary|uang saku/i.test(lowerKet)) {
+      return 'Gaji / Uang Saku';
     }
-    return tipe === 'Pemasukan' ? 'Pemasukan' : 'Lainnya';
+    if (/bonus|hadiah/i.test(lowerKet)) {
+      return 'Bonus / Hadiah';
+    }
+    if (/penjualan|usaha|omset/i.test(lowerKet)) {
+      return 'Penjualan / Usaha';
+    }
+    return 'Lainnya';
   }
 
-  return catTrim;
+  return formatCategoryLabel(catTrim);
 }
 
 /**
@@ -488,6 +680,7 @@ export function normalizeExpenseNatureFromImport(params: {
     katLower === 'transportasi' ||
     katLower === 'tagihan & internet' ||
     katLower === 'kebutuhan pribadi' ||
+    katLower === 'kebutuhan harian' ||
     katLower === 'kesehatan' ||
     katLower === 'pendidikan' ||
     /bensin|pertalite|pertamax|parkir|kuota|internet|pulsa|listrik|air|pdam|kos|sewa|skincare|sabun/i.test(
@@ -498,15 +691,422 @@ export function normalizeExpenseNatureFromImport(params: {
   }
 
   // Makanan pokok adalah Kebutuhan
-  if (katLower === 'makanan dan minuman') {
+  if (katLower === 'makanan dan minuman' || katLower === 'makanan & minuman') {
     return 'Kebutuhan';
   }
 
   return 'Kebutuhan';
 }
 
+const GENERIC_PAYMENT_TERMS = new Set([
+  'cash',
+  'tunai',
+  'uang tunai',
+  'transfer',
+  'tf',
+  'bank transfer',
+  'transfer bank',
+  'qris',
+  'e-wallet',
+  'ewallet',
+  'e wallet',
+  'debit',
+  'kartu debit',
+  'kredit',
+  'kartu kredit',
+  'credit',
+  'va',
+  'virtual account',
+]);
+
+const UPPERCASE_BANK_ACRONYMS = new Set([
+  'BCA',
+  'BRI',
+  'BNI',
+  'BTN',
+  'BSI',
+  'BJB',
+  'BNC',
+  'BPD',
+  'CIMB',
+  'OCBC',
+  'CCB',
+  'DBS',
+  'HSBC',
+  'UOB',
+  'KB',
+  'MNC',
+  'DKI',
+  'NTB',
+  'NTT',
+  'DIY',
+  'OVO',
+  'DANA',
+  'QRIS',
+]);
+
+const BRAND_CASING_MAP: Record<string, string> = {
+  shopeepay: 'ShopeePay',
+  'shopee pay': 'ShopeePay',
+  spay: 'ShopeePay',
+  gopay: 'GoPay',
+  'go pay': 'GoPay',
+  'go-pay': 'GoPay',
+  linkaja: 'LinkAja',
+  'link aja': 'LinkAja',
+  astrapay: 'AstraPay',
+  'astra pay': 'AstraPay',
+  'i.saku': 'i.saku',
+  isaku: 'i.saku',
+  'i saku': 'i.saku',
+  seabank: 'SeaBank',
+  'sea bank': 'SeaBank',
+  neobank: 'Neobank',
+  'neo bank': 'Neobank',
+  motionbank: 'MotionBank',
+  'motion bank': 'MotionBank',
+  digibank: 'digibank',
+  hibank: 'hibank',
+  'hi bank': 'hibank',
+  blu: 'blu',
+  superbank: 'Superbank',
+  jenius: 'Jenius',
+  'allo bank': 'Allo Bank',
+  allobank: 'Allo Bank',
+  'krom bank': 'Krom Bank',
+  'rekening & e-wallet': 'Rekening & E-Wallet',
+  'rekening dan e-wallet': 'Rekening & E-Wallet',
+};
+
+const BANK_STOP_WORDS = new Set([
+  'untuk',
+  'ke',
+  'dari',
+  'di',
+  'via',
+  'oleh',
+  'pada',
+  'dengan',
+  'ini',
+  'itu',
+  'lain',
+  'lainnya',
+  'transfer',
+  'tf',
+  'admin',
+  'biaya',
+  'bunga',
+  'tarik',
+  'setor',
+  'atm',
+  'masuk',
+  'keluar',
+  'tunai',
+  'saldo',
+  'bulanan',
+  'harian',
+  'lokal',
+  'nasional',
+  'daerah',
+  'umum',
+  'digital',
+  'syariah',
+  'saya',
+  'anda',
+  'baru',
+  'lama',
+  'utama',
+  'cadangan',
+  'tabungan',
+  'dan',
+  'atau',
+  'yang',
+  'apa',
+  'mana',
+  'semua',
+]);
+
+const EWALLET_LOWER_SET = new Set([
+  'gopay',
+  'ovo',
+  'dana',
+  'shopeepay',
+  'linkaja',
+  'astrapay',
+  'i.saku',
+  'rekening & e-wallet',
+]);
+
+function formatAccountDisplayName(raw: string): string {
+  const cleaned = (raw || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  const lower = cleaned.toLowerCase();
+  if (BRAND_CASING_MAP[lower]) return BRAND_CASING_MAP[lower];
+
+  return cleaned
+    .split(' ')
+    .map((word) => {
+      if (word === '&' || word === '-' || word === '/') return word;
+      const wLower = word.toLowerCase();
+      if (BRAND_CASING_MAP[wLower]) return BRAND_CASING_MAP[wLower];
+      const upper = word.toUpperCase();
+      if (UPPERCASE_BANK_ACRONYMS.has(upper)) return upper;
+      return wLower.charAt(0).toUpperCase() + wLower.slice(1);
+    })
+    .join(' ');
+}
+
+export function isCashAccountNameOrMethod(accountName: string, paymentMethod?: string): boolean {
+  const cleanName = (accountName || '').trim().replace(/\s+/g, ' ');
+  const cleanMethod = (paymentMethod || '').trim().replace(/\s+/g, ' ');
+  const isExplicitDigitalBrand = (val: string) =>
+    /\b(gopay|go\s*pay|ovo|dana|shopeepay|spay|linkaja|astrapay|i\.?saku|e-?wallet|digital|qris|seabank|bca|bri|bni|mandiri|cimb|jago|blu)\b/i.test(
+      val
+    );
+
+  if (cleanName) {
+    if (isExplicitDigitalBrand(cleanName)) return false;
+    if (/cash|tunai|dompet/i.test(cleanName)) return true;
+    return false;
+  }
+
+  if (cleanMethod) {
+    if (isExplicitDigitalBrand(cleanMethod)) return false;
+    if (/cash|tunai|dompet/i.test(cleanMethod)) return true;
+  }
+  return false;
+}
+
+export function classifyAccountType(accountName: string, paymentMethod?: string): Account['type'] {
+  const lower = (accountName || '').trim().toLowerCase();
+  if (!lower && !paymentMethod) return 'Cash';
+  if (isCashAccountNameOrMethod(accountName, paymentMethod)) {
+    return 'Cash';
+  }
+  if (EWALLET_LOWER_SET.has(lower)) {
+    return 'E-Wallet';
+  }
+  if (/\b(gopay|ovo|dana|shopeepay|spay|linkaja|astrapay|i\.?saku|e-?wallet)\b/i.test(lower)) {
+    return 'E-Wallet';
+  }
+  if (
+    /\b(bank|bpd|seabank|jenius|btpn|neobank|bnc|blu|allo|krom|hibank|motionbank|digibank|superbank|bca|bri|mandiri|bni|btn|cimb|permata|danamon|ocbc|maybank|panin|ccb|bsi|bjb|jago|saqu|tabungan)\b/i.test(
+      lower
+    )
+  ) {
+    return 'Bank';
+  }
+  return 'E-Wallet';
+}
+
+function detectBankOrWalletFromText(
+  text: string,
+  options: { allowBareDana?: boolean } = {}
+): { akun: string; type: Account['type'] } | null {
+  const cleaned = (text || '').trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+
+  // 1. Keyword matching untuk bank digital, bank konvensional, BPD populer, dan e-wallet
+  if (/\b(seabank|sea\s*bank)\b/i.test(lower)) return { akun: 'SeaBank', type: 'Bank' };
+  if (/\b(jenius|btpn)\b/i.test(lower)) return { akun: 'Jenius', type: 'Bank' };
+  if (/\b(neobank|neo\s*bank|bank\s+neo(?:\s+commerce)?|bnc)\b/i.test(lower))
+    return { akun: 'Neobank', type: 'Bank' };
+  if (/\b(blu(?:\s+by\s+bca(?:\s+digital)?)?|bca\s+digital)\b/i.test(lower))
+    return { akun: 'blu', type: 'Bank' };
+  if (/\b(allo\s*bank|allobank)\b/i.test(lower)) return { akun: 'Allo Bank', type: 'Bank' };
+  if (/\b(krom\s*bank|krom)\b/i.test(lower)) return { akun: 'Krom Bank', type: 'Bank' };
+  if (/\b(hibank|hi\s*bank)\b/i.test(lower)) return { akun: 'hibank', type: 'Bank' };
+  if (/\b(motion\s*bank|motionbank)\b/i.test(lower)) return { akun: 'MotionBank', type: 'Bank' };
+  if (/\b(digibank|dbs)\b/i.test(lower)) return { akun: 'digibank', type: 'Bank' };
+  if (/\b(bank\s+jago|jago)\b/i.test(lower)) return { akun: 'Bank Jago', type: 'Bank' };
+  if (/\b(bank\s+saqu|saqu)\b/i.test(lower)) return { akun: 'Bank Saqu', type: 'Bank' };
+  if (/\b(superbank|super\s+bank)\b/i.test(lower)) return { akun: 'Superbank', type: 'Bank' };
+
+  if (/\b(mybca|bca\s+mobile|klikbca|bca)\b/i.test(lower)) return { akun: 'BCA', type: 'Bank' };
+  if (/\b(brimo|bri)\b/i.test(lower)) return { akun: 'BRI', type: 'Bank' };
+  if (/\b(livin(?:\s+by\s+mandiri)?|bank\s+mandiri|mandiri)\b/i.test(lower))
+    return { akun: 'Mandiri', type: 'Bank' };
+  if (/\b(wondr|bni)\b/i.test(lower)) return { akun: 'BNI', type: 'Bank' };
+  if (/\b(btn(?:\s+mobile)?)\b/i.test(lower)) return { akun: 'BTN', type: 'Bank' };
+  if (/\b(cimb\s+niaga|octo(?:\s+mobile)?)\b/i.test(lower))
+    return { akun: 'CIMB Niaga', type: 'Bank' };
+  if (/\b(cimb)\b/i.test(lower)) return { akun: 'CIMB', type: 'Bank' };
+  if (/\b(permatame|bank\s+permata|permata)\b/i.test(lower))
+    return { akun: 'Permata', type: 'Bank' };
+  if (/\b(d-bank|bank\s+danamon|danamon)\b/i.test(lower))
+    return { akun: 'Danamon', type: 'Bank' };
+  if (/\b(ocbc(?:\s+nisp)?)\b/i.test(lower)) return { akun: 'OCBC', type: 'Bank' };
+  if (/\b(maybank)\b/i.test(lower)) return { akun: 'Maybank', type: 'Bank' };
+  if (/\b(bank\s+panin|panin)\b/i.test(lower)) return { akun: 'Panin', type: 'Bank' };
+  if (/\b(ccb(?:\s+indonesia)?)\b/i.test(lower)) return { akun: 'CCB', type: 'Bank' };
+  if (/\b(bank\s+syariah\s+indonesia|bsi)\b/i.test(lower)) return { akun: 'BSI', type: 'Bank' };
+  if (/\b(bank\s+bjb|bjb)\b/i.test(lower)) return { akun: 'BJB', type: 'Bank' };
+
+  // E-Wallet keywords
+  if (/\b(gopay|go\s*pay|go-pay)\b/i.test(lower)) return { akun: 'GoPay', type: 'E-Wallet' };
+  if (/\b(ovo)\b/i.test(lower)) return { akun: 'OVO', type: 'E-Wallet' };
+  if (/\b(shopeepay|shopee\s*pay|spay)\b/i.test(lower))
+    return { akun: 'ShopeePay', type: 'E-Wallet' };
+  if (/\b(linkaja|link\s*aja)\b/i.test(lower)) return { akun: 'LinkAja', type: 'E-Wallet' };
+  if (/\b(astrapay|astra\s*pay)\b/i.test(lower)) return { akun: 'AstraPay', type: 'E-Wallet' };
+  if (/(?:^|\b)(i\.?\s*saku)(?:\b|$)/i.test(lower)) return { akun: 'i.saku', type: 'E-Wallet' };
+
+  if (options.allowBareDana) {
+    if (/\b(dana)\b/i.test(lower)) return { akun: 'DANA', type: 'E-Wallet' };
+  } else if (
+    /\b(e-?wallet\s+dana|dompet\s+dana|saldo\s+dana|top\s*up\s+dana|via\s+dana|bayar\s+dana|pakai\s+dana)\b/i.test(
+      lower
+    ) ||
+    (/\bdana\b/i.test(lower) &&
+      !/\bdana\s+(darurat|pensiun|bos|talangan|masuk|keluar|tunai|pribadi|tambahan|sisa|awal|akhir|operasional|bulanan|harian|kas|tabungan)\b/i.test(
+        lower
+      ) &&
+      !/\b(sumber|tarik|setor)\s+dana\b/i.test(lower))
+  ) {
+    return { akun: 'DANA', type: 'E-Wallet' };
+  }
+
+  // 2. Dynamic regex untuk menangkap "Bank [Nama]" atau "BPD [Nama]" apapun (termasuk bank daerah/BPD)
+  const multiWordBankMatch = cleaned.match(/\bbank\s+(bumi\s+arta|central\s+asia|rakyat\s+indonesia|negara\s+indonesia|tabungan\s+negara|sahabat\s+sampoerna|bukopin|kaltimtara|sumsel\s+babel|sulselbar)\b/i);
+  if (multiWordBankMatch) {
+    return {
+      akun: formatAccountDisplayName(`Bank ${multiWordBankMatch[1]}`),
+      type: 'Bank',
+    };
+  }
+
+  const dynamicBankMatch = cleaned.match(/\bbank\s+([a-z0-9]+)/i);
+  if (dynamicBankMatch) {
+    const candidate = dynamicBankMatch[1].toLowerCase();
+    if (!BANK_STOP_WORDS.has(candidate) && candidate.length >= 2) {
+      return {
+        akun: formatAccountDisplayName(`Bank ${dynamicBankMatch[1]}`),
+        type: 'Bank',
+      };
+    }
+  }
+
+  const dynamicBpdMatch = cleaned.match(/\bbpd\s+([a-z0-9]+)/i);
+  if (dynamicBpdMatch) {
+    const candidate = dynamicBpdMatch[1].toLowerCase();
+    if (!BANK_STOP_WORDS.has(candidate) && candidate.length >= 2) {
+      return {
+        akun: formatAccountDisplayName(`BPD ${dynamicBpdMatch[1]}`),
+        type: 'Bank',
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
- * Universal payment method & account detection for Indonesian banks, e-wallets, and cash.
+ * Normalisasi nama metode pembayaran agar seragam (mis. QRIS + qris -> "QRIS",
+ * cash/tunai -> "Cash", transfer/tf -> "Transfer").
+ */
+export function normalizePaymentMethod(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return 'Cash';
+  const lower = trimmed.toLowerCase();
+
+  if (lower.includes('qris')) return 'QRIS';
+  if (lower === 'cash' || lower === 'tunai' || lower === 'uang tunai') return 'Cash';
+  if (
+    lower === 'transfer' ||
+    lower === 'tf' ||
+    lower === 'bank transfer' ||
+    lower === 'transfer bank'
+  ) {
+    return 'Transfer';
+  }
+  if (lower === 'e-wallet' || lower === 'ewallet' || lower === 'e wallet') return 'E-Wallet';
+  if (BRAND_CASING_MAP[lower]) return BRAND_CASING_MAP[lower];
+
+  return formatAccountDisplayName(trimmed);
+}
+
+export function isDigitalPaymentMethod(metode: string): boolean {
+  const norm = normalizePaymentMethod(metode).toLowerCase();
+  return norm !== 'cash';
+}
+
+/**
+ * Saldo Balancing: memastikan Uang Tunai dan Saldo Digital tidak pernah bernilai negatif
+ * apabila total arus kas bersih likuid/keseluruhan positif (menutup defisit dari ember surplus).
+ */
+export function rebalanceLiquidBalances(params: {
+  cashBalance: number;
+  digitalBalance: number;
+  seaBankBalance?: number;
+  netCashflow?: number;
+}): { cashBalance: number; digitalBalance: number; seaBankBalance: number; liquidBalance: number } {
+  const rawCash = Number(params.cashBalance) || 0;
+  const rawDigital = Number(params.digitalBalance) || 0;
+  const rawSeaBank = Math.max(0, Number(params.seaBankBalance) || 0);
+
+  if (params.netCashflow !== undefined) {
+    const totalNet = Math.max(0, params.netCashflow);
+    if (totalNet === 0) {
+      return {
+        cashBalance: 0,
+        digitalBalance: 0,
+        seaBankBalance: 0,
+        liquidBalance: 0,
+      };
+    }
+
+    if (rawCash <= 0 && rawDigital <= 0) {
+      return {
+        cashBalance: totalNet,
+        digitalBalance: 0,
+        seaBankBalance: 0,
+        liquidBalance: totalNet,
+      };
+    }
+
+    if (rawCash <= 0) {
+      return {
+        cashBalance: 0,
+        digitalBalance: totalNet,
+        seaBankBalance: Math.min(rawSeaBank, totalNet),
+        liquidBalance: totalNet,
+      };
+    }
+
+    if (rawDigital <= 0) {
+      return {
+        cashBalance: totalNet,
+        digitalBalance: 0,
+        seaBankBalance: 0,
+        liquidBalance: totalNet,
+      };
+    }
+
+    // Both are surplus (> 0)
+    const sumSurplus = rawCash + rawDigital;
+    const cash = Math.round((rawCash / sumSurplus) * totalNet);
+    const digital = totalNet - cash;
+    return {
+      cashBalance: cash,
+      digitalBalance: digital,
+      seaBankBalance: Math.min(rawSeaBank, digital),
+      liquidBalance: totalNet,
+    };
+  }
+
+  const cash = Math.max(0, rawCash);
+  const digital = Math.max(0, rawDigital);
+  return {
+    cashBalance: cash,
+    digitalBalance: digital,
+    seaBankBalance: rawSeaBank,
+    liquidBalance: cash + digital,
+  };
+}
+
+/**
+ * Universal payment method & account detection for Indonesian banks, BPDs, e-wallets, and cash.
  */
 export interface DetectedPaymentAccount {
   akun: string;
@@ -517,101 +1117,258 @@ export function detectPaymentAndAccount(params: {
   akunRaw: string;
   metodeRaw: string;
   keterangan: string;
+  judul?: string;
   kategori: string;
   masuk: number;
   keluar: number;
 }): DetectedPaymentAccount {
-  const { akunRaw, metodeRaw, keterangan, kategori, masuk, keluar } = params;
+  const { akunRaw, metodeRaw, keterangan, judul = '' } = params;
+  const cleanAkun = (akunRaw || '').trim().replace(/\s+/g, ' ');
+  const cleanMetode = (metodeRaw || '').trim().replace(/\s+/g, ' ');
   const ket = (keterangan || '').toLowerCase();
-  const kat = (kategori || '').toLowerCase().trim();
-  const met = (metodeRaw || '').toLowerCase().trim();
-  const akun = (akunRaw || '').toLowerCase().trim();
+  const met = cleanMetode.toLowerCase();
+  const akunLower = cleanAkun.toLowerCase();
 
-  const findBrand = (text: string): { akun: string; type: Account['type'] } | null => {
-    if (/\b(seabank|sea bank)\b/.test(text)) return { akun: 'SeaBank', type: 'Bank' };
-    if (/\b(shopeepay|shopee pay|spay)\b/.test(text)) return { akun: 'ShopeePay', type: 'E-Wallet' };
-    if (/\b(dana)\b/.test(text)) return { akun: 'DANA', type: 'E-Wallet' };
-    if (/\b(gopay|go pay|gojek)\b/.test(text)) return { akun: 'GoPay', type: 'E-Wallet' };
-    if (/\b(ovo)\b/.test(text)) return { akun: 'OVO', type: 'E-Wallet' };
-    if (/\b(linkaja|link aja)\b/.test(text)) return { akun: 'LinkAja', type: 'E-Wallet' };
-    if (/\b(mybca|bca mobile|klikbca|bca)\b/.test(text)) return { akun: 'BCA', type: 'Bank' };
-    if (/\b(mandiri|livin|livin by mandiri)\b/.test(text)) return { akun: 'Mandiri', type: 'Bank' };
-    if (/\b(bri|brimo)\b/.test(text)) return { akun: 'BRI', type: 'Bank' };
-    if (/\b(bni|wondr)\b/.test(text)) return { akun: 'BNI', type: 'Bank' };
-    if (/\b(jago|bank jago)\b/.test(text)) return { akun: 'Bank Jago', type: 'Bank' };
-    if (/\b(blu|blu by bca digital)\b/.test(text)) return { akun: 'blu', type: 'Bank' };
-    if (/\b(neobank|neo bank|bnc)\b/.test(text)) return { akun: 'NeoBank', type: 'Bank' };
-    if (/\b(allo|allo bank)\b/.test(text)) return { akun: 'Allo Bank', type: 'Bank' };
-    if (/\b(cimb|cimb niaga|octo)\b/.test(text)) return { akun: 'CIMB Niaga', type: 'Bank' };
-    if (/\b(permata|permatame)\b/.test(text)) return { akun: 'Permata', type: 'Bank' };
-    if (/\b(bsi|bank syariah indonesia)\b/.test(text)) return { akun: 'BSI', type: 'Bank' };
-    if (/\b(jenius|btpn)\b/.test(text)) return { akun: 'Jenius', type: 'Bank' };
-    if (/\b(cash|tunai|uang tunai)\b/.test(text)) return { akun: 'Cash', type: 'Cash' };
-    return null;
-  };
+  const isQris =
+    met.includes('qris') ||
+    akunLower === 'qris' ||
+    ket.includes('qris') ||
+    judul.toLowerCase().includes('qris');
+  const finalMetode = normalizePaymentMethod(cleanMetode || (isQris ? 'QRIS' : cleanAkun || 'Cash'));
 
-  // 1. Cek dari kolom akun
-  let detected = findBrand(akun);
-
-  // 2. Cek dari kolom metode
-  if (!detected) {
-    detected = findBrand(met);
-  }
-
-  // 3. Cek dari kolom keterangan
-  if (!detected) {
-    detected = findBrand(ket);
-  }
-
-  const isQris = met.includes('qris') || akun === 'qris' || ket.includes('qris');
-  let finalMetode = metodeRaw.trim() || (isQris ? 'QRIS' : 'Tunai');
-  if (isQris && !finalMetode) finalMetode = 'QRIS';
-
-  // Kasus khusus Tabungan SeaBank & Top Up ShopeePay:
-  if (
-    kat === 'tabungan' ||
-    ket.includes('seabank') ||
-    ket.includes('sea bank') ||
-    ket.includes('setor tabungan')
-  ) {
-    if (keluar > 0 && masuk === 0) {
-      return { akun: 'Cash', metode: finalMetode || 'Transfer' };
+  // Rule A: Kolom Akun eksplisit (pertahankan seluruh nama akun unik, normalisasi Cash/Tunai/Dompet)
+  if (cleanAkun) {
+    if (/^(cash|tunai|uang\s*tunai)$/i.test(cleanAkun)) {
+      return {
+        akun: 'Cash',
+        metode: cleanMetode ? finalMetode : 'Cash',
+      };
     }
-    return { akun: 'SeaBank', metode: finalMetode || 'SeaBank' };
-  }
 
-  if (kat === 'transfer' || ket.includes('top up shopeepay') || ket.includes('topup shopeepay')) {
-    if (masuk > 0 && keluar === 0) return { akun: 'ShopeePay', metode: finalMetode || 'ShopeePay' };
-    if (keluar > 0 && masuk === 0) return { akun: 'Cash', metode: finalMetode || 'Transfer' };
-  }
+    const directFormatted = formatAccountDisplayName(cleanAkun);
+    const directMatched = detectBankOrWalletFromText(cleanAkun, { allowBareDana: true });
+    const finalAkun =
+      directMatched && akunLower === directMatched.akun.toLowerCase()
+        ? directMatched.akun
+        : directFormatted;
 
-  if (detected) {
-    let finalAkun = detected.akun;
-    if (finalAkun === 'Tunai') finalAkun = 'Cash';
     return {
       akun: finalAkun,
-      metode: finalMetode || (finalAkun === 'Cash' ? 'Tunai' : finalAkun),
+      metode: cleanMetode ? finalMetode : finalAkun,
     };
   }
 
-  if (akunRaw.trim() && akun !== 'qris' && akun !== 'tunai') {
+  // Rule B: Jika kolom Akun kosong, jatuh balik (fallback) ke kolom Metode
+  if (cleanMetode) {
+    if (/^(cash|tunai|uang\s*tunai)$/i.test(cleanMetode)) {
+      return { akun: 'Cash', metode: 'Cash' };
+    }
+
+    const detectedFromMetode = detectBankOrWalletFromText(cleanMetode, { allowBareDana: true });
+    if (detectedFromMetode) {
+      return {
+        akun: detectedFromMetode.akun,
+        metode: finalMetode || detectedFromMetode.akun,
+      };
+    }
+
+    const formattedFromMetode = formatAccountDisplayName(cleanMetode);
     return {
-      akun: akunRaw.trim(),
-      metode: finalMetode || akunRaw.trim(),
+      akun: formattedFromMetode,
+      metode: finalMetode || formattedFromMetode,
     };
   }
 
-  if (isQris || met === 'shopeepay') {
-    return { akun: 'ShopeePay', metode: isQris ? 'QRIS' : 'ShopeePay' };
-  }
-  if (met === 'tunai' || met === 'cash' || !met) {
-    return { akun: 'Cash', metode: 'Tunai' };
+  // Rule C: Jika kolom Akun dan Metode sama-sama kosong, gunakan 'Cash'
+  return { akun: 'Cash', metode: 'Cash' };
+}
+
+export interface DetectedSavingsTarget {
+  targetName: string;
+  targetAmount: number;
+  monthlyTarget?: number;
+  distinctMonthCount?: number;
+  targetDate?: string;
+  account?: string;
+}
+
+/**
+ * Scan all sheets in the Excel/CSV workbook for explicit savings target cells/labels.
+ * Checks for labels matching /target|rencana|alokasi/i paired with /tabungan|saving|dana\s*darurat/i
+ * in the same cell, row - 1, or col - 1, and extracts numeric values cleanly.
+ */
+export function scanWorkbookForSavingsTarget(workbook: XLSX.WorkBook): DetectedSavingsTarget | null {
+  if (!workbook || !workbook.SheetNames || workbook.SheetNames.length === 0) return null;
+
+  const targetKeywords = /target|rencana|alokasi/i;
+  const savingsKeywords = /tabungan|saving|dana\s*darurat/i;
+
+  const cleanNumericCandidate = (val: unknown): number => {
+    if (typeof val === 'number') {
+      return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+    }
+    if (val === null || val === undefined) return 0;
+    const str = String(val).trim();
+    if (!str || str === '-' || str === ':') return 0;
+
+    // Reject ISO dates or dates with slashes/dots like "2026-11-01" or "01/11/2026"
+    if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(str) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(str)) {
+      return 0;
+    }
+
+    const parsed = parseCurrencyString(str);
+    if (parsed > 0) {
+      if (parsed >= 2020 && parsed <= 2030 && !str.includes('.') && !str.includes(',') && !/rp|idr/i.test(str)) {
+        return 0;
+      }
+      return parsed;
+    }
+
+    const match = str.match(/(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?|\d{4,})/i);
+    if (match && match[1]) {
+      const fromMatch = parseCurrencyString(match[1]);
+      if (fromMatch > 0) {
+        if (fromMatch >= 2020 && fromMatch <= 2030 && !match[1].includes('.') && !match[1].includes(',') && !/rp|idr/i.test(str)) {
+          return 0;
+        }
+        return fromMatch;
+      }
+    }
+    return 0;
+  };
+
+  const getAdjacentAmount = (matrix: unknown[][], r: number, c: number): number => {
+    const row = matrix[r] || [];
+
+    // 1. Right cell (c + 1)
+    let amt = cleanNumericCandidate(row[c + 1]);
+    if (amt > 0) return amt;
+
+    // 2. Right cell past colon/whitespace (c + 2)
+    const nextValStr = String(row[c + 1] ?? '').trim();
+    if (nextValStr === ':' || nextValStr === '') {
+      amt = cleanNumericCandidate(row[c + 2]);
+      if (amt > 0) return amt;
+    }
+
+    // 3. Below cell (r + 1, c)
+    if (r + 1 < matrix.length) {
+      const nextRow = matrix[r + 1] || [];
+      amt = cleanNumericCandidate(nextRow[c]);
+      if (amt > 0) return amt;
+
+      // 4. Diagonal below-right (r + 1, c + 1)
+      amt = cleanNumericCandidate(nextRow[c + 1]);
+      if (amt > 0) return amt;
+
+      // Below past colon
+      if (String(nextRow[c] ?? '').trim() === ':') {
+        amt = cleanNumericCandidate(nextRow[c + 1]);
+        if (amt > 0) return amt;
+      }
+    }
+
+    // 5. Check row - 1 right cell if label was in current row
+    if (r - 1 >= 0) {
+      const prevRow = matrix[r - 1] || [];
+      amt = cleanNumericCandidate(prevRow[c + 1]);
+      if (amt > 0) return amt;
+    }
+
+    return 0;
+  };
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      raw: true,
+    });
+    if (!matrix || matrix.length === 0) continue;
+
+    for (let r = 0; r < matrix.length; r += 1) {
+      const row = matrix[r];
+      if (!row || !Array.isArray(row)) continue;
+
+      for (let c = 0; c < row.length; c += 1) {
+        const cellVal = String(row[c] ?? '').trim();
+        if (!cellVal) continue;
+
+        let isMatch = false;
+        let matchedTitle = '';
+
+        // Case 1: Same cell has both keywords
+        if (targetKeywords.test(cellVal) && savingsKeywords.test(cellVal)) {
+          isMatch = true;
+          matchedTitle = cellVal;
+        }
+        // Case 2: Header row above (r - 1) paired with current row (r)
+        else if (r > 0 && matrix[r - 1]) {
+          const aboveVal = String(matrix[r - 1]?.[c] ?? '').trim();
+          if (
+            (targetKeywords.test(aboveVal) && savingsKeywords.test(cellVal)) ||
+            (savingsKeywords.test(aboveVal) && targetKeywords.test(cellVal))
+          ) {
+            isMatch = true;
+            matchedTitle = `${aboveVal} ${cellVal}`;
+          }
+        }
+        // Case 3: Label cell to the left (c - 1) paired with current cell (c)
+        if (!isMatch && c > 0) {
+          const leftVal = String(row[c - 1] ?? '').trim();
+          if (
+            (targetKeywords.test(leftVal) && savingsKeywords.test(cellVal)) ||
+            (savingsKeywords.test(leftVal) && targetKeywords.test(cellVal))
+          ) {
+            isMatch = true;
+            matchedTitle = `${leftVal} ${cellVal}`;
+          }
+        }
+
+        if (isMatch) {
+          // Check if cell itself has the amount (e.g. "Target Tabungan: 300.000")
+          let amount = 0;
+          if (/(?:rp\.?\s*)?\d{1,3}(?:[.,]\d{3})+/i.test(cellVal)) {
+            amount = cleanNumericCandidate(cellVal);
+          }
+
+          // Otherwise look at adjacent cells (col + 1 or row + 1)
+          if (amount <= 0) {
+            amount = getAdjacentAmount(matrix, r, c);
+          }
+
+          if (amount > 0) {
+            let cleanTitle = matchedTitle
+              .replace(/[:=].*$/, '')
+              .replace(/\(rp\)/gi, '')
+              .replace(/\b(rp|idr)\b/gi, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+
+            if (!cleanTitle || cleanTitle.length > 40) {
+              cleanTitle = 'Target Tabungan Bulanan';
+            } else {
+              cleanTitle = formatCategoryLabel(cleanTitle);
+              if (!/target|rencana/i.test(cleanTitle)) {
+                cleanTitle = `Target ${cleanTitle}`;
+              }
+            }
+
+            return {
+              targetName: cleanTitle || 'Target Tabungan Bulanan',
+              targetAmount: amount,
+              monthlyTarget: amount,
+            };
+          }
+        }
+      }
+    }
   }
 
-  return {
-    akun: inferAccountFromMethod(metodeRaw),
-    metode: finalMetode,
-  };
+  return null;
 }
 
 export interface ParsedImportResult {
@@ -622,6 +1379,7 @@ export interface ParsedImportResult {
   rows: ImportPreviewRow[];
   failedRows: { rowNumber: number; reason: string }[];
   error?: string;
+  detectedSavingsTarget?: DetectedSavingsTarget;
 }
 
 export async function parseImportFile(
@@ -644,10 +1402,12 @@ export async function parseImportFile(
 
   try {
     const sheetsToParse: { sheetName: string; matrix: unknown[][] }[] = [];
+    let detectedSavingsTarget: DetectedSavingsTarget | null = null;
 
     if (fileType === 'CSV') {
       const text = await file.text();
       const workbook = XLSX.read(text, { type: 'string', raw: true });
+      detectedSavingsTarget = scanWorkbookForSavingsTarget(workbook);
       const firstSheet = workbook.SheetNames[0];
       let matrix: unknown[][] = [];
       if (firstSheet) {
@@ -671,6 +1431,7 @@ export async function parseImportFile(
     } else {
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+      detectedSavingsTarget = scanWorkbookForSavingsTarget(workbook);
       if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
         return {
           fileName: file.name,
@@ -682,12 +1443,24 @@ export async function parseImportFile(
         };
       }
 
-      // Filter sheet summary/rekap jika ada sheet transaksi spesifik
+      // Prioritaskan sheet Transaksi/Transactions dan lewati sheet ringkasan/agregasi (Ringkasan, Per Hari, Summary, Rekap)
       const isSummarySheetName = (name: string) =>
-        /summary|rekap|ringkasan|dashboard|laporan|grafik|chart|kpi|overview/i.test(name.trim());
+        /summary|rekap|ringkasan|per\s*hari|per\s*bulan|harian|bulanan|dashboard|laporan|grafik|chart|kpi|overview|pivot/i.test(
+          name.trim()
+        );
+      const isTransactionSheetName = (name: string) =>
+        /^(transaksi|transactions|data\s*transaksi|detail\s*transaksi|riwayat\s*transaksi)$/i.test(
+          name.trim()
+        );
 
-      const candidateSheets = workbook.SheetNames.filter((name) => !isSummarySheetName(name));
-      const targetSheets = candidateSheets.length > 0 ? candidateSheets : workbook.SheetNames;
+      const nonSummarySheets = workbook.SheetNames.filter((name) => !isSummarySheetName(name));
+      const explicitTxSheets = nonSummarySheets.filter(isTransactionSheetName);
+      const targetSheets =
+        explicitTxSheets.length > 0
+          ? explicitTxSheets
+          : nonSummarySheets.length > 0
+            ? nonSummarySheets
+            : workbook.SheetNames;
 
       for (const sheetName of targetSheets) {
         const sheet = workbook.Sheets[sheetName];
@@ -754,7 +1527,8 @@ export async function parseImportFile(
       const normalizedHeaders = rawHeaders.map(normalizeHeader);
 
       const hasTanggal = normalizedHeaders.includes('tanggal');
-      const hasKeterangan = normalizedHeaders.includes('keterangan');
+      const hasKeterangan =
+        normalizedHeaders.includes('keterangan') || normalizedHeaders.includes('judul');
       const hasMasuk = normalizedHeaders.includes('masuk');
       const hasKeluar = normalizedHeaders.includes('keluar');
       const hasNominal = normalizedHeaders.includes('nominal');
@@ -764,6 +1538,11 @@ export async function parseImportFile(
       }
 
       processedSheetNames.push(sheetName);
+      let lastValidDate: string | null = null;
+      const sheetFallbackDate =
+        inferFallbackDateFromText(sheetName) || inferFallbackDateFromPreamble(matrix, headerIdx);
+      const hasTypeColumn =
+        normalizedHeaders.includes('tipe') || normalizedHeaders.includes('jenis');
 
       for (let i = headerIdx + 1; i < matrix.length; i += 1) {
         const rowValues = matrix[i];
@@ -775,53 +1554,135 @@ export async function parseImportFile(
           continue;
         }
 
-        totalRowsRead += 1;
-
         const record: Record<string, unknown> = {};
         normalizedHeaders.forEach((key, idx) => {
           if (key) record[key] = rowValues[idx];
         });
 
-        const issues: string[] = [];
-        const tanggal = normalizeDate(record.tanggal);
-        if (!tanggal) {
-          issues.push(`Tanggal tidak valid (${String(record.tanggal || 'kosong')})`);
+        const isAdjustmentRow = (val: unknown): boolean => {
+          const lower = String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (!lower) return false;
+          return (
+            lower === 'transfer & koreksi' ||
+            lower === 'transfer dan koreksi' ||
+            lower.includes('transfer & koreksi') ||
+            lower.includes('koreksi saldo')
+          );
+        };
+
+        // Saring ketat baris ringkasan / koreksi saldo / transfer & koreksi sebelum menyentuh lastValidDate
+        if (
+          isSummaryFieldKeyword(record.tanggal) ||
+          isSummaryFieldKeyword(record.kategori) ||
+          isSummaryFieldKeyword(record.tipe) ||
+          isSummaryFieldKeyword(record.jenis) ||
+          isAdjustmentRow(record.tipe) ||
+          isAdjustmentRow(record.jenis) ||
+          isAdjustmentRow(record.jenisPengeluaran) ||
+          isAdjustmentRow(record.kategori)
+        ) {
+          continue;
         }
+
+        totalRowsRead += 1;
+
+        const issues: string[] = [];
+
+        const isIncomeTypeVal = (val: string): boolean => {
+          const v = val.trim().toLowerCase();
+          if (!v) return false;
+          return (
+            v === 'pemasukan' ||
+            v === 'masuk' ||
+            v === 'income' ||
+            v === 'in' ||
+            v === 'kredit' ||
+            v === 'credit' ||
+            /^(pemasukan|masuk|income|kredit|credit|\+|in\b|terima|diterima)$/i.test(v) ||
+            /\b(pemasukan|masuk|income|kredit)\b/i.test(v)
+          );
+        };
+
+        const isExpenseTypeVal = (val: string): boolean => {
+          const v = val.trim().toLowerCase();
+          if (!v) return false;
+          return (
+            v === 'pengeluaran' ||
+            v === 'keluar' ||
+            v === 'expense' ||
+            v === 'out' ||
+            v === 'debit' ||
+            v === 'debet' ||
+            /^(pengeluaran|keluar|expense|debit|debet|-|out\b|bayar|beli|potong)$/i.test(v) ||
+            /\b(pengeluaran|keluar|expense|debit|debet)\b/i.test(v)
+          );
+        };
+
+        const rawTipeVal = String(record.tipe ?? '').trim();
+        const rawJenisColVal = String(record.jenis ?? '').trim();
+        const rawJenisPengVal = String(record.jenisPengeluaran ?? '').trim();
+        const effectiveRawTipe =
+          rawTipeVal ||
+          (isIncomeTypeVal(rawJenisColVal) || isExpenseTypeVal(rawJenisColVal)
+            ? rawJenisColVal
+            : '');
 
         let masuk = hasMasuk ? parseCurrencyString(record.masuk) : 0;
         let keluar = hasKeluar ? parseCurrencyString(record.keluar) : 0;
 
-        // Auto-split nominal rupiah tunggal jika masuk/keluar terpisah tidak ada
+        // Auto-split nominal rupiah tunggal (Nominal / Jumlah / Amount) tanpa membalik tipe lewat Jumlah Bertanda
         if (hasNominal && masuk === 0 && keluar === 0) {
-          const rawNom = record.nominal;
-          const nomVal = parseCurrencyString(rawNom);
-          const rawTipe = String(record.tipe || '').toLowerCase().trim();
+          const nomVal = parseCurrencyString(record.nominal);
 
-          if (
-            /pemasukan|masuk|income|kredit|credit|\+|in\b|terima|diterima/i.test(rawTipe)
-          ) {
+          if (isIncomeTypeVal(effectiveRawTipe)) {
             masuk = nomVal;
             keluar = 0;
-          } else if (
-            /pengeluaran|keluar|expense|debit|debet|-|out\b|bayar|beli|potong/i.test(rawTipe)
-          ) {
+          } else if (isExpenseTypeVal(effectiveRawTipe)) {
             keluar = nomVal;
             masuk = 0;
           } else {
-            if (typeof rawNom === 'string' && rawNom.trim().startsWith('-')) {
+            const katLower = String(record.kategori || '').toLowerCase().trim();
+            if (/gaji|pemasukan|salary|income|uang saku|bonus/.test(katLower)) {
+              masuk = nomVal;
+              keluar = 0;
+            } else {
               keluar = nomVal;
               masuk = 0;
-            } else {
-              const katLower = String(record.kategori || '').toLowerCase().trim();
-              if (/gaji|pemasukan|salary|income|uang saku|bonus/.test(katLower)) {
-                masuk = nomVal;
-                keluar = 0;
-              } else {
-                keluar = nomVal;
-                masuk = 0;
-              }
             }
           }
+        }
+
+        const hasValidAmount = masuk > 0 || keluar > 0;
+        const hasValidType =
+          isIncomeTypeVal(effectiveRawTipe) ||
+          isExpenseTypeVal(effectiveRawTipe) ||
+          (hasMasuk && masuk > 0) ||
+          (hasKeluar && keluar > 0) ||
+          (!hasTypeColumn && hasValidAmount);
+
+        const activeFallbackDate: string | null = lastValidDate || sheetFallbackDate;
+        const activeFallbackYear: number = activeFallbackDate
+          ? Number(activeFallbackDate.slice(0, 4))
+          : new Date().getFullYear();
+
+        const rawTanggalStr = String(record.tanggal ?? '').trim();
+        const isBlankTanggal = rawTanggalStr === '' || rawTanggalStr === '-';
+        let tanggal: string = isBlankTanggal
+          ? ''
+          : normalizeDate(record.tanggal, activeFallbackYear);
+
+        if (tanggal) {
+          lastValidDate = tanggal;
+        } else if (isBlankTanggal && hasValidAmount && hasValidType) {
+          // Forward-fill sel tanggal yang digabung (merged cells) atau kosong dari transaksi valid sebelumnya
+          tanggal = lastValidDate || sheetFallbackDate || '';
+          if (!lastValidDate && tanggal) {
+            lastValidDate = tanggal;
+          }
+        }
+
+        if (!tanggal) {
+          issues.push(`Tanggal tidak valid (${String(record.tanggal || 'kosong')})`);
         }
 
         if (masuk === 0 && keluar === 0) {
@@ -829,21 +1690,23 @@ export async function parseImportFile(
         }
 
         let tipe: TransactionType = 'Pengeluaran';
-        const rawTipe = String(record.tipe || '').toLowerCase().trim();
-        if (
-          /pemasukan|masuk|income|credit|kredit|\+|in\b|terima/i.test(rawTipe) ||
-          (masuk > 0 && keluar === 0)
-        ) {
+        if (isIncomeTypeVal(effectiveRawTipe)) {
+          tipe = 'Pemasukan';
+        } else if (isExpenseTypeVal(effectiveRawTipe)) {
+          tipe = 'Pengeluaran';
+        } else if (masuk > 0 && keluar === 0) {
           tipe = 'Pemasukan';
         } else {
           tipe = 'Pengeluaran';
         }
 
-        const keteranganRaw = hasKeterangan ? String(record.keterangan ?? '').trim() : '';
+        const rawKetCol = String(record.keterangan ?? '').trim();
+        const judulRaw = String(record.judul ?? '').trim();
+        const keteranganRaw = rawKetCol || judulRaw;
 
         // Kategori dinormalisasi rapi
         const rawCat = String(record.kategori ?? '').trim();
-        const kategori = normalizeImportedCategory(rawCat, keteranganRaw, tipe);
+        const kategori = normalizeImportedCategory(rawCat, keteranganRaw || judulRaw, tipe);
 
         // Deteksi metode pembayaran & akun universal
         const akunRaw = String(record.akun ?? '').trim();
@@ -852,6 +1715,7 @@ export async function parseImportFile(
           akunRaw,
           metodeRaw,
           keterangan: keteranganRaw,
+          judul: judulRaw,
           kategori,
           masuk,
           keluar,
@@ -860,12 +1724,19 @@ export async function parseImportFile(
         const akun = paymentAcc.akun;
         const metode = paymentAcc.metode;
 
-        const keterangan = keteranganRaw || kategori;
+        const keterangan =
+          rawKetCol && judulRaw && rawKetCol.toLowerCase() !== judulRaw.toLowerCase()
+            ? `${judulRaw} - ${rawKetCol}`
+            : keteranganRaw || kategori;
         if (!hasKeterangan || !keteranganRaw) {
           issues.push('Keterangan kosong');
         }
 
-        const rawJenis = String(record.jenisPengeluaran ?? '').trim();
+        const rawJenis =
+          rawJenisPengVal ||
+          (!isIncomeTypeVal(rawJenisColVal) && !isExpenseTypeVal(rawJenisColVal)
+            ? rawJenisColVal
+            : '');
         const jenisPengeluaran = normalizeExpenseNatureFromImport({
           rawJenis,
           kategori,
@@ -986,17 +1857,24 @@ export async function parseImportFile(
       const akunCompact = row.akun.toLowerCase().replace(/\s+/g, '');
 
       const isTransfer =
-        jenisLower === 'transfer' || katLower === 'transfer' || ketLower.includes('top up shopeepay');
+        jenisLower === 'transfer' || katLower === 'transfer' || ketLower.includes('top up');
       const isSavings =
         jenisLower === 'tabungan' ||
         katLower === 'tabungan' ||
-        ketLower.includes('tabungan seabank') ||
-        ketLower.includes('setor tabungan');
+        katLower.includes('tabungan') ||
+        ketLower.includes('setor tabungan') ||
+        ketLower.includes('tabungan');
 
       if (isTransfer) {
         if (akunCompact === 'cash' && row.keluar > 0 && row.masuk === 0) {
           unmatchedTransferOut.push(row);
-        } else if (akunCompact === 'shopeepay' && row.masuk > 0 && row.keluar === 0) {
+        } else if (
+          (akunCompact === 'rekening&e-wallet' ||
+            akunCompact === 'rekening&ewallet' ||
+            akunCompact === 'shopeepay') &&
+          row.masuk > 0 &&
+          row.keluar === 0
+        ) {
           const matchIdx = unmatchedTransferOut.findIndex(
             (src) => src.tanggal === row.tanggal && src.keluar === row.masuk && !src.transferId
           );
@@ -1009,7 +1887,11 @@ export async function parseImportFile(
       } else if (isSavings) {
         if (akunCompact === 'cash' && row.keluar > 0 && row.masuk === 0) {
           unmatchedSavingsOut.push(row);
-        } else if (akunCompact === 'seabank' && row.masuk > 0 && row.keluar === 0) {
+        } else if (
+          (akunCompact === 'tabungan' || akunCompact === 'seabank') &&
+          row.masuk > 0 &&
+          row.keluar === 0
+        ) {
           const matchIdx = unmatchedSavingsOut.findIndex(
             (src) => src.tanggal === row.tanggal && src.keluar === row.masuk && !src.transferId
           );
@@ -1029,6 +1911,7 @@ export async function parseImportFile(
       totalRowsRead,
       rows: previewRows,
       failedRows,
+      detectedSavingsTarget: detectedSavingsTarget || undefined,
     };
   } catch (err) {
     return {
@@ -1043,18 +1926,18 @@ export async function parseImportFile(
 }
 
 export function buildAccountsFromTransactions(
-  rows: Pick<Transaction, 'akun' | 'kategori' | 'jenisPengeluaran' | 'keterangan'>[]
+  rows: (Pick<Transaction, 'akun' | 'kategori' | 'jenisPengeluaran' | 'keterangan'> &
+    Partial<Pick<Transaction, 'metode' | 'masuk' | 'keluar'>>)[]
 ): Account[] {
   const result: Account[] = [];
   const seen = new Set<string>();
 
   const addAcc = (name: string, type: Account['type'], note: string) => {
     const key = name.toLowerCase().trim();
-    // Jangan pernah membuat akun bernama QRIS atau Tunai
-    if (!key || key === 'qris' || key === 'tunai' || seen.has(key)) return;
+    if (!key || seen.has(key)) return;
     seen.add(key);
     result.push({
-      id: `acc-${key.replace(/[^a-z0-9]+/g, '-')}`,
+      id: key === 'cash' ? 'acc-cash' : `acc-${key.replace(/[^a-z0-9]+/g, '-')}`,
       name,
       type,
       initialBalance: 0,
@@ -1062,53 +1945,510 @@ export function buildAccountsFromTransactions(
     });
   };
 
-  // Selalu sediakan 3 akun dasar (Cash, ShopeePay, SeaBank) agar tidak pernah hilang
-  addAcc('Cash', 'Cash', 'Dompet tunai harian');
-  addAcc('ShopeePay', 'E-Wallet', 'Akun digital ShopeePay / QRIS');
-  addAcc('SeaBank', 'Bank', 'Rekening tabungan SeaBank');
+  rows.forEach((r) => {
+    const rawAkun = (r.akun || '').trim().replace(/\s+/g, ' ');
+    const rawMetode = (r.metode || '').trim().replace(/\s+/g, ' ');
+    const candidate = rawAkun || rawMetode || 'Cash';
+    const lower = candidate.toLowerCase();
 
-  const getAccTypeAndNote = (accName: string): { type: Account['type']; note: string } => {
-    const lower = accName.toLowerCase();
-    if (/\b(dana|ovo|gopay|linkaja|shopeepay|spay)\b/.test(lower)) {
-      return { type: 'E-Wallet', note: `Dompet digital ${accName}` };
+    if (/^(cash|tunai|uang\s*tunai)$/i.test(lower)) {
+      addAcc('Cash', 'Cash', 'Dompet tunai harian');
+      return;
     }
-    if (
-      /\b(bca|mandiri|bri|bni|jago|blu|neobank|allo|cimb|permata|bsi|jenius|seabank)\b/.test(lower)
-    ) {
-      return { type: 'Bank', note: `Rekening bank ${accName}` };
+
+    const formatted = formatAccountDisplayName(candidate);
+    const type = classifyAccountType(formatted, rawMetode);
+    const note =
+      type === 'Cash'
+        ? 'Dompet tunai harian'
+        : type === 'Bank'
+          ? `Rekening bank ${formatted}`
+          : `Dompet / akun digital ${formatted}`;
+    addAcc(formatted, type, note);
+  });
+
+  // Urutkan akun bertipe Cash di awal, lalu semua akun digital/bank lainnya sesuai urutan kemunculan
+  return result.sort((a, b) => {
+    if (a.type === 'Cash' && b.type !== 'Cash') return -1;
+    if (b.type === 'Cash' && a.type !== 'Cash') return 1;
+    return 0;
+  });
+}
+
+/**
+ * Auto-Balancing Per-Account Running-Balance Floor:
+ * Menghitung running balance kronologis (kumulatif Pemasukan - Pengeluaran) secara independen
+ * untuk SETIAP akun (Cash dan seluruh akun digital/bank/e-wallet).
+ * Jika suatu akun pernah menyentuh angka negatif pada titik terendahnya (`minRunningBalance < 0`)
+ * atau berakhir negatif (`endingBalance < 0`), saldo awal akun (`initialBalance`) otomatis dinaikkan
+ * sebesar `Math.max(0, -minRunningBalance, -endingBalance)` tanpa menyuntikkan transaksi fiktif.
+ */
+export function applyAutoBalancingToAccounts(params: {
+  accounts: Account[];
+  transactions: Transaction[];
+}): Account[] {
+  const { accounts, transactions } = params;
+  const sorted = sortTransactionsChronological(transactions);
+  const runningMap = new Map<string, number>();
+  const minRunningMap = new Map<string, number>();
+  const totalInMap = new Map<string, number>();
+  const totalOutMap = new Map<string, number>();
+
+  accounts.forEach((acc) => {
+    const key = acc.name.toLowerCase().trim();
+    runningMap.set(key, 0);
+    minRunningMap.set(key, 0);
+    totalInMap.set(key, 0);
+    totalOutMap.set(key, 0);
+  });
+
+  const applyDelta = (rawAccountName: string, delta: number, masuk: number, keluar: number) => {
+    if (!delta && !masuk && !keluar) return;
+    const trimmed = (rawAccountName || '').trim().replace(/\s+/g, ' ');
+    const resolvedName =
+      !trimmed || /^(cash|tunai|uang\s*tunai)$/i.test(trimmed) ? 'Cash' : formatAccountDisplayName(trimmed);
+    const key = resolvedName.toLowerCase().trim();
+    
+    if (!runningMap.has(key)) {
+      runningMap.set(key, 0);
+      minRunningMap.set(key, 0);
+      totalInMap.set(key, 0);
+      totalOutMap.set(key, 0);
     }
-    if (lower === 'cash' || lower === 'tunai') {
-      return { type: 'Cash', note: 'Dompet tunai' };
+
+    const nextVal = (runningMap.get(key) ?? 0) + delta;
+    runningMap.set(key, nextVal);
+    const prevMin = minRunningMap.get(key) ?? 0;
+    if (nextVal < prevMin) {
+      minRunningMap.set(key, nextVal);
     }
-    return { type: 'Bank', note: `Akun ${accName}` };
+    totalInMap.set(key, (totalInMap.get(key) ?? 0) + masuk);
+    totalOutMap.set(key, (totalOutMap.get(key) ?? 0) + keluar);
   };
 
-  rows.forEach((r) => {
-    const accName = (r.akun || '').trim();
-    const lower = accName.toLowerCase();
-    const compact = lower.replace(/\s+/g, '');
-
-    if (compact === 'cash' || compact === 'tunai') {
-      addAcc('Cash', 'Cash', 'Dompet tunai harian');
-    } else if (compact === 'shopeepay') {
-      addAcc('ShopeePay', 'E-Wallet', 'Akun digital ShopeePay / QRIS');
-    } else if (compact === 'seabank') {
-      addAcc('SeaBank', 'Bank', 'Rekening tabungan SeaBank');
-    } else if (accName && compact !== 'qris') {
-      const { type, note } = getAccTypeAndNote(accName);
-      addAcc(accName, type, note);
+  const transferIdGroups = new Map<string, Transaction[]>();
+  sorted.forEach((t) => {
+    if (t.transferId) {
+      const arr = transferIdGroups.get(t.transferId) || [];
+      arr.push(t);
+      transferIdGroups.set(t.transferId, arr);
     }
   });
 
-  return result;
+  const isDigitalBucketKey = (k: string) =>
+    k === 'rekening&e-wallet' ||
+    k === 'rekening&ewallet' ||
+    k === 'rekeningewallet' ||
+    k === 'shopeepay';
+
+  const defaultDigitalAccName =
+    accounts.find((a) => isDigitalBucketKey(a.name.toLowerCase().replace(/\s+/g, '')))?.name ||
+    'Rekening & E-Wallet';
+
+  const transferInPool = new Map<string, number>();
+  sorted.forEach((t) => {
+    if (t.transferId) return;
+    const akunKey = (t.akun || '').toLowerCase().replace(/\s+/g, '');
+    const masuk = Number(t.masuk) || 0;
+    const keluar = Number(t.keluar) || 0;
+    if (isTransferTransaction(t) && isDigitalBucketKey(akunKey) && masuk > 0 && keluar === 0) {
+      const k = `${t.tanggal}|${masuk}`;
+      transferInPool.set(k, (transferInPool.get(k) || 0) + 1);
+    }
+  });
+  const remainingTransferInForCash = new Map(transferInPool);
+
+  sorted.forEach((t) => {
+    const masuk = Number(t.masuk) || 0;
+    const keluar = Number(t.keluar) || 0;
+    const akunRaw = (t.akun || '').trim().replace(/\s+/g, ' ');
+    const metodeRaw = (t.metode || '').trim().replace(/\s+/g, ' ');
+
+    if (t.transferId) {
+      const group = transferIdGroups.get(t.transferId) || [];
+      if (group.length >= 2) {
+        applyDelta(akunRaw || metodeRaw || 'Cash', masuk - keluar, masuk, keluar);
+        return;
+      }
+    }
+
+    if (
+      isTransferTransaction(t) &&
+      (t.keterangan || '').toLowerCase().includes('top up shopeepay') &&
+      keluar > 0 &&
+      masuk === 0
+    ) {
+      applyDelta(akunRaw || metodeRaw || 'Cash', -keluar, 0, keluar);
+      const key = `${t.tanggal}|${keluar}`;
+      const pairedIn = remainingTransferInForCash.get(key) || 0;
+      if (pairedIn > 0) {
+        remainingTransferInForCash.set(key, pairedIn - 1);
+      } else {
+        applyDelta(defaultDigitalAccName, keluar, keluar, 0);
+      }
+      return;
+    }
+
+    applyDelta(akunRaw || metodeRaw || 'Cash', masuk - keluar, masuk, keluar);
+  });
+
+  const totalUangMasuk = transactions
+    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
+    .reduce((sum, t) => sum + (Number(t.masuk) || 0), 0);
+  const totalUangKeluar = transactions
+    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
+    .reduce((sum, t) => sum + (Number(t.keluar) || 0), 0);
+  const totalNet = Math.max(0, totalUangMasuk - totalUangKeluar);
+
+  interface AccountImportItem {
+    id: string;
+    name: string;
+    type: Account['type'];
+    key: string;
+    baseInitial: number;
+    rawFinal: number;
+    note: string;
+  }
+
+  const allItems: AccountImportItem[] = [];
+  const processedKeys = new Set<string>();
+
+  accounts.forEach((acc) => {
+    const key = acc.name.toLowerCase().trim();
+    processedKeys.add(key);
+    const rawFinal = (totalInMap.get(key) ?? 0) - (totalOutMap.get(key) ?? 0);
+    allItems.push({
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      key,
+      baseInitial: Number(acc.initialBalance) || 0,
+      rawFinal,
+      note: acc.note || (acc.type === 'Cash' ? 'Dompet tunai harian' : `Akun ${acc.name}`),
+    });
+  });
+
+  runningMap.forEach((_, key) => {
+    if (processedKeys.has(key)) return;
+    processedKeys.add(key);
+    const rawFinal = (totalInMap.get(key) ?? 0) - (totalOutMap.get(key) ?? 0);
+    const originalName = key === 'cash' ? 'Cash' : formatAccountDisplayName(key);
+    const type = key === 'cash' || /cash|tunai|dompet/i.test(key) ? 'Cash' : classifyAccountType(originalName);
+    allItems.push({
+      id: key === 'cash' ? 'acc-cash' : `acc-${key.replace(/[^a-z0-9]+/g, '-')}`,
+      name: originalName,
+      type,
+      key,
+      baseInitial: 0,
+      rawFinal,
+      note: type === 'Cash' ? 'Dompet tunai harian' : `Akun ${type} ${originalName}`,
+    });
+  });
+
+  const effectiveBalances = new Map<string, number>();
+
+  if (totalNet === 0) {
+    allItems.forEach((item) => {
+      effectiveBalances.set(item.key, 0);
+    });
+  } else {
+    // 1. Deficit accounts are clamped to 0
+    allItems.forEach((item) => {
+      if (item.rawFinal <= 0) {
+        effectiveBalances.set(item.key, 0);
+      }
+    });
+
+    // 2. Surplus accounts get proportional allocation of totalNet via Largest Remainder Method
+    const surplusItems = allItems.filter((item) => item.rawFinal > 0);
+    const sumSurplus = surplusItems.reduce((sum, item) => sum + item.rawFinal, 0);
+
+    if (sumSurplus > 0) {
+      interface RemainderEntry {
+        key: string;
+        floor: number;
+        remainder: number;
+        index: number;
+      }
+
+      const entries: RemainderEntry[] = surplusItems.map((item, idx) => {
+        const exactQuota = (item.rawFinal / sumSurplus) * totalNet;
+        const floor = Math.floor(exactQuota);
+        const remainder = exactQuota - floor;
+        return { key: item.key, floor, remainder, index: idx };
+      });
+
+      const sumFloors = entries.reduce((sum, e) => sum + e.floor, 0);
+      let remainderDiff = Math.max(0, Math.round(totalNet - sumFloors));
+
+      entries.sort((a, b) => {
+        if (b.remainder !== a.remainder) return b.remainder - a.remainder;
+        return a.index - b.index;
+      });
+
+      entries.forEach((entry) => {
+        let allocated = entry.floor;
+        if (remainderDiff > 0) {
+          allocated += 1;
+          remainderDiff -= 1;
+        }
+        effectiveBalances.set(entry.key, allocated);
+      });
+    } else {
+      const cashItem = allItems.find((item) => item.key === 'cash') || allItems[0];
+      if (cashItem) {
+        effectiveBalances.set(cashItem.key, totalNet);
+      }
+    }
+  }
+
+  const resultAccounts: Account[] = allItems.map((item) => {
+    const effective = effectiveBalances.get(item.key) ?? 0;
+    const initialBalance = Math.max(0, effective - item.rawFinal);
+    return {
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      initialBalance,
+      note: item.note,
+    };
+  });
+
+  return resultAccounts.sort((a, b) => {
+    if (a.type === 'Cash' && b.type !== 'Cash') return -1;
+    if (b.type === 'Cash' && a.type !== 'Cash') return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export function isMatchedSavingsRow(
+  t: Pick<Transaction, 'kategori' | 'jenisPengeluaran' | 'keterangan'>
+): boolean {
+  const kat = (t.kategori || '').toLowerCase().trim();
+  const jenis = String(t.jenisPengeluaran || '').toLowerCase().trim();
+  const ket = (t.keterangan || '').toLowerCase().trim();
+
+  if (kat === 'tabungan' || jenis === 'tabungan') {
+    return true;
+  }
+
+  // Exclude general salary, revenue, or payroll unless explicitly marked as savings/investment
+  if (
+    /\b(gaji|salary|uang\s*saku|omset|penjualan|thr)\b/i.test(ket) &&
+    !/tabungan|saving|deposito|reksadana/i.test(ket)
+  ) {
+    return false;
+  }
+  if (
+    /\b(gaji|salary|omset|penjualan)\b/i.test(kat) &&
+    !/tabungan|saving|deposito|reksadana/i.test(kat)
+  ) {
+    return false;
+  }
+
+  return (
+    kat.includes('tabungan') ||
+    kat.includes('saving') ||
+    kat.includes('deposito') ||
+    kat.includes('reksadana') ||
+    /tabungan|saving|bunga\s*tabungan|deposito|reksadana/i.test(ket) ||
+    isSavingsTransaction(t)
+  );
+}
+
+export function isPrincipalSavingsDepositRow(
+  t: Pick<Transaction, 'kategori' | 'jenisPengeluaran' | 'keterangan'>
+): boolean {
+  const kat = (t.kategori || '').toLowerCase().trim();
+  const jenis = String(t.jenisPengeluaran || '').toLowerCase().trim();
+  const ket = (t.keterangan || '').toLowerCase().trim();
+
+  if (
+    /\b(bunga|interest|pajak\s*bunga|adm\s*bank|biaya\s*admin)\b/i.test(ket) ||
+    /\b(bunga|interest|pajak\s*bunga)\b/i.test(kat)
+  ) {
+    return false;
+  }
+  if (
+    /\b(gaji|salary|uang\s*saku|omset|penjualan|thr|cashback|bonus|hadiah)\b/i.test(ket) &&
+    !/setor\s*tabungan|deposito|reksadana/i.test(ket)
+  ) {
+    return false;
+  }
+  if (
+    /\b(gaji|salary|omset|penjualan)\b/i.test(kat) &&
+    !/tabungan|saving|deposito|reksadana/i.test(kat)
+  ) {
+    return false;
+  }
+
+  return (
+    kat === 'tabungan' ||
+    kat.includes('tabungan') ||
+    kat.includes('saving') ||
+    kat.includes('deposito') ||
+    kat.includes('reksadana') ||
+    jenis === 'tabungan' ||
+    /tabungan|saving|deposito|reksadana|dana\s*darurat/i.test(ket) ||
+    isSavingsTransaction(t)
+  );
+}
+
+export function dedupeSavingsDepositTotal(
+  rows: (Pick<Transaction, 'tanggal' | 'akun' | 'masuk' | 'keluar'> & { transferId?: string })[]
+): number {
+  if (rows.length === 0) return 0;
+  const byTransferId = new Map<string, typeof rows>();
+  const noTransferId: typeof rows = [];
+
+  rows.forEach((r) => {
+    if (r.transferId) {
+      const list = byTransferId.get(r.transferId) || [];
+      list.push(r);
+      byTransferId.set(r.transferId, list);
+    } else {
+      noTransferId.push(r);
+    }
+  });
+
+  let total = 0;
+  byTransferId.forEach((group) => {
+    const bankIn = group
+      .filter((g) => (Number(g.masuk) || 0) > 0)
+      .reduce((s, g) => s + (Number(g.masuk) || 0), 0);
+    if (bankIn > 0) {
+      total += bankIn;
+    } else {
+      const maxSingle = group.reduce(
+        (m, g) => Math.max(m, Number(g.keluar) || 0, Number(g.masuk) || 0),
+        0
+      );
+      total += maxSingle;
+    }
+  });
+
+  const cashOutPairs = new Map<string, number>();
+  const bankInPairs = new Map<string, number>();
+
+  noTransferId.forEach((r) => {
+    const akun = (r.akun || '').toLowerCase().trim();
+    const isCash = akun === 'cash' || akun === 'tunai';
+    const masuk = Number(r.masuk) || 0;
+    const keluar = Number(r.keluar) || 0;
+    if (isCash && keluar > 0) {
+      const k = `${r.tanggal}|${keluar}`;
+      cashOutPairs.set(k, (cashOutPairs.get(k) || 0) + 1);
+    } else if (!isCash && masuk > 0) {
+      const k = `${r.tanggal}|${masuk}`;
+      bankInPairs.set(k, (bankInPairs.get(k) || 0) + 1);
+    }
+  });
+
+  const skipCashCount = new Map<string, number>();
+  cashOutPairs.forEach((cashCount, key) => {
+    const bCount = bankInPairs.get(key) || 0;
+    const paired = Math.min(cashCount, bCount);
+    if (paired > 0) skipCashCount.set(key, paired);
+  });
+
+  noTransferId.forEach((r) => {
+    const akun = (r.akun || '').toLowerCase().trim();
+    const isCash = akun === 'cash' || akun === 'tunai';
+    const masuk = Number(r.masuk) || 0;
+    const keluar = Number(r.keluar) || 0;
+    const amt = keluar > 0 ? keluar : masuk;
+    if (isCash && keluar > 0) {
+      const k = `${r.tanggal}|${keluar}`;
+      const skip = skipCashCount.get(k) || 0;
+      if (skip > 0) {
+        skipCashCount.set(k, skip - 1);
+        return;
+      }
+    }
+    total += amt;
+  });
+
+  return total;
+}
+
+export function computeTypicalMonthlyDepositTarget(depositTotals: number[]): number {
+  const positives = depositTotals.filter((v) => Number.isFinite(v) && v > 0);
+  if (positives.length === 0) return 0;
+
+  const freq = new Map<number, number>();
+  positives.forEach((v) => {
+    freq.set(v, (freq.get(v) || 0) + 1);
+  });
+
+  let bestVal = positives[positives.length - 1];
+  let bestCount = 0;
+  freq.forEach((count, val) => {
+    if (count > bestCount || (count === bestCount && val > bestVal)) {
+      bestCount = count;
+      bestVal = val;
+    }
+  });
+  return bestVal;
+}
+
+export function detectDominantSavingsAccount(
+  rows: Pick<Transaction, 'akun' | 'masuk' | 'keluar'>[],
+  explicitAccount?: string | null
+): string {
+  if (explicitAccount && explicitAccount.trim()) {
+    return formatAccountDisplayName(explicitAccount.trim());
+  }
+  if (!rows || rows.length === 0) return 'Cash';
+
+  const stats = new Map<
+    string,
+    { displayName: string; count: number; volume: number; isCash: boolean }
+  >();
+
+  rows.forEach((r) => {
+    const raw = (r.akun || '').trim();
+    if (!raw) return;
+    const lower = raw.toLowerCase();
+    const isCashTerm = lower === 'cash' || lower === 'tunai' || lower === 'uang tunai';
+    if (!isCashTerm && GENERIC_PAYMENT_TERMS.has(lower)) {
+      return;
+    }
+    const displayName = isCashTerm ? 'Cash' : formatAccountDisplayName(raw);
+    const normKey = displayName.toLowerCase();
+    const isCash = normKey === 'cash';
+    const amt = Math.max(0, Number(r.masuk) || 0, Number(r.keluar) || 0);
+    const prev = stats.get(normKey);
+    if (prev) {
+      prev.count += 1;
+      prev.volume += amt;
+    } else {
+      stats.set(normKey, { displayName, count: 1, volume: amt, isCash });
+    }
+  });
+
+  if (stats.size === 0) return 'Cash';
+
+  const ranked = Array.from(stats.values()).sort((a, b) => {
+    const aGenericTabungan = a.displayName.toLowerCase() === 'tabungan';
+    const bGenericTabungan = b.displayName.toLowerCase() === 'tabungan';
+    if (aGenericTabungan !== bGenericTabungan) return aGenericTabungan ? 1 : -1;
+
+    if (b.count !== a.count) return b.count - a.count;
+    if (b.volume !== a.volume) return b.volume - a.volume;
+    if (a.isCash !== b.isCash) return a.isCash ? 1 : -1;
+    return 0;
+  });
+
+  return ranked[0]?.displayName || 'Cash';
 }
 
 export function buildImportSummary(params: {
   parsed: ParsedImportResult;
   importedRows: ImportPreviewRow[];
   skippedDuplicateCount?: number;
+  balanceMode?: 'auto' | 'pure';
 }): ImportSummary {
-  const { parsed, importedRows, skippedDuplicateCount = 0 } = params;
+  const { parsed, importedRows, skippedDuplicateCount = 0, balanceMode = 'pure' } = params;
   const dates = importedRows
     .map((r) => r.tanggal)
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
@@ -1140,9 +2480,21 @@ export function buildImportSummary(params: {
     transferId: r.transferId,
   }));
 
-  const derivedAccounts = buildAccountsFromTransactions(tempTx);
-  const accSummary = computeAccountBalances(derivedAccounts, tempTx);
+  const rawDerivedAccounts = buildAccountsFromTransactions(tempTx);
+  const derivedAccounts =
+    balanceMode === 'auto'
+      ? applyAutoBalancingToAccounts({ accounts: rawDerivedAccounts, transactions: tempTx })
+      : rawDerivedAccounts;
+  const accSummary = computeAccountBalances(derivedAccounts, tempTx, {
+    autoBalanceEnabled: balanceMode === 'auto',
+  });
   const kpi = computeKpis(tempTx);
+  const balanced = rebalanceLiquidBalances({
+    cashBalance: accSummary.cashBalance,
+    digitalBalance: accSummary.digitalBalance,
+    seaBankBalance: accSummary.seaBankBalance,
+    netCashflow: kpi.balance,
+  });
   const validation = validateFinanceDataset(tempTx, derivedAccounts, { skippedDuplicateCount });
 
   const perMonthCounts = Array.from(monthCountsMap.entries())
@@ -1152,6 +2504,83 @@ export function buildImportSummary(params: {
       periodLabel: getMonthLabel(periodKey),
       count,
     }));
+
+  const getLastDayOfMonthISO = (periodKey: string): string => {
+    const match = periodKey.match(/^(\d{4})-(\d{2})$/);
+    if (!match) return '';
+    const year = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    const lastDay = new Date(year, month, 0).getDate();
+    return `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`;
+  };
+
+  // Unified savings-row matcher: matches Kategori/Jenis = Tabungan OR Keterangan matching savings/interest/deposito/reksadana
+  const detectedSavingsRows = importedRows.filter((r) => {
+    const amt = (Number(r.masuk) || 0) > 0 ? Number(r.masuk) : Number(r.keluar) || 0;
+    return amt > 0 && isMatchedSavingsRow(r);
+  });
+  const explicitMonthlyTarget =
+    parsed.detectedSavingsTarget && parsed.detectedSavingsTarget.targetAmount > 0
+      ? parsed.detectedSavingsTarget.monthlyTarget || parsed.detectedSavingsTarget.targetAmount
+      : 0;
+
+  const byMonth = new Map<string, ImportPreviewRow[]>();
+  detectedSavingsRows.forEach((r) => {
+    const mk = getMonthKey(r.tanggal) || parseBulanToPeriodKey(r.bulan);
+    if (mk && /^\d{4}-\d{2}$/.test(mk)) {
+      const list = byMonth.get(mk) || [];
+      list.push(r);
+      byMonth.set(mk, list);
+    }
+  });
+
+  const depositTotalsByMonth = new Map<string, number>();
+  byMonth.forEach((monthRows, periodKey) => {
+    const depositRows = monthRows.filter(isPrincipalSavingsDepositRow);
+    depositTotalsByMonth.set(periodKey, dedupeSavingsDepositTotal(depositRows));
+  });
+  const typicalMonthlyTarget = computeTypicalMonthlyDepositTarget(
+    Array.from(depositTotalsByMonth.values())
+  );
+
+  const detectedMonthlyGoals: DetectedMonthlySavingsGoal[] = Array.from(byMonth.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([periodKey, monthRows]) => {
+      const currentAmount = dedupeSavingsDepositTotal(monthRows);
+      const monthDeposit = depositTotalsByMonth.get(periodKey) || 0;
+      const targetAmount =
+        explicitMonthlyTarget > 0
+          ? explicitMonthlyTarget
+          : monthDeposit > 0
+            ? monthDeposit
+            : typicalMonthlyTarget > 0
+              ? typicalMonthlyTarget
+              : currentAmount;
+      const detectedAccount = detectDominantSavingsAccount(
+        monthRows,
+        parsed.detectedSavingsTarget?.account
+      );
+      return {
+        periodKey,
+        name: `Tabungan ${getMonthLabel(periodKey)}`,
+        targetAmount,
+        currentAmount,
+        targetDate: getLastDayOfMonthISO(periodKey),
+        account: detectedAccount,
+      };
+    })
+    .filter((g) => g.currentAmount > 0 || g.targetAmount > 0);
+
+  const resolvedSavingsTarget: DetectedSavingsTarget | undefined =
+    explicitMonthlyTarget > 0
+      ? {
+          targetName: parsed.detectedSavingsTarget?.targetName || 'Target Tabungan Bulanan',
+          targetAmount: explicitMonthlyTarget,
+          monthlyTarget: explicitMonthlyTarget,
+          account: parsed.detectedSavingsTarget?.account,
+          targetDate: '',
+        }
+      : undefined;
 
   return {
     fileName: parsed.fileName,
@@ -1165,13 +2594,15 @@ export function buildImportSummary(params: {
     earliestDate,
     latestDate,
     perMonthCounts,
-    cashBalance: accSummary.cashBalance,
-    shopeePayBalance: accSummary.shopeePayBalance,
-    seaBankBalance: accSummary.seaBankBalance,
-    digitalBalance: accSummary.digitalBalance,
-    totalSavings: accSummary.seaBankBalance || kpi.savingsFromTransactions,
+    cashBalance: balanced.cashBalance,
+    shopeePayBalance: balanced.digitalBalance,
+    seaBankBalance: balanced.seaBankBalance,
+    digitalBalance: balanced.digitalBalance,
+    totalSavings: balanced.seaBankBalance || kpi.savingsFromTransactions,
     validation,
     importedAt: new Date().toISOString(),
+    detectedSavingsTarget: resolvedSavingsTarget,
+    detectedMonthlyGoals,
   };
 }
 

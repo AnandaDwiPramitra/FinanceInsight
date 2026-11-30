@@ -284,3 +284,141 @@ export function computeMovingAveragePrediction(
       : 'Prediksi Moving Average 3 Bulan dihitung murni dari pemasukan nyata, pengeluaran konsumsi nyata, dan tabungan aktual.',
   };
 }
+
+export function linearRegression(values: number[]): { slope: number; intercept: number; nextVal: number; r2: number } {
+  const n = values.length;
+  if (n === 0) return { slope: 0, intercept: 0, nextVal: 0, r2: 0 };
+  if (n === 1) return { slope: 0, intercept: values[0], nextVal: values[0], r2: 1 };
+
+  let sumX = 0;
+  let sumY = 0;
+  let sumXY = 0;
+  let sumXX = 0;
+
+  for (let i = 0; i < n; i++) {
+    const x = i + 1;
+    const y = values[i];
+    sumX += x;
+    sumY += y;
+    sumXY += x * y;
+    sumXX += x * x;
+  }
+
+  const meanX = sumX / n;
+  const meanY = sumY / n;
+
+  const denom = sumXX - n * meanX * meanX;
+  const slope = denom !== 0 ? (sumXY - n * meanX * meanY) / denom : 0;
+  const intercept = meanY - slope * meanX;
+
+  const nextVal = Math.round(intercept + slope * (n + 1));
+
+  let ssTotal = 0;
+  let ssResidual = 0;
+  for (let i = 0; i < n; i++) {
+    const x = i + 1;
+    const y = values[i];
+    const yPred = intercept + slope * x;
+    ssTotal += Math.pow(y - meanY, 2);
+    ssResidual += Math.pow(y - yPred, 2);
+  }
+  const r2 = ssTotal !== 0 ? Math.max(0, Math.min(1, 1 - ssResidual / ssTotal)) : 1;
+
+  return { slope, intercept, nextVal: Math.max(0, nextVal), r2 };
+}
+
+export interface LinearRegressionPredictionResult {
+  available: boolean;
+  monthsCount: number;
+  fullMonthsCount: number;
+  history: MonthlySummary[];
+  predictedIncome: number;
+  predictedExpense: number;
+  predictedBalance: number;
+  r2Income: number;
+  r2Expense: number;
+  r2Balance: number;
+  categoryTrends: { category: string; baseline: number; predicted: number; trend: 'Naik' | 'Turun' | 'Stabil' }[];
+  confidenceLevel: 'Tinggi' | 'Sedang' | 'Rendah';
+  confidenceReason: string;
+}
+
+export function computeLinearRegressionPrediction(transactions: Transaction[]): LinearRegressionPredictionResult {
+  const history = computeMonthlySummaries(transactions);
+  const fullMonths = history.filter((m) => !m.isPartial);
+  const fullMonthsCount = fullMonths.length;
+
+  if (fullMonthsCount < 2) {
+    return {
+      available: false,
+      monthsCount: history.length,
+      fullMonthsCount,
+      history,
+      predictedIncome: 0,
+      predictedExpense: 0,
+      predictedBalance: 0,
+      r2Income: 0,
+      r2Expense: 0,
+      r2Balance: 0,
+      categoryTrends: [],
+      confidenceLevel: 'Rendah',
+      confidenceReason: `Dibutuhkan minimal 2 bulan penuh data historis untuk Regresi Linear (saat ini ${fullMonthsCount} bulan penuh).`,
+    };
+  }
+
+  const incomeValues = fullMonths.map((m) => m.income);
+  const expenseValues = fullMonths.map((m) => m.expense);
+
+  const incReg = linearRegression(incomeValues);
+  const expReg = linearRegression(expenseValues);
+
+  const predictedIncome = incReg.nextVal;
+  const predictedExpense = expReg.nextVal;
+  const predictedBalance = predictedIncome - predictedExpense;
+
+  const allCats = new Set<string>();
+  fullMonths.forEach((m) => {
+    transactions
+      .filter((t) => resolveTransactionPeriodKey(t) === m.periodKey && t.tipe === 'Pengeluaran' && !isTransferTransaction(t) && !isSavingsTransaction(t))
+      .forEach((t) => allCats.add(t.kategori.trim() || 'Lainnya'));
+  });
+
+  const categoryTrends: { category: string; baseline: number; predicted: number; trend: 'Naik' | 'Turun' | 'Stabil' }[] = [];
+
+  allCats.forEach((cat) => {
+    const vals = fullMonths.map((m) => {
+      return transactions
+        .filter((t) => resolveTransactionPeriodKey(t) === m.periodKey && (t.kategori.trim() || 'Lainnya') === cat && t.tipe === 'Pengeluaran' && !isTransferTransaction(t) && !isSavingsTransaction(t))
+        .reduce((sum, t) => sum + (Number(t.keluar) || 0), 0);
+    });
+    const reg = linearRegression(vals);
+    const lastVal = vals[vals.length - 1] || 0;
+    const diff = reg.nextVal - lastVal;
+    const threshold = Math.max(10000, lastVal * 0.05);
+    const trend: 'Naik' | 'Turun' | 'Stabil' = diff > threshold ? 'Naik' : diff < -threshold ? 'Turun' : 'Stabil';
+
+    categoryTrends.push({
+      category: cat,
+      baseline: lastVal,
+      predicted: reg.nextVal,
+      trend,
+    });
+  });
+
+  return {
+    available: true,
+    monthsCount: history.length,
+    fullMonthsCount,
+    history,
+    predictedIncome,
+    predictedExpense,
+    predictedBalance,
+    r2Income: incReg.r2,
+    r2Expense: expReg.r2,
+    r2Balance: Math.min(incReg.r2, expReg.r2),
+    categoryTrends,
+    confidenceLevel: fullMonthsCount >= 3 ? 'Tinggi' : 'Sedang',
+    confidenceReason: `Regresi Linear (y = a + bx) dihitung dari ${fullMonthsCount} bulan penuh historis dengan R² Pendapatan ${(incReg.r2 * 100).toFixed(1)}% dan R² Pengeluaran ${(expReg.r2 * 100).toFixed(1)}%.`,
+  };
+}
+

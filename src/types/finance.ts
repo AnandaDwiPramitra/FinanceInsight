@@ -34,6 +34,8 @@ export interface Transaction {
   bulan?: string;
   importedSaldo?: number;
   transferId?: string;
+  receiptImage?: string;
+  receiptItems?: string[];
 }
 
 export interface TransactionWithBalance extends Transaction {
@@ -208,6 +210,15 @@ export interface ImportPreviewRow {
   isDuplicate: boolean;
 }
 
+export interface DetectedMonthlySavingsGoal {
+  periodKey: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  targetDate: string;
+  account?: string;
+}
+
 export interface ImportSummary {
   fileName: string;
   fileType: 'XLSX' | 'XLS' | 'CSV';
@@ -227,6 +238,14 @@ export interface ImportSummary {
   totalSavings: number;
   validation?: DatasetValidationReport;
   importedAt: string;
+  detectedSavingsTarget?: {
+    targetName: string;
+    targetAmount: number;
+    monthlyTarget?: number;
+    targetDate?: string;
+    account?: string;
+  };
+  detectedMonthlyGoals?: DetectedMonthlySavingsGoal[];
 }
 
 export interface ToastMessage {
@@ -234,4 +253,6 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'warning' | 'info';
   title: string;
   description?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }

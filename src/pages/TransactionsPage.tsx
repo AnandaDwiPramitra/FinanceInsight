@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUpDown,
+  ChevronDown,
   Edit2,
   Eye,
   Plus,
@@ -29,10 +30,10 @@ export const TransactionsPage: React.FC = () => {
     categories,
     accounts,
     deleteTransaction,
-    resetAllData,
   } = useFinance();
   const { showToast, confirmAction } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState('all');
@@ -40,35 +41,146 @@ export const TransactionsPage: React.FC = () => {
   const [jenisFilter, setJenisFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
-  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [sortMode, setSortMode] = useState<'date_desc' | 'date_asc' | 'created_desc'>('date_desc');
+  const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const state = location.state as { highlightId?: number } | null;
+  const [highlightId, setHighlightId] = useState<number | null>(state?.highlightId || null);
+
+  React.useEffect(() => {
+    if (state?.highlightId) {
+      setHighlightId(state.highlightId);
+      const timer = window.setTimeout(() => setHighlightId(null), 3500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [state]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
-  const methodOptions = useMemo(() => {
-    const set = new Set(transactionsWithBalance.map((t) => t.metode.toLowerCase()));
-    return Array.from(set).sort();
+  // Progressive cascading derivation:
+  // 1. Period options: unique YYYY-MM periods present in transactions.
+  const periodOptions = useMemo(() => {
+    const set = new Set<string>();
+    transactionsWithBalance.forEach((t) => {
+      const pk = resolveTransactionPeriodKey(t);
+      if (pk && pk !== 'all') set.add(pk);
+    });
+    // sort descending or ascending
+    return Array.from(set).sort().reverse();
   }, [transactionsWithBalance]);
+
+  // Transactions matching period
+  const txsForCategory = useMemo(() => {
+    if (monthFilter === 'all') return [];
+    return transactionsWithBalance.filter((t) => resolveTransactionPeriodKey(t) === monthFilter);
+  }, [transactionsWithBalance, monthFilter]);
+
+  // 2. Category options: unique categories present in transactions matching selectedPeriod.
+  const categoryOptions = useMemo(() => {
+    if (monthFilter === 'all') return [];
+    const set = new Set<string>();
+    txsForCategory.forEach((t) => {
+      if (t.kategori && t.kategori.trim()) set.add(t.kategori.trim());
+    });
+    return Array.from(set).sort();
+  }, [txsForCategory, monthFilter]);
+
+  // Transactions matching period + category
+  const txsForJenis = useMemo(() => {
+    if (monthFilter === 'all' || categoryFilter === 'all') return [];
+    return txsForCategory.filter(
+      (t) => t.kategori.toLowerCase().trim() === categoryFilter.toLowerCase().trim()
+    );
+  }, [txsForCategory, monthFilter, categoryFilter]);
+
+  // 3. Jenis options: unique transaction types (Jenis / jenisPengeluaran) present in transactions matching period + category.
+  const jenisOptions = useMemo(() => {
+    if (monthFilter === 'all' || categoryFilter === 'all') return [];
+    const set = new Set<string>();
+    txsForJenis.forEach((t) => {
+      const j = t.jenisPengeluaran;
+      if (j && String(j).trim()) set.add(String(j).trim());
+    });
+    return Array.from(set).sort();
+  }, [txsForJenis, monthFilter, categoryFilter]);
+
+  // Transactions matching period + category + jenis
+  const txsForMethod = useMemo(() => {
+    if (monthFilter === 'all' || categoryFilter === 'all' || jenisFilter === 'all') return [];
+    return txsForJenis.filter(
+      (t) => String(t.jenisPengeluaran || '').toLowerCase().trim() === jenisFilter.toLowerCase().trim()
+    );
+  }, [txsForJenis, monthFilter, categoryFilter, jenisFilter]);
+
+  // 4. Metode options: unique payment methods present in matching transactions.
+  const methodOptions = useMemo(() => {
+    if (monthFilter === 'all' || categoryFilter === 'all' || jenisFilter === 'all') return [];
+    const set = new Set<string>();
+    txsForMethod.forEach((t) => {
+      if (t.metode && t.metode.trim()) set.add(t.metode.trim());
+    });
+    return Array.from(set).sort();
+  }, [txsForMethod, monthFilter, categoryFilter, jenisFilter]);
+
+  // Transactions matching period + category + jenis + metode
+  const txsForAccount = useMemo(() => {
+    if (
+      monthFilter === 'all' ||
+      categoryFilter === 'all' ||
+      jenisFilter === 'all' ||
+      methodFilter === 'all'
+    )
+      return [];
+    return txsForMethod.filter(
+      (t) => t.metode.toLowerCase().trim() === methodFilter.toLowerCase().trim()
+    );
+  }, [txsForMethod, monthFilter, categoryFilter, jenisFilter, methodFilter]);
+
+  // 5. Sumber Dana options: unique funding accounts present in matching transactions.
+  const accountOptions = useMemo(() => {
+    if (
+      monthFilter === 'all' ||
+      categoryFilter === 'all' ||
+      jenisFilter === 'all' ||
+      methodFilter === 'all'
+    )
+      return [];
+    const set = new Set<string>();
+    txsForAccount.forEach((t) => {
+      if (t.akun && t.akun.trim()) set.add(t.akun.trim());
+    });
+    return Array.from(set).sort();
+  }, [txsForAccount, monthFilter, categoryFilter, jenisFilter, methodFilter]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = transactionsWithBalance.filter((t) => {
       if (monthFilter !== 'all' && resolveTransactionPeriodKey(t) !== monthFilter) return false;
-      if (categoryFilter !== 'all' && t.kategori.toLowerCase() !== categoryFilter.toLowerCase()) {
+      if (
+        categoryFilter !== 'all' &&
+        t.kategori.toLowerCase().trim() !== categoryFilter.toLowerCase().trim()
+      ) {
         return false;
       }
       if (
         jenisFilter !== 'all' &&
-        String(t.jenisPengeluaran || '').toLowerCase() !== jenisFilter.toLowerCase()
+        String(t.jenisPengeluaran || '').toLowerCase().trim() !== jenisFilter.toLowerCase().trim()
       ) {
         return false;
       }
-      if (methodFilter !== 'all' && t.metode.toLowerCase() !== methodFilter.toLowerCase()) {
+      if (
+        methodFilter !== 'all' &&
+        t.metode.toLowerCase().trim() !== methodFilter.toLowerCase().trim()
+      ) {
         return false;
       }
-      if (accountFilter !== 'all' && t.akun.toLowerCase() !== accountFilter.toLowerCase()) {
+      if (
+        accountFilter !== 'all' &&
+        t.akun.toLowerCase().trim() !== accountFilter.toLowerCase().trim()
+      ) {
         return false;
       }
       if (q) {
@@ -78,7 +190,16 @@ export const TransactionsPage: React.FC = () => {
       return true;
     });
 
-    return sortOrder === 'desc' ? [...list].reverse() : list;
+    const sorted = [...list].sort((a, b) => {
+      if (sortMode === 'date_desc') {
+        return b.tanggal.localeCompare(a.tanggal) || (b.id - a.id);
+      }
+      if (sortMode === 'date_asc') {
+        return a.tanggal.localeCompare(b.tanggal) || (a.id - b.id);
+      }
+      return b.id - a.id;
+    });
+    return sorted;
   }, [
     transactionsWithBalance,
     search,
@@ -87,7 +208,7 @@ export const TransactionsPage: React.FC = () => {
     jenisFilter,
     methodFilter,
     accountFilter,
-    sortOrder,
+    sortMode,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -104,21 +225,6 @@ export const TransactionsPage: React.FC = () => {
     if (ok) {
       deleteTransaction(tx.id);
       showToast({ type: 'success', title: 'Transaksi berhasil dihapus' });
-    }
-  };
-
-  const handleResetAllData = async () => {
-    const ok = await confirmAction({
-      title: 'Reset semua data?',
-      message:
-        'Semua transaksi hasil import CSV/XLSX dan data transaksi yang tersimpan di aplikasi akan dihapus. Tindakan ini tidak dapat dibatalkan.',
-      confirmLabel: 'Reset Data',
-      cancelLabel: 'Batal',
-      destructive: true,
-    });
-    if (ok) {
-      resetAllData();
-      showToast({ type: 'success', title: 'Semua data berhasil dihapus.' });
     }
   };
 
@@ -158,143 +264,239 @@ export const TransactionsPage: React.FC = () => {
             transactions={filtered}
             filePrefix="finance-insight-transaksi"
           />
-          <button
-            type="button"
-            onClick={handleResetAllData}
-            disabled={transactions.length === 0}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-600 dark:text-rose-400/90 hover:bg-rose-500/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-          >
-            <Trash2 className="h-4 w-4" />
-            <span>Reset Data</span>
-          </button>
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="relative md:col-span-2">
-            <Search className="h-4 w-4 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Cari keterangan, kategori, metode, akun..."
-              className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] pl-10 pr-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
-            />
+      {/* Filter & Search Bar - Only rendered when transactions exist */}
+      {transactions.length > 0 && (
+        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="relative md:col-span-2">
+              <Search className="h-4 w-4 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Cari keterangan, kategori, metode, akun..."
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] pl-10 pr-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+              />
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSortDropdownOpen((prev) => !prev)}
+                className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-between gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <ArrowUpDown className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+                  <span>
+                    Urut: {
+                      sortMode === 'date_desc'
+                        ? 'Tanggal: Terbaru'
+                        : sortMode === 'date_asc'
+                          ? 'Tanggal: Terlama'
+                          : 'Baru Ditambahkan'
+                    }
+                  </span>
+                </div>
+                <ChevronDown className="h-4 w-4 text-zinc-400" />
+              </button>
+
+              {sortDropdownOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setSortDropdownOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2 z-30 w-52 rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181B] shadow-lg py-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortMode('date_desc');
+                        setSortDropdownOpen(false);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] ${
+                        sortMode === 'date_desc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
+                      }`}
+                    >
+                      <span>Tanggal: Terbaru</span>
+                      {sortMode === 'date_desc' && <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-[#FAFAFA]" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortMode('date_asc');
+                        setSortDropdownOpen(false);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] ${
+                        sortMode === 'date_asc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
+                      }`}
+                    >
+                      <span>Tanggal: Terlama</span>
+                      {sortMode === 'date_asc' && <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-[#FAFAFA]" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortMode('created_desc');
+                        setSortDropdownOpen(false);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] ${
+                        sortMode === 'created_desc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
+                      }`}
+                    >
+                      <span>Baru Ditambahkan</span>
+                      {sortMode === 'created_desc' && <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-[#FAFAFA]" />}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
-          >
-            <ArrowUpDown className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-            <span>Urut Tanggal: {sortOrder === 'desc' ? 'Terbaru' : 'Terlama'}</span>
-          </button>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            <select
+              aria-label="Filter bulan"
+              value={monthFilter}
+              onChange={(e) => {
+                setMonthFilter(e.target.value);
+                setCategoryFilter('all');
+                setJenisFilter('all');
+                setMethodFilter('all');
+                setAccountFilter('all');
+                setCurrentPage(1);
+              }}
+              className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+            >
+              <option value="all" className="bg-white dark:bg-[#121215]">Semua Periode</option>
+              {periodOptions.map((pk) => {
+                const [y, m] = pk.split('-');
+                const mNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+                const mIdx = parseInt(m, 10) - 1;
+                const label = mNames[mIdx] ? `${mNames[mIdx]} ${y}` : pk;
+                return (
+                  <option key={pk} value={pk} className="bg-white dark:bg-[#121215]">
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+
+            {monthFilter !== 'all' && (
+              <select
+                aria-label="Filter kategori"
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setJenisFilter('all');
+                  setMethodFilter('all');
+                  setAccountFilter('all');
+                  setCurrentPage(1);
+                }}
+                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+              >
+                <option value="all" className="bg-white dark:bg-[#121215]">Semua Kategori</option>
+                {categoryOptions.map((c) => (
+                  <option key={c} value={c} className="bg-white dark:bg-[#121215]">
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {monthFilter !== 'all' && categoryFilter !== 'all' && (
+              <select
+                aria-label="Filter jenis pengeluaran"
+                value={jenisFilter}
+                onChange={(e) => {
+                  setJenisFilter(e.target.value);
+                  setMethodFilter('all');
+                  setAccountFilter('all');
+                  setCurrentPage(1);
+                }}
+                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+              >
+                <option value="all" className="bg-white dark:bg-[#121215]">Semua Jenis</option>
+                {jenisOptions.map((j) => (
+                  <option key={j} value={j} className="bg-white dark:bg-[#121215]">
+                    {j}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {monthFilter !== 'all' && categoryFilter !== 'all' && jenisFilter !== 'all' && (
+              <select
+                aria-label="Filter metode"
+                value={methodFilter}
+                onChange={(e) => {
+                  setMethodFilter(e.target.value);
+                  setAccountFilter('all');
+                  setCurrentPage(1);
+                }}
+                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+              >
+                <option value="all" className="bg-white dark:bg-[#121215]">Semua Metode</option>
+                {methodOptions.map((m) => (
+                  <option key={m} value={m} className="bg-white dark:bg-[#121215]">
+                    {m}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {monthFilter !== 'all' && categoryFilter !== 'all' && jenisFilter !== 'all' && methodFilter !== 'all' && (
+              <select
+                aria-label="Filter akun"
+                value={accountFilter}
+                onChange={(e) => {
+                  setAccountFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA] col-span-2 sm:col-span-1"
+              >
+                <option value="all" className="bg-white dark:bg-[#121215]">Semua Sumber Dana</option>
+                {accountOptions.map((accName) => (
+                  <option key={accName} value={accName} className="bg-white dark:bg-[#121215]">
+                    {accName}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          <select
-            aria-label="Filter bulan"
-            value={monthFilter}
-            onChange={(e) => {
-              setMonthFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
-          >
-            {availablePeriods.map((p) => (
-              <option key={p.value} value={p.value} className="bg-white dark:bg-[#121215]">
-                {p.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter kategori"
-            value={categoryFilter}
-            onChange={(e) => {
-              setCategoryFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
-          >
-            <option value="all" className="bg-white dark:bg-[#121215]">Semua Kategori</option>
-            {categories.map((c) => (
-              <option key={c} value={c} className="bg-white dark:bg-[#121215]">
-                {c}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter jenis pengeluaran"
-            value={jenisFilter}
-            onChange={(e) => {
-              setJenisFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
-          >
-            <option value="all" className="bg-white dark:bg-[#121215]">Semua Jenis</option>
-            <option value="Kebutuhan" className="bg-white dark:bg-[#121215]">Kebutuhan</option>
-            <option value="Keinginan" className="bg-white dark:bg-[#121215]">Keinginan</option>
-            <option value="Pemasukan" className="bg-white dark:bg-[#121215]">Pemasukan</option>
-            <option value="Transfer" className="bg-white dark:bg-[#121215]">Transfer</option>
-            <option value="Tabungan" className="bg-white dark:bg-[#121215]">Tabungan</option>
-            <option value="Perlu Ditinjau" className="bg-white dark:bg-[#121215]">Perlu Ditinjau</option>
-          </select>
-
-          <select
-            aria-label="Filter metode"
-            value={methodFilter}
-            onChange={(e) => {
-              setMethodFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
-          >
-            <option value="all" className="bg-white dark:bg-[#121215]">Semua Metode</option>
-            {methodOptions.map((m) => (
-              <option key={m} value={m} className="bg-white dark:bg-[#121215]">
-                {m}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter akun"
-            value={accountFilter}
-            onChange={(e) => {
-              setAccountFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA] col-span-2 sm:col-span-1"
-          >
-            <option value="all" className="bg-white dark:bg-[#121215]">Semua Akun</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.name} className="bg-white dark:bg-[#121215]">
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      )}
 
       {/* Table Container with horizontal scroll on mobile */}
       <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] overflow-hidden">
         {paginated.length === 0 ? (
           <div className="p-10 text-center">
-            <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
-              Tidak ada transaksi yang sesuai filter.
-            </p>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              Ubah kata kunci pencarian atau tambahkan transaksi baru.
-            </p>
+            {transactions.length === 0 ? (
+              <>
+                <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+                  Belum ada catatan transaksi
+                </p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Klik &apos;+ Tambah Transaksi&apos; atau &apos;Import Data&apos; untuk mulai mencatat keuanganmu.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+                  Tidak ada transaksi yang sesuai filter.
+                </p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Ubah kata kunci pencarian atau filter yang dipilih.
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -306,7 +508,7 @@ export const TransactionsPage: React.FC = () => {
                   <th className="py-3 px-4 font-semibold">Kategori</th>
                   <th className="py-3 px-4 font-semibold">Jenis</th>
                   <th className="py-3 px-4 font-semibold">Metode</th>
-                  <th className="py-3 px-4 font-semibold">Akun</th>
+                  <th className="py-3 px-4 font-semibold">Sumber Dana</th>
                   <th className="py-3 px-4 font-semibold text-right">Pemasukan</th>
                   <th className="py-3 px-4 font-semibold text-right">Pengeluaran</th>
                   <th className="py-3 px-4 font-semibold text-right">Saldo</th>
@@ -317,7 +519,11 @@ export const TransactionsPage: React.FC = () => {
                 {paginated.map((tx) => (
                   <tr
                     key={tx.id}
-                    className="hover:bg-zinc-50 dark:hover:bg-white/[0.03] transition-colors"
+                    className={`transition-colors duration-500 ${
+                      highlightId === tx.id
+                        ? 'bg-emerald-500/15 dark:bg-emerald-500/20'
+                        : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+                    }`}
                   >
                     <td className="py-3 px-4 font-mono-num tabular-nums whitespace-nowrap text-zinc-600 dark:text-zinc-400">
                       {formatDateShort(tx.tanggal)}

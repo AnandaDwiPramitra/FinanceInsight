@@ -136,7 +136,27 @@ export function getUserTransactions(userId: string): Transaction[] {
 export function saveUserTransactions(userId: string, transactions: Transaction[]): void {
   const map = readJson<Record<string, Transaction[]>>(KEYS.TRANSACTIONS_BY_USER, {});
   map[userId] = transactions;
-  writeJson(KEYS.TRANSACTIONS_BY_USER, map);
+  try {
+    writeJson(KEYS.TRANSACTIONS_BY_USER, map);
+  } catch {
+    // Prune older receiptImage blobs (preserve latest transaction's receiptImage + all receiptItems) if quota is tight
+    const pruned = transactions.map((tx, idx) =>
+      idx < transactions.length - 5 && tx.receiptImage
+        ? { ...tx, receiptImage: undefined }
+        : tx
+    );
+    map[userId] = pruned;
+    try {
+      writeJson(KEYS.TRANSACTIONS_BY_USER, map);
+    } catch {
+      map[userId] = transactions.map((tx, idx) =>
+        idx < transactions.length - 1 && tx.receiptImage
+          ? { ...tx, receiptImage: undefined }
+          : tx
+      );
+      writeJson(KEYS.TRANSACTIONS_BY_USER, map);
+    }
+  }
 }
 
 export function getUserAccounts(userId: string): Account[] {

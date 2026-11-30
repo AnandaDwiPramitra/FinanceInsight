@@ -97,6 +97,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 {t.description && (
                   <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">{t.description}</p>
                 )}
+                {t.actionLabel && t.onAction && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      t.onAction?.();
+                      dismissToast(t.id);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-[#09090B] px-3 py-1 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    {t.actionLabel}
+                  </button>
+                )}
               </div>
               <button
                 type="button"

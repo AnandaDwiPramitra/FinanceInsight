@@ -167,7 +167,7 @@ export const RegisterPage: React.FC = () => {
               className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors"
             >
               <UserPlus className="h-4 w-4" />
-              <span>{submitting ? 'Mendaftarkan...' : 'Register'}</span>
+              <span>{submitting ? 'Mendaftarkan...' : 'Daftar'}</span>
             </button>
           </form>
 

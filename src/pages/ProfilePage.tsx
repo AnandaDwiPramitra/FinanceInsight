@@ -1,22 +1,20 @@
 import React, { useState } from 'react';
-import { Bot, RotateCcw, Save, ShieldCheck, Trash2, User as UserIcon } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { LogOut, Save, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
 
-interface ProfilePageProps {
-  onOpenAiModal: () => void;
-}
-
-export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
-  const { user, updateProfile } = useAuth();
-  const { resetAllData, resetDemoData } = useFinance();
-  const { showToast, confirmAction } = useToast();
+export const ProfilePage: React.FC = () => {
+  const { user, updateProfile, logout } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [newPassword, setNewPassword] = useState('');
+  const [showPasswordChange, setShowPasswordChange] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,36 +31,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
       return;
     }
     setNewPassword('');
+    setShowPasswordChange(false);
     showToast({ type: 'success', title: 'Profil berhasil diperbarui' });
-  };
-
-  const handleResetAll = async () => {
-    const ok = await confirmAction({
-      title: 'Reset semua data?',
-      message:
-        'Semua transaksi hasil import CSV/XLSX dan data transaksi yang tersimpan di aplikasi akan dihapus. Tindakan ini tidak dapat dibatalkan.',
-      confirmLabel: 'Reset Data',
-      cancelLabel: 'Batal',
-      destructive: true,
-    });
-    if (ok) {
-      resetAllData();
-      showToast({ type: 'success', title: 'Semua data berhasil dihapus.' });
-    }
-  };
-
-  const handleResetDemo = async () => {
-    const ok = await confirmAction({
-      title: 'Reset demo data?',
-      message:
-        'Transaksi, akun, dan target tabungan milik pengguna aktif akan dikembalikan ke data awal (INITIAL_TRANSACTIONS). Akun pengguna tidak akan dihapus.',
-      confirmLabel: 'Reset Demo',
-      destructive: true,
-    });
-    if (ok) {
-      resetDemoData();
-      showToast({ type: 'info', title: 'Data demo dikembalikan ke kondisi awal' });
-    }
   };
 
   return (
@@ -72,7 +42,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
           Profil Pengguna
         </h2>
         <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-          Kelola identitas akun lokal, pengaturan AI, dan data transaksi
+          Kelola informasi akun dan keamanan profil Anda
         </p>
       </div>
 
@@ -88,8 +58,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
             <p className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
               {user?.name}
             </p>
-            <p className="font-mono-num tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
-              User ID: {user?.id} (read-only)
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {user?.email}
             </p>
           </div>
         </div>
@@ -120,24 +90,48 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
-            Password Baru (kosongkan jika tidak ingin mengubah)
-          </label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Minimal 6 karakter"
-            className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
-          />
-        </div>
+        {showPasswordChange ? (
+          <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                Password Baru
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordChange(false);
+                  setNewPassword('');
+                }}
+                className="text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 font-medium cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 6 karakter"
+              className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+            />
+          </div>
+        ) : (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowPasswordChange(true)}
+              className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+            >
+              + Ubah Password
+            </button>
+          </div>
+        )}
 
         <div className="pt-2 flex justify-end">
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-sm font-semibold disabled:opacity-60 transition-colors"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
           >
             <Save className="h-4 w-4" />
             <span>{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
@@ -145,66 +139,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
         </div>
       </form>
 
-      {/* Utilities: AI API Key & Reset Data */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-4">
-        <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-          Pengaturan Aplikasi & Manajemen Data
-        </h3>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2 border-b border-zinc-200 dark:border-white/[0.08]">
-          <div>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-[#FAFAFA]">
-              Integrasi Gemini AI
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Kelola API key lokal atau jalankan analisis AI dengan mode fallback.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenAiModal}
-            className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-4 py-2 text-xs font-semibold text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 transition-colors"
-          >
-            <Bot className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-            <span>Kelola Gemini AI</span>
-          </button>
+      {/* Sesi Akun & Logout */}
+      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            Sesi Akun
+          </h3>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Keluar dari sesi akun Anda pada perangkat ini
+          </p>
         </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2 border-b border-zinc-200 dark:border-white/[0.08]">
-          <div>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-[#FAFAFA]">
-              Reset Data (Hapus Semua Transaksi)
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Hapus seluruh transaksi hasil import CSV/XLSX & transaksi manual. Akun, profil, dan target tabungan tetap aman.
-            </p>
-          </div>
+        <div className="pt-1">
           <button
             type="button"
-            onClick={handleResetAll}
-            className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20 shrink-0 transition-colors"
+            onClick={() => setShowLogoutConfirm(true)}
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer"
           >
-            <Trash2 className="h-4 w-4" />
-            <span>Reset Data</span>
-          </button>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-          <div>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-[#FAFAFA]">
-              Muat Ulang Data Demo
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Kembalikan contoh data demo Oktober 2026 tanpa menghapus akun Anda.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-4 py-2 text-xs font-semibold text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 transition-colors"
-          >
-            <RotateCcw className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-            <span>Reset Demo Data</span>
+            <LogOut className="h-4 w-4" />
+            <span>Logout dari Akun</span>
           </button>
         </div>
       </div>
@@ -212,9 +164,56 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onOpenAiModal }) => {
       <p className="flex items-start gap-2 text-xs text-zinc-500 dark:text-zinc-400 px-1">
         <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-zinc-500 dark:text-zinc-400" />
         <span>
-          Semua data disimpan secara lokal di browser (local-first architecture) melalui service layer terpisah sehingga siap dihubungkan ke REST API/backend di masa depan. Autentikasi lokal hanya untuk penggunaan demo/lokal.
+          Privasi Terjaga: Seluruh data keuangan dan catatan transaksi Anda tersimpan aman langsung di perangkat ini tanpa dikirim ke server pihak ketiga. Gunakan fitur Export Data secara berkala untuk mencadangkan catatan Anda.
         </span>
       </p>
+
+      {/* Modal Konfirmasi Logout */}
+      {showLogoutConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
+          <div
+            className="fixed inset-0"
+            onClick={() => setShowLogoutConfirm(false)}
+          />
+          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#18181B] p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <LogOut className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                Apakah Anda yakin ingin logout?
+              </h3>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                Sesi akun Anda akan diakhiri dan dialihkan kembali ke halaman login.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLogoutConfirm(false)}
+                className="flex-1 min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                Tidak
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLogoutConfirm(false);
+                  logout();
+                  navigate('/login');
+                }}
+                className="flex-1 min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors shadow-sm cursor-pointer"
+              >
+                Iya
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -117,7 +117,7 @@ export const LoginPage: React.FC = () => {
               to="/register"
               className="font-semibold text-zinc-900 dark:text-[#FAFAFA] hover:underline"
             >
-              Register
+              Daftar
             </Link>
           </p>
         </div>

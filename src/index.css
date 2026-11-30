@@ -85,3 +85,95 @@ html.dark textarea::selection {
   background-color: rgba(56, 189, 248, 0.35) !important;
   color: #fafafa !important;
 }
+
+/* Print Isolation & A4 Pagination Rules */
+@media screen {
+  .printable-report-portal {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 18mm 14mm;
+    @bottom-right {
+      content: "Halaman " counter(page) " dari " counter(pages);
+      font-size: 8.5pt;
+      color: #52525b;
+    }
+    @bottom-left {
+      content: "Finance Insight · Laporan Keuangan";
+      font-size: 8.5pt;
+      color: #71717a;
+    }
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 9.5pt !important;
+    line-height: 1.35 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body > *:not(.printable-report-portal) {
+    display: none !important;
+  }
+
+  .printable-report-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .printable-report-content {
+    width: 100% !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto !important;
+  }
+
+  .print-table thead {
+    display: table-header-group !important;
+  }
+
+  .print-table tbody {
+    display: table-row-group !important;
+  }
+
+  .print-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #d4d4d8 !important;
+    padding: 5px 7px !important;
+  }
+}
+

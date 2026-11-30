@@ -137,6 +137,91 @@ export async function supabaseLogout(): Promise<void> {
   }
 }
 
+const RECEIPT_IMAGE_MAP_PREFIX = 'fi_receipt_images_';
+const RECEIPT_META_MAP_PREFIX = 'fi_receipt_meta_';
+
+interface ReceiptMetaEntry {
+  receiptImage?: string;
+  receiptItems?: string[];
+}
+
+function getReceiptSigKey(t: Pick<Transaction, 'tanggal' | 'keterangan' | 'masuk' | 'keluar'>): string {
+  return `${t.tanggal}|${(t.keterangan || '').trim().toLowerCase()}|${Number(t.masuk) || 0}|${Number(t.keluar) || 0}`;
+}
+
+function loadLocalReceiptMetaMap(userId: string): {
+  byId: Record<string, ReceiptMetaEntry>;
+  bySig: Record<string, ReceiptMetaEntry>;
+} {
+  const byId: Record<string, ReceiptMetaEntry> = {};
+  const bySig: Record<string, ReceiptMetaEntry> = {};
+
+  try {
+    const legacyRaw = localStorage.getItem(`${RECEIPT_IMAGE_MAP_PREFIX}${userId}`);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as {
+        byId?: Record<string, string>;
+        bySig?: Record<string, string>;
+      };
+      Object.entries(legacy?.byId || {}).forEach(([k, img]) => {
+        if (img) byId[k] = { receiptImage: img };
+      });
+      Object.entries(legacy?.bySig || {}).forEach(([k, img]) => {
+        if (img) bySig[k] = { receiptImage: img };
+      });
+    }
+  } catch {
+    // ignore legacy parse error
+  }
+
+  try {
+    const raw = localStorage.getItem(`${RECEIPT_META_MAP_PREFIX}${userId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        byId?: Record<string, ReceiptMetaEntry>;
+        bySig?: Record<string, ReceiptMetaEntry>;
+      };
+      Object.entries(parsed?.byId || {}).forEach(([k, val]) => {
+        byId[k] = { ...(byId[k] || {}), ...(val || {}) };
+      });
+      Object.entries(parsed?.bySig || {}).forEach(([k, val]) => {
+        bySig[k] = { ...(bySig[k] || {}), ...(val || {}) };
+      });
+    }
+  } catch {
+    // ignore parse error
+  }
+
+  return { byId, bySig };
+}
+
+function saveLocalReceiptMetaMap(userId: string, txs: Transaction[]): void {
+  try {
+    const byId: Record<string, ReceiptMetaEntry> = {};
+    const bySig: Record<string, ReceiptMetaEntry> = {};
+    txs.forEach((t) => {
+      const hasImg = Boolean(t.receiptImage);
+      const hasItems = Array.isArray(t.receiptItems) && t.receiptItems.length > 0;
+      if (hasImg || hasItems) {
+        const entry: ReceiptMetaEntry = {
+          ...(hasImg ? { receiptImage: t.receiptImage } : {}),
+          ...(hasItems ? { receiptItems: t.receiptItems } : {}),
+        };
+        byId[String(t.id)] = entry;
+        bySig[getReceiptSigKey(t)] = entry;
+      }
+    });
+    if (Object.keys(byId).length === 0) {
+      localStorage.removeItem(`${RECEIPT_META_MAP_PREFIX}${userId}`);
+      localStorage.removeItem(`${RECEIPT_IMAGE_MAP_PREFIX}${userId}`);
+    } else {
+      localStorage.setItem(`${RECEIPT_META_MAP_PREFIX}${userId}`, JSON.stringify({ byId, bySig }));
+    }
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
 export async function fetchUserTransactionsFromSupabase(userId: string): Promise<Transaction[]> {
   if (USE_LOCAL_FALLBACK) {
     return getUserTransactions(userId);
@@ -150,21 +235,62 @@ export async function fetchUserTransactionsFromSupabase(userId: string): Promise
 
     if (error || !data) return getUserTransactions(userId);
 
-    return data.map((t: any) => ({
-      id: Number(t.id) || Date.now(),
-      tanggal: t.tanggal,
-      tipe: t.tipe,
-      kategori: t.kategori,
-      metode: t.metode,
-      akun: t.akun,
-      masuk: Number(t.masuk) || 0,
-      keluar: Number(t.keluar) || 0,
-      keterangan: t.keterangan,
-      jenisPengeluaran: t.jenis_pengeluaran || 'Kebutuhan',
-      bulan: t.bulan,
-      importedSaldo: t.imported_saldo !== null ? Number(t.imported_saldo) : undefined,
-      transferId: t.transfer_id || undefined,
-    }));
+    const localMeta = loadLocalReceiptMetaMap(userId);
+    const localTxs = getUserTransactions(userId);
+    const localById = new Map<number, ReceiptMetaEntry>();
+    localTxs.forEach((lt) => {
+      if (lt.receiptImage || (lt.receiptItems && lt.receiptItems.length > 0)) {
+        localById.set(lt.id, {
+          receiptImage: lt.receiptImage,
+          receiptItems: lt.receiptItems,
+        });
+      }
+    });
+
+    return data.map((t: any) => {
+      const txId = Number(t.id) || Date.now();
+      const mapped: Transaction = {
+        id: txId,
+        tanggal: t.tanggal,
+        tipe: t.tipe,
+        kategori: t.kategori,
+        metode: t.metode,
+        akun: t.akun,
+        masuk: Number(t.masuk) || 0,
+        keluar: Number(t.keluar) || 0,
+        keterangan: t.keterangan,
+        jenisPengeluaran: t.jenis_pengeluaran || 'Kebutuhan',
+        bulan: t.bulan,
+        importedSaldo: t.imported_saldo !== null ? Number(t.imported_saldo) : undefined,
+        transferId: t.transfer_id || undefined,
+      };
+      const sigKey = getReceiptSigKey(mapped);
+      const localEntry = localById.get(txId);
+      const idEntry = localMeta.byId[String(txId)];
+      const sigEntry = localMeta.bySig[sigKey];
+
+      const attachedImg =
+        (typeof t.receipt_image === 'string' && t.receipt_image) ||
+        localEntry?.receiptImage ||
+        idEntry?.receiptImage ||
+        sigEntry?.receiptImage;
+      if (attachedImg) {
+        mapped.receiptImage = attachedImg;
+      }
+
+      const attachedItems =
+        (Array.isArray(t.receipt_items) && t.receipt_items.length > 0
+          ? t.receipt_items
+          : undefined) ||
+        localEntry?.receiptItems ||
+        idEntry?.receiptItems ||
+        sigEntry?.receiptItems;
+      if (attachedItems && attachedItems.length > 0) {
+        mapped.receiptItems = attachedItems;
+      }
+
+      return mapped;
+    });
   } catch {
     return getUserTransactions(userId);
   }
@@ -172,6 +298,7 @@ export async function fetchUserTransactionsFromSupabase(userId: string): Promise
 
 export async function saveUserTransactionsToSupabase(userId: string, txs: Transaction[]): Promise<void> {
   saveUserTransactions(userId, txs); // sinkron ke local cache
+  saveLocalReceiptMetaMap(userId, txs);
   if (USE_LOCAL_FALLBACK) return;
 
   try {

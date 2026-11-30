@@ -1,9 +1,17 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { buildAccountsFromTransactions } from '../services/importService';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_CASH_ACCOUNT } from '../data/initialData';
+import {
+  applyAutoBalancingToAccounts,
+  buildAccountsFromTransactions,
+  computeTypicalMonthlyDepositTarget,
+  detectDominantSavingsAccount,
+  formatCategoryLabel,
+  isMatchedSavingsRow,
+  isPrincipalSavingsDepositRow,
+} from '../services/importService';
 import {
   clearAllUserTransactionData,
   getLastImportSummary,
-  getUserCategories,
   resetUserDemoData,
   saveLastImportSummary,
   saveUserCategories,
@@ -30,6 +38,7 @@ import {
   SavingsGoal,
   SavingsGoalProgress,
   Transaction,
+  TransactionType,
   TransactionWithBalance,
 } from '../types/finance';
 import {
@@ -39,6 +48,7 @@ import {
   buildPaymentMethodData,
   buildTrendData,
   computeAccountBalances,
+  computeActualSavingsTotal,
   computeFinancialHealthScore,
   computeKpis,
   computeSavingsProgress,
@@ -52,7 +62,440 @@ import { computePeriodComparison, generateFinancialInsights, PeriodComparison } 
 import { computeOptimization } from '../utils/optimization';
 import { computeMovingAveragePrediction } from '../utils/prediction';
 import { validateFinanceDataset } from '../utils/validation';
+import { formatMoney, getMonthLabel, MONTH_LOOKUP } from '../utils/formatMoney';
 import { useAuth } from './AuthContext';
+
+export const STANDARD_EXPENSE_CATEGORIES: string[] = [
+  'Makanan & Minuman',
+  'Transportasi',
+  'Kebutuhan Harian',
+  'Tagihan & Internet',
+  'Hiburan',
+  'Lainnya',
+];
+
+export const STANDARD_INCOME_CATEGORIES: string[] = [
+  'Gaji / Uang Saku',
+  'Bonus / Hadiah',
+  'Penjualan / Usaha',
+  'Lainnya',
+];
+
+const TYPED_CATEGORIES_KEY = 'fi_typed_categories_by_user';
+const SAVINGS_GOAL_ACCOUNTS_KEY = 'fi_savings_goal_accounts_by_user';
+const AUTO_BALANCE_KEY = 'fi_autobalance_enabled_by_user';
+
+const INCOME_ONLY_LOWER = new Set([
+  'gaji / uang saku',
+  'bonus / hadiah',
+  'penjualan / usaha',
+  'pemasukan',
+  'tabungan',
+]);
+
+const EXPENSE_ONLY_LOWER = new Set([
+  'makanan & minuman',
+  'makanan dan minuman',
+  'transportasi',
+  'kebutuhan harian',
+  'kebutuhan pribadi',
+  'tagihan & internet',
+  'kesehatan',
+  'skincare',
+  'belanja',
+  'internet',
+  'tabungan',
+  'hiburan',
+]);
+
+export function isWorkbookSavingsTransaction(
+  t: Pick<Transaction, 'kategori' | 'jenisPengeluaran' | 'keterangan'>
+): boolean {
+  return isMatchedSavingsRow(t);
+}
+
+/**
+ * Matches actual savings deposit rows (Setor Tabungan / Tabungan category),
+ * excluding generic bank interest rows like Bunga Tabungan from monthly deposit targets.
+ */
+export function isWorkbookSavingsDepositTransaction(
+  t: Pick<Transaction, 'kategori' | 'jenisPengeluaran' | 'keterangan'>
+): boolean {
+  return isPrincipalSavingsDepositRow(t);
+}
+
+export function getLastDayOfMonthISO(periodKey: string): string {
+  const match = periodKey.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return '';
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const lastDay = new Date(year, month, 0).getDate();
+  return `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`;
+}
+
+export function inferGoalTargetMonth(params: {
+  name: string;
+  targetDate?: string;
+  periodKey?: string;
+  transactions: Transaction[];
+}): string | null {
+  const { name, targetDate = '', periodKey = '', transactions } = params;
+  const cleanName = (name || '').trim();
+
+  // 1. Check explicit YYYY-MM inside goal title
+  const ymMatch = cleanName.match(/\b(20\d{2})[-/](0?[1-9]|1[0-2])\b/);
+  if (ymMatch) {
+    return `${ymMatch[1]}-${ymMatch[2].padStart(2, '0')}`;
+  }
+
+  // 2. Check month name (Indonesian or English) inside goal title (e.g. "September 2026" or "Tabungan September")
+  const tokens = cleanName
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  let matchedMonthNum: number | null = null;
+  for (const token of tokens) {
+    if (MONTH_LOOKUP[token]) {
+      matchedMonthNum = MONTH_LOOKUP[token];
+      break;
+    }
+  }
+
+  if (matchedMonthNum !== null) {
+    const mm = String(matchedMonthNum).padStart(2, '0');
+    const yearMatch = cleanName.match(/\b(20\d{2})\b/);
+    if (yearMatch) {
+      return `${yearMatch[1]}-${mm}`;
+    }
+
+    // Look for existing savings transactions in that calendar month across imported data
+    const savingsYears = transactions
+      .filter((t) => isWorkbookSavingsTransaction(t))
+      .map((t) => resolveTransactionPeriodKey(t))
+      .filter((pk) => pk.endsWith(`-${mm}`))
+      .sort();
+    if (savingsYears.length > 0) {
+      return savingsYears[savingsYears.length - 1];
+    }
+
+    const anyTxYears = transactions
+      .map((t) => resolveTransactionPeriodKey(t))
+      .filter((pk) => pk.endsWith(`-${mm}`))
+      .sort();
+    if (anyTxYears.length > 0) {
+      return anyTxYears[anyTxYears.length - 1];
+    }
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(targetDate.trim())) {
+      return `${targetDate.trim().slice(0, 4)}-${mm}`;
+    }
+    if (/^\d{4}-\d{2}$/.test(periodKey.trim())) {
+      return `${periodKey.trim().slice(0, 4)}-${mm}`;
+    }
+    return `${new Date().getFullYear()}-${mm}`;
+  }
+
+  // 3. Check goal deadline month (YYYY-MM-DD -> YYYY-MM)
+  const cleanDeadline = targetDate.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDeadline)) {
+    return cleanDeadline.slice(0, 7);
+  }
+
+  // 4. Check explicit periodKey (YYYY-MM)
+  const cleanPeriod = periodKey.trim();
+  if (/^\d{4}-\d{2}$/.test(cleanPeriod)) {
+    return cleanPeriod;
+  }
+
+  return null;
+}
+
+export function getGoalChronologicalSortKey(
+  goal: Pick<SavingsGoal, 'name' | 'targetDate' | 'periodKey'>,
+  transactions: Transaction[] = []
+): string {
+  const cleanDeadline = (goal.targetDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDeadline)) {
+    return cleanDeadline;
+  }
+  const cleanPeriod = (goal.periodKey || '').trim();
+  if (/^\d{4}-\d{2}$/.test(cleanPeriod)) {
+    return getLastDayOfMonthISO(cleanPeriod);
+  }
+  const inferred = inferGoalTargetMonth({
+    name: goal.name,
+    targetDate: cleanDeadline,
+    periodKey: cleanPeriod,
+    transactions,
+  });
+  if (inferred && /^\d{4}-\d{2}$/.test(inferred)) {
+    return getLastDayOfMonthISO(inferred);
+  }
+  return '9999-12-31';
+}
+
+export function computeMatchedSavingsForMonth(
+  monthKey: string,
+  transactions: Transaction[]
+): { amount: number; matchedTxs: Transaction[]; suggestedAccount?: string } {
+  if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) {
+    return { amount: 0, matchedTxs: [] };
+  }
+  const matchedTxs = transactions.filter((t) => {
+    if (!isWorkbookSavingsTransaction(t)) return false;
+    if (resolveTransactionPeriodKey(t) !== monthKey) return false;
+    const amt = (Number(t.masuk) || 0) > 0 ? Number(t.masuk) : Number(t.keluar) || 0;
+    return amt > 0;
+  });
+
+  const amount = computeSavingsRowsTotal(matchedTxs);
+  const nonCash = matchedTxs.find((t) => t.akun && t.akun.trim().toLowerCase() !== 'cash');
+  return {
+    amount,
+    matchedTxs,
+    suggestedAccount: nonCash?.akun?.trim() || matchedTxs[0]?.akun?.trim(),
+  };
+}
+
+export function computeSavingsRowsTotal(savingsRows: Transaction[]): number {
+  if (savingsRows.length === 0) return 0;
+
+  const byTransferId = new Map<string, Transaction[]>();
+  const noTransferIdRows: Transaction[] = [];
+
+  savingsRows.forEach((t) => {
+    if (t.transferId) {
+      const list = byTransferId.get(t.transferId) || [];
+      list.push(t);
+      byTransferId.set(t.transferId, list);
+    } else {
+      noTransferIdRows.push(t);
+    }
+  });
+
+  let total = 0;
+
+  // 1. Group by transferId: count once per group so debit & credit legs are not double-counted
+  byTransferId.forEach((group) => {
+    const bankIn = group
+      .filter((g) => (Number(g.masuk) || 0) > 0)
+      .reduce((s, g) => s + (Number(g.masuk) || 0), 0);
+    if (bankIn > 0) {
+      total += bankIn;
+    } else {
+      const maxSingle = group.reduce(
+        (m, g) => Math.max(m, Number(g.keluar) || 0, Number(g.masuk) || 0),
+        0
+      );
+      total += maxSingle;
+    }
+  });
+
+  // 2. Unpaired rows: pair Cash out with Bank/SeaBank in on the same date and amount
+  const cashOutPairs = new Map<string, number>();
+  const bankInPairs = new Map<string, number>();
+
+  noTransferIdRows.forEach((t) => {
+    const akun = (t.akun || '').toLowerCase().trim();
+    const isCash = akun === 'cash' || akun === 'tunai';
+    const masuk = Number(t.masuk) || 0;
+    const keluar = Number(t.keluar) || 0;
+    if (isCash && keluar > 0) {
+      const k = `${t.tanggal}|${keluar}`;
+      cashOutPairs.set(k, (cashOutPairs.get(k) || 0) + 1);
+    } else if (!isCash && masuk > 0) {
+      const k = `${t.tanggal}|${masuk}`;
+      bankInPairs.set(k, (bankInPairs.get(k) || 0) + 1);
+    }
+  });
+
+  const skipCashCount = new Map<string, number>();
+  cashOutPairs.forEach((cashCount, key) => {
+    const bCount = bankInPairs.get(key) || 0;
+    const paired = Math.min(cashCount, bCount);
+    if (paired > 0) skipCashCount.set(key, paired);
+  });
+
+  noTransferIdRows.forEach((t) => {
+    const akun = (t.akun || '').toLowerCase().trim();
+    const isCash = akun === 'cash' || akun === 'tunai';
+    const masuk = Number(t.masuk) || 0;
+    const keluar = Number(t.keluar) || 0;
+    const amt = keluar > 0 ? keluar : masuk;
+    if (isCash && keluar > 0) {
+      const k = `${t.tanggal}|${keluar}`;
+      const skip = skipCashCount.get(k) || 0;
+      if (skip > 0) {
+        skipCashCount.set(k, skip - 1);
+        return;
+      }
+    }
+    total += amt;
+  });
+
+  return total;
+}
+
+function readSavingsGoalAccountsMap(): Record<string, Record<string, string>> {
+  try {
+    const raw = localStorage.getItem(SAVINGS_GOAL_ACCOUNTS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, Record<string, string>>;
+  } catch {
+    return {};
+  }
+}
+
+function writeSavingsGoalAccountsForUser(
+  userId: string,
+  goalAccounts: Record<string, string>
+): void {
+  const map = readSavingsGoalAccountsMap();
+  map[userId] = goalAccounts;
+  localStorage.setItem(SAVINGS_GOAL_ACCOUNTS_KEY, JSON.stringify(map));
+}
+
+function readSavingsGoalTxMap(): Record<string, Record<string, number[]>> {
+  try {
+    const raw = localStorage.getItem('fi_savings_goal_tx_map_by_user');
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSavingsGoalTxMapForUser(userId: string, map: Record<string, number[]>): void {
+  const all = readSavingsGoalTxMap();
+  all[userId] = map;
+  localStorage.setItem('fi_savings_goal_tx_map_by_user', JSON.stringify(all));
+}
+
+function ensurePermanentCashAccount(list: Account[]): Account[] {
+  const hasCash = list.some(
+    (a) => a.type === 'Cash' || a.name.trim().toLowerCase() === 'cash'
+  );
+  if (hasCash) {
+    return [...list].sort((a, b) => {
+      const aIsCash = a.type === 'Cash' || a.name.trim().toLowerCase() === 'cash';
+      const bIsCash = b.type === 'Cash' || b.name.trim().toLowerCase() === 'cash';
+      if (aIsCash && !bIsCash) return -1;
+      if (bIsCash && !aIsCash) return 1;
+      return 0;
+    });
+  }
+  return [{ ...DEFAULT_CASH_ACCOUNT }, ...list];
+}
+
+interface StoredTypedCategories {
+  expense: string[];
+  income: string[];
+}
+
+function readTypedCategoriesMap(): Record<string, StoredTypedCategories> {
+  try {
+    const raw = localStorage.getItem(TYPED_CATEGORIES_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, StoredTypedCategories>;
+  } catch {
+    return {};
+  }
+}
+
+function writeTypedCategoriesForUser(
+  userId: string,
+  expense: string[],
+  income: string[]
+): void {
+  const map = readTypedCategoriesMap();
+  map[userId] = { expense, income };
+  localStorage.setItem(TYPED_CATEGORIES_KEY, JSON.stringify(map));
+  saveUserCategories(userId, dedupeSimple([...expense, ...income]));
+}
+
+function wipeCustomCategoryKeysInStorage(userId: string): void {
+  try {
+    const map = readTypedCategoriesMap();
+    delete map[userId];
+    localStorage.setItem(TYPED_CATEGORIES_KEY, JSON.stringify(map));
+
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && /custom.?categor/i.test(key)) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  saveUserCategories(userId, [...STANDARD_EXPENSE_CATEGORIES]);
+}
+
+function dedupeSimple(items: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  items.forEach((raw) => {
+    const formatted = formatCategoryLabel(raw);
+    const key = formatted.toLowerCase();
+    if (!formatted || seen.has(key)) return;
+    seen.add(key);
+    out.push(formatted);
+  });
+  return out;
+}
+
+function dedupeTypedCategories(
+  base: string[],
+  extras: string[],
+  oppositeOnlyLower: Set<string>
+): string[] {
+  const seen = new Set<string>();
+  const core: string[] = [];
+  const custom: string[] = [];
+
+  base.forEach((item) => {
+    if (item.toLowerCase() === 'lainnya') return;
+    const key = item.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      core.push(item);
+    }
+  });
+
+  extras.forEach((raw) => {
+    const formatted = formatCategoryLabel(raw);
+    const key = formatted.toLowerCase();
+    if (!formatted || key === 'lainnya' || oppositeOnlyLower.has(key) || seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    custom.push(formatted);
+  });
+
+  return [...core, ...custom, 'Lainnya'];
+}
+
+export function parseRawNumber(value: string | number | null | undefined): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  }
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!digits) return 0;
+  const parsed = Number(digits);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function formatThousands(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '';
+  const digits =
+    typeof value === 'number'
+      ? Number.isFinite(value)
+        ? String(Math.max(0, Math.round(value)))
+        : ''
+      : String(value).replace(/\D/g, '');
+  if (!digits) return '';
+  const normalized = digits.replace(/^0+(?=\d)/, '');
+  return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
 
 interface FinanceContextValue {
   transactions: Transaction[];
@@ -69,12 +512,17 @@ interface FinanceContextValue {
   digitalBalance: number;
   liquidBalance: number;
   totalAccountBalance: number;
+  autoBalanceEnabled: boolean;
+  setAutoBalanceEnabled: (enabled: boolean) => void;
   savingsGoals: SavingsGoal[];
+  savingsGoalAccounts: Record<string, string>;
   goalsProgress: SavingsGoalProgress[];
   activeSavingsTarget: number;
   activeSavingsCollected: number;
   activeSavingsPercentage: number;
   categories: string[];
+  expenseCategories: string[];
+  incomeCategories: string[];
   selectedPeriod: string;
   setSelectedPeriod: (period: string) => void;
   availablePeriods: PeriodOption[];
@@ -94,18 +542,37 @@ interface FinanceContextValue {
   addTransaction: (tx: Omit<Transaction, 'id'>) => Transaction;
   bulkImportTransactions: (
     rows: Omit<Transaction, 'id'>[],
-    options?: { replaceExisting?: boolean; summary?: ImportSummary }
+    options?: {
+      replaceExisting?: boolean;
+      summary?: ImportSummary;
+      savingsMode?: 'auto' | 'manual';
+      balanceMode?: 'auto' | 'pure';
+    }
   ) => number;
   updateTransaction: (tx: Transaction) => void;
   deleteTransaction: (id: number) => void;
-  addCategory: (name: string) => void;
-  addAccount: (acc: Omit<Account, 'id'>) => void;
+  addCategory: (name: string, tipe?: TransactionType) => void;
+  addAccount: (acc: Omit<Account, 'id'>) => Account;
   updateAccount: (acc: Account) => void;
   deleteAccount: (id: string) => void;
-  addSavingsGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
-  updateSavingsGoal: (goal: SavingsGoal) => void;
+  addSavingsGoal: (
+    goal: Omit<SavingsGoal, 'id'>,
+    storageAccount?: string
+  ) => { ok: boolean; error?: string; goal?: SavingsGoal };
+  updateSavingsGoal: (
+    goal: SavingsGoal,
+    storageAccount?: string
+  ) => { ok: boolean; error?: string };
   deleteSavingsGoal: (id: string) => void;
-  resetAllData: () => void;
+  linkGoalDeposit: (goalId: string, tx: Omit<Transaction, 'id'>) => Transaction;
+  linkTransactionToGoal: (goalId: string, txId: number) => void;
+  addTransferPair: (params: {
+    fromAccount: string;
+    toAccount: string;
+    amount: number;
+    date?: string;
+    note?: string;
+  }) => { outgoing: Transaction; incoming: Transaction; transferId: string };
   resetDemoData: () => void;
 }
 
@@ -116,17 +583,67 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [savingsGoalAccounts, setSavingsGoalAccounts] = useState<Record<string, string>>({});
+  const [savingsGoalTxMap, setSavingsGoalTxMap] = useState<Record<string, number[]>>({});
+  const [expenseCategories, setExpenseCategories] = useState<string[]>([
+    ...STANDARD_EXPENSE_CATEGORIES,
+  ]);
+  const [incomeCategories, setIncomeCategories] = useState<string[]>([
+    ...STANDARD_INCOME_CATEGORIES,
+  ]);
   const [lastImportSummary, setLastImportSummary] = useState<ImportSummary | null>(null);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('all');
+  const [autoBalanceEnabled, setAutoBalanceEnabledState] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(AUTO_BALANCE_KEY);
+      if (raw !== null) return raw === 'true';
+    } catch {}
+    return true;
+  });
+
+  const setAutoBalanceEnabled = useCallback(
+    (enabled: boolean) => {
+      setAutoBalanceEnabledState(enabled);
+      try {
+        localStorage.setItem(AUTO_BALANCE_KEY, String(enabled));
+        if (user) {
+          localStorage.setItem(`${AUTO_BALANCE_KEY}_${user.id}`, String(enabled));
+        }
+      } catch {}
+    },
+    [user]
+  );
+
+  const transactionsRef = useRef<Transaction[]>(transactions);
+  const accountsRef = useRef<Account[]>(accounts);
+  const savingsGoalsRef = useRef<SavingsGoal[]>(savingsGoals);
+  const savingsGoalAccountsRef = useRef<Record<string, string>>(savingsGoalAccounts);
+  const savingsGoalTxMapRef = useRef<Record<string, number[]>>(savingsGoalTxMap);
+  const expenseCategoriesRef = useRef<string[]>(expenseCategories);
+  const incomeCategoriesRef = useRef<string[]>(incomeCategories);
+
+  const categories = useMemo(
+    () => dedupeSimple([...expenseCategories, ...incomeCategories]),
+    [expenseCategories, incomeCategories]
+  );
 
   useEffect(() => {
     let mounted = true;
     if (!user) {
+      transactionsRef.current = [];
+      accountsRef.current = [];
+      savingsGoalsRef.current = [];
+      savingsGoalAccountsRef.current = {};
+      savingsGoalTxMapRef.current = {};
+      expenseCategoriesRef.current = [...STANDARD_EXPENSE_CATEGORIES];
+      incomeCategoriesRef.current = [...STANDARD_INCOME_CATEGORIES];
       setTransactions([]);
       setAccounts([]);
       setSavingsGoals([]);
-      setCategories([]);
+      setSavingsGoalAccounts({});
+      setSavingsGoalTxMap({});
+      setExpenseCategories([...STANDARD_EXPENSE_CATEGORIES]);
+      setIncomeCategories([...STANDARD_INCOME_CATEGORIES]);
       setLastImportSummary(null);
       setSelectedPeriod('all');
       return;
@@ -143,32 +660,83 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return t;
       });
 
-      const rawAcc = await fetchUserAccountsFromSupabase(user.id);
-      let userAcc = rawAcc;
-      if (rawAcc.length > 0 && !rawAcc.some((a) => a.name.toLowerCase().replace(/\s+/g, '') === 'seabank')) {
-        userAcc = [
-          ...rawAcc,
-          {
-            id: 'acc-seabank',
-            name: 'SeaBank',
-            type: 'Bank',
-            initialBalance: 0,
-            note: 'Rekening tabungan SeaBank',
-          },
-        ];
-        await saveUserAccountsToSupabase(user.id, userAcc);
+      const rawUserAcc = await fetchUserAccountsFromSupabase(user.id);
+      const userAcc = ensurePermanentCashAccount(rawUserAcc);
+      if (userAcc.length !== rawUserAcc.length) {
+        saveUserAccountsToSupabase(user.id, userAcc);
       }
 
       const userGoals = await fetchUserSavingsGoalsFromSupabase(user.id);
-      const userCats = getUserCategories(user.id);
+      const sortedGoals = [...userGoals].sort((a, b) =>
+        getGoalChronologicalSortKey(a, userTx).localeCompare(
+          getGoalChronologicalSortKey(b, userTx)
+        )
+      );
+      const goalAccountsMap = readSavingsGoalAccountsMap()[user.id] || {};
+      const goalTxMap = readSavingsGoalTxMap()[user.id] || {};
+      const typedMap = readTypedCategoriesMap();
+      const storedTyped = typedMap[user.id];
+
+      let nextExp = [...STANDARD_EXPENSE_CATEGORIES];
+      let nextInc = [...STANDARD_INCOME_CATEGORIES];
+
+      const hasLegacyOrDisallowed =
+        storedTyped &&
+        (storedTyped.expense.some((c) => {
+          const l = c.toLowerCase();
+          return l === 'uang kuliah' || l === 'makanan kucing' || l === 'tabungan';
+        }) ||
+          storedTyped.income.some((c) => {
+            const l = c.toLowerCase();
+            return l === 'uang harian' || l === 'jatah';
+          }));
+
+      if (userTx.length === 0 && (!storedTyped || hasLegacyOrDisallowed)) {
+        wipeCustomCategoryKeysInStorage(user.id);
+      } else {
+        const txExpenseCats = userTx
+          .filter((t) => t.tipe === 'Pengeluaran')
+          .map((t) => t.kategori);
+        const txIncomeCats = userTx
+          .filter((t) => t.tipe === 'Pemasukan')
+          .map((t) => t.kategori);
+
+        nextExp = dedupeTypedCategories(
+          STANDARD_EXPENSE_CATEGORIES,
+          [...(storedTyped?.expense || []), ...txExpenseCats],
+          INCOME_ONLY_LOWER
+        );
+        nextInc = dedupeTypedCategories(
+          STANDARD_INCOME_CATEGORIES,
+          [...(storedTyped?.income || []), ...txIncomeCats],
+          EXPENSE_ONLY_LOWER
+        );
+        writeTypedCategoriesForUser(user.id, nextExp, nextInc);
+      }
+
       const userImportSummary = getLastImportSummary(user.id);
+
+      transactionsRef.current = userTx;
+      accountsRef.current = userAcc;
+      savingsGoalsRef.current = sortedGoals;
+      savingsGoalAccountsRef.current = goalAccountsMap;
+      savingsGoalTxMapRef.current = goalTxMap;
+      expenseCategoriesRef.current = nextExp;
+      incomeCategoriesRef.current = nextInc;
 
       setTransactions(userTx);
       setAccounts(userAcc);
-      setSavingsGoals(userGoals);
-      setCategories(userCats);
+      setSavingsGoals(sortedGoals);
+      setSavingsGoalAccounts(goalAccountsMap);
+      setSavingsGoalTxMap(goalTxMap);
+      setExpenseCategories(nextExp);
+      setIncomeCategories(nextInc);
       setLastImportSummary(userImportSummary);
       setSelectedPeriod('all');
+      const userAutoBal = localStorage.getItem(`${AUTO_BALANCE_KEY}_${user.id}`);
+      if (userAutoBal !== null) {
+        setAutoBalanceEnabledState(userAutoBal === 'true');
+      }
     })();
 
     return () => {
@@ -178,6 +746,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const persistTransactions = useCallback(
     (next: Transaction[]) => {
+      transactionsRef.current = next;
       setTransactions(next);
       if (user) saveUserTransactionsToSupabase(user.id, next);
     },
@@ -186,6 +755,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const persistAccounts = useCallback(
     (next: Account[]) => {
+      accountsRef.current = next;
       setAccounts(next);
       if (user) saveUserAccountsToSupabase(user.id, next);
     },
@@ -194,77 +764,228 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const persistSavingsGoals = useCallback(
     (next: SavingsGoal[]) => {
+      savingsGoalsRef.current = next;
       setSavingsGoals(next);
       if (user) saveUserSavingsGoalsToSupabase(user.id, next);
     },
     [user]
   );
 
-  const persistCategories = useCallback(
-    (next: string[]) => {
-      setCategories(next);
-      if (user) saveUserCategories(user.id, next);
+  const persistTypedCategories = useCallback(
+    (nextExp: string[], nextInc: string[]) => {
+      expenseCategoriesRef.current = nextExp;
+      incomeCategoriesRef.current = nextInc;
+      setExpenseCategories(nextExp);
+      setIncomeCategories(nextInc);
+      if (user) writeTypedCategoriesForUser(user.id, nextExp, nextInc);
+    },
+    [user]
+  );
+
+  const persistSavingsGoalAccounts = useCallback(
+    (next: Record<string, string>) => {
+      savingsGoalAccountsRef.current = next;
+      setSavingsGoalAccounts(next);
+      if (user) writeSavingsGoalAccountsForUser(user.id, next);
+    },
+    [user]
+  );
+
+  const persistSavingsGoalTxMap = useCallback(
+    (next: Record<string, number[]>) => {
+      savingsGoalTxMapRef.current = next;
+      setSavingsGoalTxMap(next);
+      if (user) writeSavingsGoalTxMapForUser(user.id, next);
     },
     [user]
   );
 
   const addCategory = useCallback(
-    (name: string) => {
-      const cleaned = name.trim();
-      if (!cleaned) return;
-      if (categories.some((c) => c.toLowerCase() === cleaned.toLowerCase())) return;
-      persistCategories([...categories, cleaned]);
+    (name: string, tipe: TransactionType = 'Pengeluaran') => {
+      const formatted = formatCategoryLabel(name);
+      if (!formatted || formatted.toLowerCase() === 'tabungan') return;
+
+      const curExp = expenseCategoriesRef.current;
+      const curInc = incomeCategoriesRef.current;
+      if (tipe === 'Pemasukan') {
+        const nextInc = dedupeTypedCategories(
+          STANDARD_INCOME_CATEGORIES,
+          [...curInc, formatted],
+          EXPENSE_ONLY_LOWER
+        );
+        persistTypedCategories(curExp, nextInc);
+      } else {
+        const nextExp = dedupeTypedCategories(
+          STANDARD_EXPENSE_CATEGORIES,
+          [...curExp, formatted],
+          INCOME_ONLY_LOWER
+        );
+        persistTypedCategories(nextExp, curInc);
+      }
     },
-    [categories, persistCategories]
+    [persistTypedCategories]
   );
 
   const addTransaction = useCallback(
     (tx: Omit<Transaction, 'id'>) => {
-      const maxId = transactions.reduce((max, item) => Math.max(max, item.id), 0);
+      const currentTx = transactionsRef.current;
+      const maxId = currentTx.reduce((max, item) => Math.max(max, item.id), 0);
+      const formattedCat = tx.kategori.trim()
+        ? formatCategoryLabel(tx.kategori)
+        : 'Lainnya';
+      const cleanItems = Array.isArray(tx.receiptItems)
+        ? tx.receiptItems.map((i) => String(i).trim()).filter(Boolean)
+        : undefined;
       const created: Transaction = {
         ...tx,
+        kategori: formattedCat,
         id: maxId + 1,
+        ...(tx.receiptImage ? { receiptImage: tx.receiptImage } : {}),
+        ...(cleanItems && cleanItems.length > 0 ? { receiptItems: cleanItems } : {}),
       };
-      if (
-        tx.kategori.trim() &&
-        !categories.some((c) => c.toLowerCase() === tx.kategori.trim().toLowerCase())
-      ) {
-        persistCategories([...categories, tx.kategori.trim()]);
+      addCategory(formattedCat, tx.tipe);
+      const nextTransactions = [...currentTx, created];
+      persistTransactions(nextTransactions);
+
+      const txMonth = created.tanggal.slice(0, 7);
+      if (selectedPeriod !== 'all' && selectedPeriod !== txMonth) {
+        setSelectedPeriod('all');
       }
-      persistTransactions([...transactions, created]);
+
       return created;
     },
-    [transactions, categories, persistCategories, persistTransactions]
+    [addCategory, persistTransactions, selectedPeriod]
+  );
+
+  const linkTransactionToGoal = useCallback(
+    (goalId: string, txId: number) => {
+      const currentMap = savingsGoalTxMapRef.current;
+      const currentIds = currentMap[goalId] || [];
+      if (currentIds.includes(txId)) return;
+      persistSavingsGoalTxMap({
+        ...currentMap,
+        [goalId]: [...currentIds, txId],
+      });
+    },
+    [persistSavingsGoalTxMap]
+  );
+
+  const linkGoalDeposit = useCallback(
+    (goalId: string, tx: Omit<Transaction, 'id'>): Transaction => {
+      const created = addTransaction(tx);
+      linkTransactionToGoal(goalId, created.id);
+      return created;
+    },
+    [addTransaction, linkTransactionToGoal]
+  );
+
+  const addTransferPair = useCallback(
+    (params: {
+      fromAccount: string;
+      toAccount: string;
+      amount: number;
+      date?: string;
+      note?: string;
+    }) => {
+      const currentTx = transactionsRef.current;
+      const maxId = currentTx.reduce((max, item) => Math.max(max, item.id), 0);
+      const cleanDate =
+        params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())
+          ? params.date.trim()
+          : new Date().toISOString().slice(0, 10);
+      const safeAmount = Math.max(0, Math.round(Number(params.amount) || 0));
+      const fromName = params.fromAccount.trim() || 'Cash';
+      const toName = params.toAccount.trim() || 'SeaBank';
+      const fromIsCash = /^(cash|tunai)$/i.test(fromName);
+      const toIsCash = /^(cash|tunai)$/i.test(toName);
+      const transferId = `trf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const baseNote = (params.note || '').trim();
+
+      const outgoing: Transaction = {
+        id: maxId + 1,
+        tanggal: cleanDate,
+        tipe: 'Pengeluaran',
+        kategori: 'Transfer',
+        metode: fromIsCash ? 'Tunai' : 'Transfer',
+        akun: fromName,
+        masuk: 0,
+        keluar: safeAmount,
+        keterangan: baseNote || `Transfer ke ${toName}`,
+        jenisPengeluaran: 'Transfer',
+        bulan: cleanDate.slice(0, 7),
+        transferId,
+      };
+
+      const incoming: Transaction = {
+        id: maxId + 2,
+        tanggal: cleanDate,
+        tipe: 'Pemasukan',
+        kategori: 'Transfer',
+        metode: toIsCash ? 'Tunai' : 'Transfer',
+        akun: toName,
+        masuk: safeAmount,
+        keluar: 0,
+        keterangan: baseNote || `Transfer dari ${fromName}`,
+        jenisPengeluaran: 'Transfer',
+        bulan: cleanDate.slice(0, 7),
+        transferId,
+      };
+
+      persistTransactions([...currentTx, outgoing, incoming]);
+      return { outgoing, incoming, transferId };
+    },
+    [persistTransactions]
   );
 
   const bulkImportTransactions = useCallback(
     (
       rows: Omit<Transaction, 'id'>[],
-      options?: { replaceExisting?: boolean; summary?: ImportSummary }
+      options?: {
+        replaceExisting?: boolean;
+        summary?: ImportSummary;
+        savingsMode?: 'auto' | 'manual';
+        balanceMode?: 'auto' | 'pure';
+      }
     ) => {
       if (rows.length === 0) return 0;
       const replaceExisting = Boolean(options?.replaceExisting);
-      const baseTransactions = replaceExisting ? [] : transactions;
+      const savingsMode = options?.savingsMode || 'auto';
+      const baseTransactions = replaceExisting ? [] : transactionsRef.current;
       let nextId = baseTransactions.reduce((max, item) => Math.max(max, item.id), 0) + 1;
       const newItems: Transaction[] = rows.map((r) => ({
         ...r,
+        kategori: formatCategoryLabel(r.kategori),
         id: nextId++,
       }));
 
-      const nextCats: string[] = replaceExisting ? [] : [...categories];
-      newItems.forEach((item) => {
-        const cat = item.kategori.trim();
-        if (cat && !nextCats.some((c) => c.toLowerCase() === cat.toLowerCase())) {
-          nextCats.push(cat);
-        }
-      });
-      persistCategories(nextCats);
+      if (replaceExisting && user) {
+        wipeCustomCategoryKeysInStorage(user.id);
+      }
 
-      // Sinkronkan akun langsung dari hasil import (Cash, ShopeePay, SeaBank) tanpa membuat akun fiktif BCA
+      const expExtras = newItems
+        .filter((item) => item.tipe === 'Pengeluaran')
+        .map((item) => item.kategori);
+      const incExtras = newItems
+        .filter((item) => item.tipe === 'Pemasukan')
+        .map((item) => item.kategori);
+
+      const nextExp = dedupeTypedCategories(
+        STANDARD_EXPENSE_CATEGORIES,
+        replaceExisting ? expExtras : [...expenseCategoriesRef.current, ...expExtras],
+        INCOME_ONLY_LOWER
+      );
+      const nextInc = dedupeTypedCategories(
+        STANDARD_INCOME_CATEGORIES,
+        replaceExisting ? incExtras : [...incomeCategoriesRef.current, ...incExtras],
+        EXPENSE_ONLY_LOWER
+      );
+      persistTypedCategories(nextExp, nextInc);
+
+      // Sinkronkan akun langsung dari hasil import
       const derivedAccounts = buildAccountsFromTransactions(newItems);
       let nextAccounts: Account[] = replaceExisting
         ? derivedAccounts
-        : [...accounts];
+        : [...accountsRef.current];
 
       if (!replaceExisting) {
         derivedAccounts.forEach((acc) => {
@@ -274,9 +995,228 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
       }
 
-      persistAccounts(nextAccounts);
-      persistTransactions([...baseTransactions, ...newItems]);
+      const preparedAccounts = ensurePermanentCashAccount(nextAccounts);
+      const combinedTransactions = [...baseTransactions, ...newItems];
+
+      const isAutoBalancing =
+        options?.balanceMode === 'auto'
+          ? true
+          : options?.balanceMode === 'pure'
+            ? false
+            : true;
+
+      setAutoBalanceEnabled(isAutoBalancing);
+
+      const finalAccounts = isAutoBalancing
+        ? applyAutoBalancingToAccounts({
+            accounts: preparedAccounts,
+            transactions: combinedTransactions,
+          })
+        : preparedAccounts;
+
+      persistAccounts(finalAccounts);
+      persistTransactions(combinedTransactions);
       setSelectedPeriod('all');
+
+      if (options?.summary && isAutoBalancing) {
+        const summaryAccs = replaceExisting
+          ? finalAccounts
+          : applyAutoBalancingToAccounts({
+              accounts: ensurePermanentCashAccount(derivedAccounts),
+              transactions: newItems,
+            });
+        const summaryTx = replaceExisting ? combinedTransactions : newItems;
+        const balancedAccSummary = computeAccountBalances(summaryAccs, summaryTx, { autoBalanceEnabled: true });
+        options.summary.cashBalance = balancedAccSummary.cashBalance;
+        options.summary.digitalBalance = balancedAccSummary.digitalBalance;
+        options.summary.shopeePayBalance = balancedAccSummary.digitalBalance;
+        options.summary.seaBankBalance = balancedAccSummary.seaBankBalance;
+      }
+
+      // Manual Savings Mode: leave savingsGoals empty upon import (when replacing) or untouched
+      if (savingsMode === 'manual') {
+        if (replaceExisting) {
+          persistSavingsGoals([]);
+          persistSavingsGoalAccounts({});
+          persistSavingsGoalTxMap({});
+        }
+        if (options?.summary) {
+          setLastImportSummary(options.summary);
+          if (user) saveLastImportSummary(user.id, options.summary);
+        }
+        return newItems.length;
+      }
+
+      // Auto-Detect Savings Mode: unified with manual goal matcher
+      // Match EVERY savings & savings-interest row per calendar month (YYYY-MM),
+      // including months that only contain bank savings interest rows.
+      const allMatchedSavingsItems = newItems.filter((item) => {
+        if (!isWorkbookSavingsTransaction(item)) return false;
+        const amt = (Number(item.masuk) || 0) > 0 ? Number(item.masuk) : Number(item.keluar) || 0;
+        return amt > 0;
+      });
+
+      let explicitMonthlyTarget: number | null = null;
+      let explicitAccount: string | null = null;
+
+      if (options?.summary?.detectedSavingsTarget) {
+        const dst = options.summary.detectedSavingsTarget;
+        if (dst.targetAmount && dst.targetAmount > 0) {
+          explicitMonthlyTarget = dst.monthlyTarget || dst.targetAmount;
+          explicitAccount = dst.account || null;
+        }
+      }
+
+      if (explicitMonthlyTarget === null) {
+        for (const item of newItems) {
+          const ket = (item.keterangan || '').toLowerCase();
+          const kat = (item.kategori || '').toLowerCase();
+          if (
+            /target\s*tabungan|target\s*saving|rencana\s*tabungan|tabungan\s*per\s*bulan|target\s*bulanan/i.test(ket) ||
+            /target\s*tabungan|target\s*saving|rencana\s*tabungan|tabungan\s*per\s*bulan|target\s*bulanan/i.test(kat)
+          ) {
+            const amt = (Number(item.masuk) || 0) > 0 ? Number(item.masuk) || 0 : Number(item.keluar) || 0;
+            if (amt > 0) {
+              explicitMonthlyTarget = amt;
+              break;
+            }
+          }
+        }
+      }
+
+      const hasSavingsTarget = explicitMonthlyTarget !== null && explicitMonthlyTarget > 0;
+      const allMatchedByMonth = new Map<string, Transaction[]>();
+      allMatchedSavingsItems.forEach((item) => {
+        const mKey = resolveTransactionPeriodKey(item);
+        if (mKey && /^\d{4}-\d{2}$/.test(mKey)) {
+          const list = allMatchedByMonth.get(mKey) || [];
+          list.push(item);
+          allMatchedByMonth.set(mKey, list);
+        }
+      });
+
+      if (allMatchedByMonth.size === 0 && !hasSavingsTarget) {
+        if (replaceExisting) {
+          persistSavingsGoals([]);
+          persistSavingsGoalAccounts({});
+          persistSavingsGoalTxMap({});
+        }
+        if (options?.summary) {
+          setLastImportSummary(options.summary);
+          if (user) saveLastImportSummary(user.id, options.summary);
+        }
+        return newItems.length;
+      }
+
+      const depositTotalsByMonth = new Map<string, number>();
+      allMatchedByMonth.forEach((monthRows, mKey) => {
+        const depositRows = monthRows.filter(isWorkbookSavingsDepositTransaction);
+        depositTotalsByMonth.set(mKey, computeSavingsRowsTotal(depositRows));
+      });
+      const typicalMonthlyTarget = computeTypicalMonthlyDepositTarget(
+        Array.from(depositTotalsByMonth.values())
+      );
+
+      const currentGoals = replaceExisting ? [] : [...savingsGoalsRef.current];
+      const nextGoalAccounts = replaceExisting ? {} : { ...savingsGoalAccountsRef.current };
+      const nextGoalTxMap = replaceExisting ? {} : { ...savingsGoalTxMapRef.current };
+
+      const resolveAccountForRows = (rowsInMonth: Transaction[]): string => {
+        const detected = detectDominantSavingsAccount(rowsInMonth, explicitAccount);
+        const matchedExisting = nextAccounts.find(
+          (a) => a.name.toLowerCase().trim() === detected.toLowerCase().trim()
+        );
+        return matchedExisting ? matchedExisting.name : detected;
+      };
+
+      const sortedMonthEntries = Array.from(allMatchedByMonth.entries()).sort(([a], [b]) =>
+        a.localeCompare(b)
+      );
+
+      if (sortedMonthEntries.length > 0) {
+        sortedMonthEntries.forEach(([monthKey, matchedMonthTxs], idx) => {
+          const monthCollected = computeSavingsRowsTotal(matchedMonthTxs);
+          if (monthCollected <= 0) return;
+
+          const monthDeposit = depositTotalsByMonth.get(monthKey) || 0;
+          const monthLabel = getMonthLabel(monthKey);
+          const goalName = `Tabungan ${monthLabel}`;
+          const targetAmount =
+            explicitMonthlyTarget && explicitMonthlyTarget > 0
+              ? explicitMonthlyTarget
+              : monthDeposit > 0
+                ? monthDeposit
+                : typicalMonthlyTarget > 0
+                  ? typicalMonthlyTarget
+                  : monthCollected;
+          const targetDate = getLastDayOfMonthISO(monthKey);
+          const detectedAcc = resolveAccountForRows(matchedMonthTxs);
+          const txIds = matchedMonthTxs.map((t) => t.id);
+
+          const matchedIndex = currentGoals.findIndex(
+            (g) =>
+              g.periodKey === monthKey ||
+              g.name.toLowerCase().trim() === goalName.toLowerCase().trim()
+          );
+
+          if (matchedIndex >= 0) {
+            const existing = currentGoals[matchedIndex];
+            currentGoals[matchedIndex] = {
+              ...existing,
+              name: goalName,
+              periodKey: monthKey,
+              targetAmount,
+              manualSaved: 0,
+              targetDate,
+            };
+            nextGoalAccounts[existing.id] = detectedAcc;
+            const prevIds = nextGoalTxMap[existing.id] || [];
+            nextGoalTxMap[existing.id] = Array.from(new Set([...prevIds, ...txIds]));
+          } else {
+            const newId = `goal-${monthKey}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+            currentGoals.push({
+              id: newId,
+              name: goalName,
+              periodKey: monthKey,
+              targetAmount,
+              manualSaved: 0,
+              targetDate,
+            });
+            nextGoalAccounts[newId] = detectedAcc;
+            nextGoalTxMap[newId] = txIds;
+          }
+        });
+      } else if (hasSavingsTarget) {
+        // Explicit target cell exists without deposit rows yet: create 1 goal for the latest workbook month
+        const workbookMonths = newItems
+          .map((item) => resolveTransactionPeriodKey(item))
+          .filter((pk) => /^\d{4}-\d{2}$/.test(pk))
+          .sort();
+        const latestMonth = workbookMonths[workbookMonths.length - 1] || new Date().toISOString().slice(0, 7);
+        const goalName = `Tabungan ${getMonthLabel(latestMonth)}`;
+        const newId = `goal-${latestMonth}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+        currentGoals.push({
+          id: newId,
+          name: goalName,
+          periodKey: latestMonth,
+          targetAmount: explicitMonthlyTarget!,
+          manualSaved: 0,
+          targetDate: getLastDayOfMonthISO(latestMonth),
+        });
+        nextGoalAccounts[newId] = resolveAccountForRows([]);
+        nextGoalTxMap[newId] = [];
+      }
+
+      const combinedTx = [...baseTransactions, ...newItems];
+      const sortedCurrentGoals = [...currentGoals].sort((a, b) =>
+        getGoalChronologicalSortKey(a, combinedTx).localeCompare(
+          getGoalChronologicalSortKey(b, combinedTx)
+        )
+      );
+
+      persistSavingsGoals(sortedCurrentGoals);
+      persistSavingsGoalAccounts(nextGoalAccounts);
+      persistSavingsGoalTxMap(nextGoalTxMap);
 
       if (options?.summary) {
         setLastImportSummary(options.summary);
@@ -285,112 +1225,264 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       return newItems.length;
     },
-    [transactions, categories, accounts, user, persistCategories, persistAccounts, persistTransactions]
+    [
+      transactions,
+      expenseCategories,
+      incomeCategories,
+      accounts,
+      savingsGoals,
+      savingsGoalAccounts,
+      savingsGoalTxMap,
+      user,
+      persistTypedCategories,
+      persistAccounts,
+      persistTransactions,
+      persistSavingsGoals,
+      persistSavingsGoalAccounts,
+      persistSavingsGoalTxMap,
+    ]
   );
 
   const updateTransaction = useCallback(
     (updated: Transaction) => {
-      if (
-        updated.kategori.trim() &&
-        !categories.some((c) => c.toLowerCase() === updated.kategori.trim().toLowerCase())
-      ) {
-        persistCategories([...categories, updated.kategori.trim()]);
-      }
-      const next = transactions.map((t) => (t.id === updated.id ? updated : t));
+      const formattedCat = updated.kategori.trim()
+        ? formatCategoryLabel(updated.kategori)
+        : 'Lainnya';
+      const normalizedTx: Transaction = { ...updated, kategori: formattedCat };
+      addCategory(formattedCat, updated.tipe);
+      const next = transactionsRef.current.map((t) => (t.id === normalizedTx.id ? normalizedTx : t));
       persistTransactions(next);
     },
-    [transactions, categories, persistCategories, persistTransactions]
+    [addCategory, persistTransactions]
   );
 
   const deleteTransaction = useCallback(
     (id: number) => {
-      persistTransactions(transactions.filter((t) => t.id !== id));
+      persistTransactions(transactionsRef.current.filter((t) => t.id !== id));
     },
-    [transactions, persistTransactions]
+    [persistTransactions]
   );
 
   const addAccount = useCallback(
-    (acc: Omit<Account, 'id'>) => {
+    (acc: Omit<Account, 'id'>): Account => {
+      const currentAcc = accountsRef.current;
+      const normalizedName = acc.name.trim().toLowerCase();
+      const existing = currentAcc.find((a) => a.name.trim().toLowerCase() === normalizedName);
+      if (existing) return existing;
+
       const created: Account = {
         ...acc,
-        id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        name: acc.name.trim(),
+        id:
+          normalizedName === 'cash'
+            ? 'acc-cash'
+            : `acc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       };
-      persistAccounts([...accounts, created]);
+      persistAccounts(ensurePermanentCashAccount([...currentAcc, created]));
+      return created;
     },
-    [accounts, persistAccounts]
+    [persistAccounts]
   );
 
   const updateAccount = useCallback(
     (updated: Account) => {
-      const previous = accounts.find((a) => a.id === updated.id);
-      const nextAccounts = accounts.map((a) => (a.id === updated.id ? updated : a));
-      persistAccounts(nextAccounts);
+      const currentAcc = accountsRef.current;
+      const previous = currentAcc.find((a) => a.id === updated.id);
+      const isCashAcc =
+        previous &&
+        (previous.type === 'Cash' || previous.name.trim().toLowerCase() === 'cash');
+      const safeUpdated: Account = isCashAcc
+        ? { ...updated, name: 'Cash', type: 'Cash' }
+        : updated;
+
+      const nextAccounts = currentAcc.map((a) => (a.id === safeUpdated.id ? safeUpdated : a));
+      persistAccounts(ensurePermanentCashAccount(nextAccounts));
 
       // Sinkronkan nama akun pada transaksi terkait jika nama akun berubah
-      if (previous && previous.name !== updated.name) {
-        const nextTx = transactions.map((t) =>
+      if (previous && previous.name !== safeUpdated.name) {
+        const nextTx = transactionsRef.current.map((t) =>
           t.akun.toLowerCase().trim() === previous.name.toLowerCase().trim()
-            ? { ...t, akun: updated.name }
+            ? { ...t, akun: safeUpdated.name }
             : t
         );
         persistTransactions(nextTx);
       }
     },
-    [accounts, transactions, persistAccounts, persistTransactions]
+    [persistAccounts, persistTransactions]
   );
 
   const deleteAccount = useCallback(
     (id: string) => {
-      persistAccounts(accounts.filter((a) => a.id !== id));
+      const currentAcc = accountsRef.current;
+      const target = currentAcc.find((a) => a.id === id);
+      if (target && (target.type === 'Cash' || target.name.trim().toLowerCase() === 'cash')) {
+        return; // Akun Cash bersifat permanen dan tidak boleh dihapus
+      }
+      persistAccounts(ensurePermanentCashAccount(currentAcc.filter((a) => a.id !== id)));
     },
-    [accounts, persistAccounts]
+    [persistAccounts]
   );
 
   const addSavingsGoal = useCallback(
-    (goal: Omit<SavingsGoal, 'id'>) => {
+    (
+      goal: Omit<SavingsGoal, 'id'>,
+      storageAccount?: string
+    ): { ok: boolean; error?: string; goal?: SavingsGoal } => {
+      const cleanName = goal.name.trim();
+      if (!cleanName) {
+        return {
+          ok: false,
+          error: 'Nama target tabungan wajib diisi.',
+        };
+      }
+      const currentGoals = savingsGoalsRef.current;
+      const currentTx = transactionsRef.current;
+      const nameNorm = cleanName.toLowerCase();
+      const duplicateName = currentGoals.some(
+        (g) => g.name.trim().toLowerCase() === nameNorm
+      );
+      if (duplicateName) {
+        return {
+          ok: false,
+          error: 'Nama target tabungan sudah ada. Gunakan nama yang berbeda.',
+        };
+      }
+
+      const cleanDeadline = (goal.targetDate || '').trim();
+      const matchedMonth = inferGoalTargetMonth({
+        name: cleanName,
+        targetDate: cleanDeadline,
+        periodKey: goal.periodKey,
+        transactions: currentTx,
+      });
+
+      const resolvedPeriodKey =
+        goal.periodKey && /^\d{4}-\d{2}$/.test(goal.periodKey.trim())
+          ? goal.periodKey.trim()
+          : matchedMonth || (goal.periodKey || '').trim() || 'custom';
+
+      const matchedInfo = matchedMonth
+        ? computeMatchedSavingsForMonth(matchedMonth, currentTx)
+        : { amount: 0, matchedTxs: [] as Transaction[] };
+
+      const newId = `goal-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
       const created: SavingsGoal = {
         ...goal,
-        id: `goal-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        name: cleanName,
+        periodKey: resolvedPeriodKey,
+        targetDate: cleanDeadline,
+        id: newId,
       };
-      persistSavingsGoals([...savingsGoals, created]);
+
+      const nextGoals = [...currentGoals, created];
+      persistSavingsGoals(nextGoals);
+      persistSavingsGoalAccounts({
+        ...savingsGoalAccountsRef.current,
+        [created.id]:
+          (storageAccount || matchedInfo.suggestedAccount || 'Cash').trim() || 'Cash',
+      });
+      persistSavingsGoalTxMap({
+        ...savingsGoalTxMapRef.current,
+        [created.id]: matchedInfo.matchedTxs.map((t) => t.id),
+      });
+      return { ok: true, goal: created };
     },
-    [savingsGoals, persistSavingsGoals]
+    [
+      persistSavingsGoals,
+      persistSavingsGoalAccounts,
+      persistSavingsGoalTxMap,
+    ]
   );
 
   const updateSavingsGoal = useCallback(
-    (updated: SavingsGoal) => {
-      persistSavingsGoals(savingsGoals.map((g) => (g.id === updated.id ? updated : g)));
+    (updated: SavingsGoal, storageAccount?: string): { ok: boolean; error?: string } => {
+      const cleanName = updated.name.trim();
+      if (!cleanName) {
+        return {
+          ok: false,
+          error: 'Nama target tabungan wajib diisi.',
+        };
+      }
+      const currentGoals = savingsGoalsRef.current;
+      const nameNorm = cleanName.toLowerCase();
+      const duplicateName = currentGoals.some(
+        (g) => g.id !== updated.id && g.name.trim().toLowerCase() === nameNorm
+      );
+      if (duplicateName) {
+        return {
+          ok: false,
+          error: 'Nama target tabungan sudah ada. Gunakan nama yang berbeda.',
+        };
+      }
+
+      const cleanDeadline = (updated.targetDate || '').trim();
+      const cleanedUpdated = { ...updated, name: cleanName, targetDate: cleanDeadline };
+      const nextGoals = currentGoals.map((g) => (g.id === cleanedUpdated.id ? cleanedUpdated : g));
+      persistSavingsGoals(nextGoals);
+      if (storageAccount !== undefined) {
+        persistSavingsGoalAccounts({
+          ...savingsGoalAccountsRef.current,
+          [updated.id]: storageAccount.trim() || 'Cash',
+        });
+      }
+      return { ok: true };
     },
-    [savingsGoals, persistSavingsGoals]
+    [
+      persistSavingsGoals,
+      persistSavingsGoalAccounts,
+    ]
   );
 
   const deleteSavingsGoal = useCallback(
     (id: string) => {
-      persistSavingsGoals(savingsGoals.filter((g) => g.id !== id));
+      persistSavingsGoals(savingsGoalsRef.current.filter((g) => g.id !== id));
+      const curGoalAccounts = savingsGoalAccountsRef.current;
+      if (curGoalAccounts[id]) {
+        const nextMap = { ...curGoalAccounts };
+        delete nextMap[id];
+        persistSavingsGoalAccounts(nextMap);
+      }
+      const curGoalTxMap = savingsGoalTxMapRef.current;
+      if (curGoalTxMap[id]) {
+        const nextTxMap = { ...curGoalTxMap };
+        delete nextTxMap[id];
+        persistSavingsGoalTxMap(nextTxMap);
+      }
     },
-    [savingsGoals, persistSavingsGoals]
+    [persistSavingsGoals, persistSavingsGoalAccounts, persistSavingsGoalTxMap]
   );
-
-  const resetAllData = useCallback(() => {
-    if (!user) return;
-    const cleared = clearAllUserTransactionData(user.id);
-    setTransactions(cleared.transactions);
-    setAccounts(cleared.accounts);
-    setSavingsGoals(cleared.savingsGoals);
-    setLastImportSummary(null);
-    setSelectedPeriod('all');
-  }, [user]);
 
   const resetDemoData = useCallback(() => {
     if (!user) return;
     const restored = resetUserDemoData(user.id);
+    const nextAcc = ensurePermanentCashAccount(restored.accounts);
+    const nextGoals = [...(restored.savingsGoals || [])].sort((a, b) =>
+      getGoalChronologicalSortKey(a, restored.transactions).localeCompare(
+        getGoalChronologicalSortKey(b, restored.transactions)
+      )
+    );
+    transactionsRef.current = restored.transactions;
+    accountsRef.current = nextAcc;
+    savingsGoalsRef.current = nextGoals;
     setTransactions(restored.transactions);
-    setAccounts(restored.accounts);
-    setSavingsGoals(restored.savingsGoals);
-    setCategories(restored.categories);
+    setAccounts(nextAcc);
+    setSavingsGoals(nextGoals);
+    persistSavingsGoalAccounts({});
+    persistSavingsGoalTxMap({});
+    const nextExp = dedupeTypedCategories(
+      STANDARD_EXPENSE_CATEGORIES,
+      restored.transactions.filter((t) => t.tipe === 'Pengeluaran').map((t) => t.kategori),
+      INCOME_ONLY_LOWER
+    );
+    const nextInc = dedupeTypedCategories(
+      STANDARD_INCOME_CATEGORIES,
+      restored.transactions.filter((t) => t.tipe === 'Pemasukan').map((t) => t.kategori),
+      EXPENSE_ONLY_LOWER
+    );
+    persistTypedCategories(nextExp, nextInc);
     setLastImportSummary(null);
     setSelectedPeriod('all');
-  }, [user]);
+  }, [user, persistSavingsGoalAccounts, persistSavingsGoalTxMap, persistTypedCategories]);
 
   const availablePeriods = useMemo(() => getAvailablePeriods(transactions), [transactions]);
 
@@ -403,9 +1495,32 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [availablePeriods, selectedPeriod]);
 
+  // Saldo akun kumulatif penuh dan saldo akun kumulatif carry-over s.d. akhir periode terpilih
+  const accountSummary = useMemo(
+    () => computeAccountBalances(accounts, transactions, { autoBalanceEnabled }),
+    [accounts, transactions, autoBalanceEnabled]
+  );
+
+  const transactionsUpToPeriod = useMemo(() => {
+    if (!selectedPeriod || selectedPeriod === 'all') return transactions;
+    return transactions.filter((t) => {
+      const pk = resolveTransactionPeriodKey(t);
+      return !pk || pk <= selectedPeriod;
+    });
+  }, [transactions, selectedPeriod]);
+
+  const periodAccountSummary = useMemo(() => {
+    return selectedPeriod === 'all'
+      ? accountSummary
+      : computeAccountBalances(accounts, transactionsUpToPeriod, {
+          autoBalanceEnabled,
+          baseAccountOffsets: accountSummary.accountOffsets,
+        });
+  }, [accounts, transactionsUpToPeriod, selectedPeriod, accountSummary, autoBalanceEnabled]);
+
   const totalManualInitialBalance = useMemo(
-    () => accounts.reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0),
-    [accounts]
+    () => accountSummary.accountsWithBalance.reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0),
+    [accountSummary.accountsWithBalance]
   );
 
   const transactionsWithBalance = useMemo(
@@ -428,38 +1543,100 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const kpi = useMemo(() => computeKpis(filteredTransactions), [filteredTransactions]);
 
-  // Saldo akun kumulatif penuh dan saldo akun kumulatif carry-over s.d. akhir periode terpilih
-  const accountSummary = useMemo(
-    () => computeAccountBalances(accounts, transactions),
-    [accounts, transactions]
-  );
+  const savingsSummary = useMemo(() => {
+    const goalTxMap = savingsGoalTxMap;
+    const rawCalculated: SavingsGoalProgress[] = savingsGoals.map((goal) => {
+      const hasMapEntry = Object.prototype.hasOwnProperty.call(goalTxMap, goal.id);
+      const linkedTxIds = goalTxMap[goal.id] || [];
+      const hasExplicitPeriodMonth = Boolean(goal.periodKey && /^\d{4}-\d{2}$/.test(goal.periodKey));
 
-  const transactionsUpToPeriod = useMemo(() => {
-    if (!selectedPeriod || selectedPeriod === 'all') return transactions;
-    return transactions.filter((t) => {
-      const pk = resolveTransactionPeriodKey(t);
-      return !pk || pk <= selectedPeriod;
+      const txInPeriod = transactions.filter((t) => {
+        if (linkedTxIds.length > 0) {
+          return linkedTxIds.includes(t.id);
+        }
+        if (hasExplicitPeriodMonth) {
+          return (
+            isWorkbookSavingsTransaction(t) &&
+            resolveTransactionPeriodKey(t) === goal.periodKey
+          );
+        }
+        if (hasMapEntry) {
+          const expectedLabel = `Setoran ${goal.name}`.toLowerCase();
+          const tKet = (t.keterangan || '').toLowerCase();
+          return (
+            isWorkbookSavingsTransaction(t) &&
+            (tKet.includes(goal.name.toLowerCase()) || tKet === expectedLabel)
+          );
+        }
+        const expectedLabel = `Setoran ${goal.name}`.toLowerCase();
+        const tKet = (t.keterangan || '').toLowerCase();
+        return (
+          isWorkbookSavingsTransaction(t) &&
+          (tKet.includes(goal.name.toLowerCase()) || tKet === expectedLabel)
+        );
+      });
+
+      const transactionSaved = computeSavingsRowsTotal(txInPeriod);
+      const collectedAmount = transactionSaved + (Number(goal.manualSaved) || 0);
+      const target = Math.max(0, Number(goal.targetAmount) || 0);
+      const rawPct = target > 0 ? (collectedAmount / target) * 100 : 0;
+      const percentage = Math.min(100, Math.round(rawPct * 10) / 10);
+      const shortfall = Math.max(0, target - collectedAmount);
+
+      let status: 'Tercapai' | 'Berjalan' | 'Belum Dimulai' = 'Belum Dimulai';
+      if (target > 0 && collectedAmount >= target) {
+        status = 'Tercapai';
+      } else if (collectedAmount > 0) {
+        status = 'Berjalan';
+      }
+
+      return {
+        ...goal,
+        transactionSaved,
+        collectedAmount,
+        shortfall,
+        percentage,
+        status,
+      };
     });
-  }, [transactions, selectedPeriod]);
 
-  const periodAccountSummary = useMemo(() => {
-    if (selectedPeriod === 'all') return accountSummary;
-    return computeAccountBalances(accounts, transactionsUpToPeriod);
-  }, [accounts, transactionsUpToPeriod, selectedPeriod, accountSummary]);
+    // Chronological Card Ordering:
+    // Sort ascending by target month/deadline (oldest/earliest on the left -> newest/latest on the right),
+    // keeping undated non-monthly goals appended to the right in insertion order.
+    const goalsProg = [...rawCalculated].sort((a, b) =>
+      getGoalChronologicalSortKey(a, transactions).localeCompare(
+        getGoalChronologicalSortKey(b, transactions)
+      )
+    );
 
-  const savingsSummary = useMemo(
-    () => computeSavingsProgress(savingsGoals, transactions, selectedPeriod),
-    [savingsGoals, transactions, selectedPeriod]
-  );
+    const relevantGoals =
+      selectedPeriod === 'all'
+        ? goalsProg
+        : goalsProg.filter((g) => g.periodKey === selectedPeriod || g.periodKey === 'custom' || !g.periodKey);
+
+    const activeTargetAmount = relevantGoals.reduce((sum, g) => sum + g.targetAmount, 0);
+    const activeCollectedAmount = relevantGoals.reduce((sum, g) => sum + g.collectedAmount, 0);
+    const activePercentage =
+      activeTargetAmount > 0
+        ? Math.min(100, Math.round((activeCollectedAmount / activeTargetAmount) * 1000) / 10)
+        : 0;
+
+    return {
+      goalsProgress: goalsProg,
+      activeTargetAmount,
+      activeCollectedAmount,
+      activePercentage,
+    };
+  }, [savingsGoals, transactions, selectedPeriod, savingsGoalTxMap]);
 
   const initialAccountBalances = useMemo(() => {
     const cash = accounts
       .filter((a) => a.type === 'Cash' || a.name.toLowerCase().trim() === 'cash')
       .reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0);
-    const shopeePay = accounts
-      .filter((a) => a.name.toLowerCase().replace(/\s+/g, '') === 'shopeepay')
+    const digital = accounts
+      .filter((a) => a.type !== 'Cash' && a.name.toLowerCase().trim() !== 'cash')
       .reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0);
-    return { cash, shopeePay };
+    return { cash, shopeePay: digital };
   }, [accounts]);
 
   const trendData = useMemo(
@@ -542,9 +1719,23 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       computeFinancialHealthScore(
         filteredTransactions,
         kpi,
-        savingsSummary.activePercentage
+        savingsSummary.activePercentage,
+        {
+          totalTarget: savingsSummary.activeTargetAmount,
+          totalSaved: Math.max(
+            savingsSummary.activeCollectedAmount,
+            periodAccountSummary.seaBankBalance
+          ),
+        }
       ),
-    [filteredTransactions, kpi, savingsSummary.activePercentage]
+    [
+      filteredTransactions,
+      kpi,
+      savingsSummary.activePercentage,
+      savingsSummary.activeTargetAmount,
+      savingsSummary.activeCollectedAmount,
+      periodAccountSummary.seaBankBalance,
+    ]
   );
 
   const value: FinanceContextValue = {
@@ -562,12 +1753,17 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     digitalBalance: periodAccountSummary.digitalBalance,
     liquidBalance: periodAccountSummary.liquidBalance,
     totalAccountBalance: periodAccountSummary.totalAccountBalance,
+    autoBalanceEnabled,
+    setAutoBalanceEnabled,
     savingsGoals,
+    savingsGoalAccounts,
     goalsProgress: savingsSummary.goalsProgress,
     activeSavingsTarget: savingsSummary.activeTargetAmount,
     activeSavingsCollected: savingsSummary.activeCollectedAmount,
     activeSavingsPercentage: savingsSummary.activePercentage,
     categories,
+    expenseCategories,
+    incomeCategories,
     selectedPeriod,
     setSelectedPeriod,
     availablePeriods,
@@ -595,7 +1791,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addSavingsGoal,
     updateSavingsGoal,
     deleteSavingsGoal,
-    resetAllData,
+    linkGoalDeposit,
+    linkTransactionToGoal,
+    addTransferPair,
     resetDemoData,
   };
 
@@ -606,4 +1804,65 @@ export function useFinance() {
   const ctx = useContext(FinanceContext);
   if (!ctx) throw new Error('useFinance must be used within FinanceProvider');
   return ctx;
+}
+
+export function detectAccountTypeFromName(raw: string): AccountType | null {
+  const lower = raw.toLowerCase().trim();
+  if (!lower) return null;
+
+  if (/(?:^|\b)(cash|tunai)(?:\b|$)/i.test(lower)) {
+    return 'Cash';
+  }
+
+  if (
+    !lower.includes('danamon') &&
+    /(?:^|\b)(shopeepay|shopee\s*pay|gopay|go\s*pay|ovo|dana|linkaja|link\s*aja|astrapay|astra\s*pay|isaku|i\.saku|e-wallet|ewallet)(?:\b|$)/i.test(
+      lower
+    )
+  ) {
+    return 'E-Wallet';
+  }
+
+  if (
+    /(?:^|\b)(bca|bri|bni|bsi|btn|mandiri|seabank|sea\s*bank|jago|blu|cimb|danamon|permata|ocbc|tabungan|bank)(?:\b|$)/i.test(
+      lower
+    )
+  ) {
+    return 'Bank';
+  }
+
+  return null;
+}
+
+export function formatAccountBrandName(raw: string): string {
+  const compact = raw.trim().replace(/\s+/g, ' ').slice(0, 25);
+  if (!compact) return '';
+
+  const phraseRules: Array<[RegExp, string]> = [
+    [/\bshopee\s*pay\b/gi, 'ShopeePay'],
+    [/\bgo\s*pay\b/gi, 'GoPay'],
+    [/\blink\s*aja\b/gi, 'LinkAja'],
+    [/\bastra\s*pay\b/gi, 'AstraPay'],
+    [/\bsea\s*bank\b/gi, 'SeaBank'],
+    [/\bi\.?\s*saku\b/gi, 'i.saku'],
+    [/\be-?\s*wallet\b/gi, 'E-Wallet'],
+    [/\bdana\b/gi, 'DANA'],
+    [/\bovo\b/gi, 'OVO'],
+    [/\bbca\b/gi, 'BCA'],
+    [/\bbri\b/gi, 'BRI'],
+    [/\bbni\b/gi, 'BNI'],
+    [/\bbsi\b/gi, 'BSI'],
+    [/\bbtn\b/gi, 'BTN'],
+    [/\bcimb\b/gi, 'CIMB'],
+    [/\bocbc\b/gi, 'OCBC'],
+    [/\bblu\b/gi, 'blu'],
+    [/\bcash\b/gi, 'Cash'],
+    [/\btunai\b/gi, 'Tunai'],
+  ];
+
+  let formatted = compact;
+  for (const [pattern, replacement] of phraseRules) {
+    formatted = formatted.replace(pattern, replacement);
+  }
+  return formatted.slice(0, 25);
 }

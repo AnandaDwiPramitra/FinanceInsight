@@ -519,7 +519,11 @@ export function computeKpis(transactions: Transaction[]): KpiSummary {
 
 export function computeAccountBalances(
   accounts: Account[],
-  transactions: Transaction[]
+  transactions: Transaction[],
+  options?: {
+    autoBalanceEnabled?: boolean;
+    baseAccountOffsets?: Record<string, number>;
+  }
 ): {
   accountsWithBalance: AccountWithBalance[];
   cashBalance: number;
@@ -530,261 +534,288 @@ export function computeAccountBalances(
   digitalBalance: number;
   liquidBalance: number;
   totalAccountBalance: number;
+  accountOffsets: Record<string, number>;
 } {
-  const stats = new Map<string, { in: number; out: number; count: number }>();
+  const autoBalanceEnabled = options?.autoBalanceEnabled ?? true;
+  const baseAccountOffsets = options?.baseAccountOffsets;
 
-  const ensureStat = (name: string) => {
+  const isCashAccountClassification = (name: string, type?: Account['type'], method?: string): boolean => {
+    if (type === 'Cash') return true;
+    const clean = (name || '').trim();
+    const isDigitalBrand = (val: string) =>
+      /\b(gopay|go\s*pay|ovo|dana|shopeepay|spay|linkaja|astrapay|i\.?saku|e-?wallet|digital|qris|seabank|bca|bri|bni|mandiri|cimb|jago|blu)\b/i.test(
+        val
+      );
+    if (clean) {
+      if (isDigitalBrand(clean)) return false;
+      if (/cash|tunai|dompet/i.test(clean)) return true;
+      return false;
+    }
+    if (method && !isDigitalBrand(method) && /cash|tunai|dompet/i.test(method)) {
+      return true;
+    }
+    return false;
+  };
+
+  const formatAccountName = (raw: string): string => {
+    const cleaned = (raw || '').trim().replace(/\s+/g, ' ');
+    if (!cleaned || /^(cash|tunai|uang\s*tunai|dompet)$/i.test(cleaned)) return 'Cash';
+    const lower = cleaned.toLowerCase();
+    if (lower === 'shopeepay' || lower === 'shopee pay') return 'ShopeePay';
+    if (lower === 'gopay' || lower === 'go pay') return 'GoPay';
+    if (lower === 'seabank' || lower === 'sea bank') return 'SeaBank';
+    if (lower === 'dana') return 'DANA';
+    if (lower === 'ovo') return 'OVO';
+    if (lower === 'linkaja' || lower === 'link aja') return 'LinkAja';
+    if (lower === 'bca') return 'BCA';
+    if (lower === 'bri') return 'BRI';
+    if (lower === 'bni') return 'BNI';
+    if (lower === 'mandiri') return 'Mandiri';
+    return cleaned
+      .split(' ')
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+  };
+
+  const detectType = (name: string): Account['type'] => {
+    if (isCashAccountClassification(name)) return 'Cash';
+    const lower = name.toLowerCase();
+    if (/\b(bca|bri|bni|bsi|btn|mandiri|seabank|sea\s*bank|jago|blu|cimb|danamon|permata|ocbc|bank)\b/i.test(lower)) {
+      return 'Bank';
+    }
+    return 'E-Wallet';
+  };
+
+  const getNormAcc = (t: Transaction): { name: string; isCash: boolean } => {
+    const rawAkun = (t.akun || '').trim().replace(/\s+/g, ' ');
+    const rawMetode = (t.metode || '').trim().replace(/\s+/g, ' ');
+    const isCash = isCashAccountClassification(rawAkun, undefined, rawMetode);
+    if (isCash) return { name: 'Cash', isCash: true };
+    const name = formatAccountName(rawAkun || rawMetode || 'Cash');
+    return { name, isCash: false };
+  };
+
+  // Group all transactions by normalized account key
+  const txByAccount = new Map<string, Transaction[]>();
+  transactions.forEach((t) => {
+    const { name } = getNormAcc(t);
     const key = name.toLowerCase().trim();
-    let entry = stats.get(key);
-    if (!entry) {
-      entry = { in: 0, out: 0, count: 0 };
-      stats.set(key, entry);
-    }
-    return entry;
-  };
-
-  // Pre-seed stat entries for known accounts
-  accounts.forEach((acc) => ensureStat(acc.name));
-
-  // Hitung pasangan berdasarkan transferId jika ada
-  const transferIdGroups = new Map<string, Transaction[]>();
-  transactions.forEach((t) => {
-    if (t.transferId) {
-      const arr = transferIdGroups.get(t.transferId) || [];
-      arr.push(t);
-      transferIdGroups.set(t.transferId, arr);
-    }
+    const list = txByAccount.get(key) || [];
+    list.push(t);
+    txByAccount.set(key, list);
   });
 
-  // Fallback pairing pools untuk transaksi lama tanpa transferId
-  const transferInPool = new Map<string, number>();
-  const transferOutPool = new Map<string, number>();
-  const savingsCashOutPool = new Map<string, number>();
-  const savingsSeaBankPool = new Map<string, number>();
-
-  transactions.forEach((t) => {
-    if (t.transferId) return;
-    const akunKey = (t.akun || '').toLowerCase().replace(/\s+/g, '');
-    const masuk = Number(t.masuk) || 0;
-    const keluar = Number(t.keluar) || 0;
-
-    if (isTransferTransaction(t)) {
-      if (akunKey === 'shopeepay' && masuk > 0 && keluar === 0) {
-        const k = `${t.tanggal}|${masuk}`;
-        transferInPool.set(k, (transferInPool.get(k) || 0) + 1);
-      } else if (akunKey === 'cash' && keluar > 0 && masuk === 0) {
-        const k = `${t.tanggal}|${keluar}`;
-        transferOutPool.set(k, (transferOutPool.get(k) || 0) + 1);
-      }
-    } else if (isSavingsTransaction(t)) {
-      const amt = keluar > 0 ? keluar : masuk;
-      if (amt > 0) {
-        if (akunKey === 'cash' && keluar > 0) {
-          const k = `${t.tanggal}|${amt}`;
-          savingsCashOutPool.set(k, (savingsCashOutPool.get(k) || 0) + 1);
-        } else if (akunKey === 'seabank') {
-          const k = `${t.tanggal}|${amt}`;
-          savingsSeaBankPool.set(k, (savingsSeaBankPool.get(k) || 0) + 1);
-        }
-      }
-    }
-  });
-
-  const remainingTransferInForCash = new Map(transferInPool);
-  const remainingTransferOutForShopee = new Map(transferOutPool);
-  const remainingSavingsCashOut = new Map(savingsCashOutPool);
-  const remainingSavingsSeaBank = new Map(savingsSeaBankPool);
-
-  transactions.forEach((t) => {
-    const masuk = Number(t.masuk) || 0;
-    const keluar = Number(t.keluar) || 0;
-    const akunRaw = (t.akun || '').trim();
-    const akunCompact = akunRaw.toLowerCase().replace(/\s+/g, '');
-
-    // Jika memiliki pasangan transferId yang lengkap (sumber keluar + tujuan masuk), terapkan langsung ke akun masing-masing
-    if (t.transferId) {
-      const group = transferIdGroups.get(t.transferId) || [];
-      if (group.length >= 2) {
-        const targetAcc = akunRaw || 'Cash';
-        const accStat = ensureStat(targetAcc);
-        accStat.in += masuk;
-        accStat.out += keluar;
-        accStat.count += 1;
-        return;
-      }
-    }
-
-    if (isTransferTransaction(t)) {
-      if (akunCompact === 'cash' && keluar > 0 && masuk === 0) {
-        const cashStat = ensureStat('Cash');
-        cashStat.out += keluar;
-        cashStat.count += 1;
-
-        const key = `${t.tanggal}|${keluar}`;
-        const pairedIn = remainingTransferInForCash.get(key) || 0;
-        if (pairedIn > 0) {
-          remainingTransferInForCash.set(key, pairedIn - 1);
-        } else {
-          // Single-row transfer: tambahkan juga ke ShopeePay
-          ensureStat('ShopeePay').in += keluar;
-        }
-        return;
-      }
-
-      if (akunCompact === 'cash' && masuk > 0 && keluar === 0) {
-        const cashStat = ensureStat('Cash');
-        cashStat.in += masuk;
-        cashStat.count += 1;
-        ensureStat('ShopeePay').out += masuk;
-        return;
-      }
-
-      if (akunCompact === 'shopeepay' && masuk > 0 && keluar === 0) {
-        const spStat = ensureStat('ShopeePay');
-        spStat.in += masuk;
-        spStat.count += 1;
-
-        const key = `${t.tanggal}|${masuk}`;
-        const pairedOut = remainingTransferOutForShopee.get(key) || 0;
-        if (pairedOut > 0) {
-          remainingTransferOutForShopee.set(key, pairedOut - 1);
-        } else {
-          // Single-row transfer: kurangi juga dari Cash
-          ensureStat('Cash').out += masuk;
-        }
-        return;
-      }
-
-      if (akunCompact === 'shopeepay' && keluar > 0 && masuk === 0) {
-        const ketLower = (t.keterangan || '').toLowerCase();
-        if (ketLower.includes('top up') && ketLower.includes('shopee')) {
-          const spStat = ensureStat('ShopeePay');
-          spStat.in += keluar;
-          spStat.count += 1;
-          ensureStat('Cash').out += keluar;
-        } else {
-          const spStat = ensureStat('ShopeePay');
-          spStat.out += keluar;
-          spStat.count += 1;
-          ensureStat('Cash').in += keluar;
-        }
-        return;
-      }
-    }
-
-    if (isSavingsTransaction(t)) {
-      const amt = keluar > 0 ? keluar : masuk;
-      if (amt > 0) {
-        if (akunCompact === 'seabank') {
-          const sbStat = ensureStat('SeaBank');
-          sbStat.in += amt;
-          sbStat.count += 1;
-
-          const key = `${t.tanggal}|${amt}`;
-          const pairedCashOut = remainingSavingsCashOut.get(key) || 0;
-          if (pairedCashOut > 0) {
-            remainingSavingsCashOut.set(key, pairedCashOut - 1);
-          } else if (keluar > 0 && masuk === 0) {
-            // Single-row Setor Tabungan SeaBank: kurangi dari Cash
-            ensureStat('Cash').out += amt;
-          }
-          return;
-        }
-
-        if (akunCompact === 'cash' && keluar > 0) {
-          const cashStat = ensureStat('Cash');
-          cashStat.out += keluar;
-          cashStat.count += 1;
-
-          const key = `${t.tanggal}|${keluar}`;
-          const pairedSeaBank = remainingSavingsSeaBank.get(key) || 0;
-          if (pairedSeaBank > 0) {
-            remainingSavingsSeaBank.set(key, pairedSeaBank - 1);
-          } else {
-            ensureStat('SeaBank').in += keluar;
-          }
-          return;
-        }
-      }
-    }
-
-    // Transaksi reguler: Saldo Akun = Saldo Awal + Pemasukan Akun - Pengeluaran Akun
-    const targetAcc = akunRaw || 'Cash';
-    const accStat = ensureStat(targetAcc);
-    accStat.in += masuk;
-    accStat.out += keluar;
-    accStat.count += 1;
-  });
-
-  const accountsWithBalance: AccountWithBalance[] = accounts.map((acc) => {
-    const st = stats.get(acc.name.toLowerCase().trim()) || { in: 0, out: 0, count: 0 };
-    const currentBalance = (Number(acc.initialBalance) || 0) + st.in - st.out;
-    return {
-      ...acc,
-      totalIn: st.in,
-      totalOut: st.out,
-      currentBalance,
-      transactionCount: st.count,
-    };
-  });
-
-  const knownKeys = new Set(accounts.map((a) => a.name.toLowerCase().trim()));
-  const getUnmatchedNet = (predicate: (key: string) => boolean) => {
-    let total = 0;
-    stats.forEach((st, key) => {
-      if (!knownKeys.has(key) && predicate(key)) {
-        total += st.in - st.out;
-      }
+  // Ensure Cash account and all existing accounts are in account map
+  const accountMap = new Map<string, Account>();
+  const hasCash = accounts.some((a) => a.name.toLowerCase().trim() === 'cash' || a.type === 'Cash');
+  if (!hasCash) {
+    accountMap.set('cash', {
+      id: 'acc-cash',
+      name: 'Cash',
+      type: 'Cash',
+      initialBalance: 0,
+      note: 'Dompet tunai harian',
     });
-    return total;
-  };
+  }
 
-  const cashBalance =
-    accountsWithBalance
-      .filter((a) => a.type === 'Cash')
-      .reduce((sum, a) => sum + a.currentBalance, 0) +
-    getUnmatchedNet((k) => k === 'cash' || k === 'tunai');
+  accounts.forEach((acc) => {
+    const key = acc.name.toLowerCase().trim();
+    accountMap.set(key, acc);
+  });
 
-  const shopeePayFromAccounts = accountsWithBalance
-    .filter((a) => a.name.toLowerCase().replace(/\s+/g, '') === 'shopeepay')
-    .reduce((sum, a) => sum + a.currentBalance, 0);
-  const shopeePayBalance =
-    shopeePayFromAccounts + getUnmatchedNet((k) => k.replace(/\s+/g, '') === 'shopeepay');
+  // Include accounts found in transactions that are not in accounts
+  txByAccount.forEach((_, key) => {
+    if (!accountMap.has(key)) {
+      const originalName = key === 'cash' ? 'Cash' : formatAccountName(key);
+      const isCash = key === 'cash' || isCashAccountClassification(originalName);
+      accountMap.set(key, {
+        id: key === 'cash' ? 'acc-cash' : `acc-${key.replace(/[^a-z0-9]+/g, '-')}`,
+        name: originalName,
+        type: isCash ? 'Cash' : detectType(originalName),
+        initialBalance: 0,
+        note: isCash ? 'Dompet tunai harian' : `Akun ${originalName}`,
+      });
+    }
+  });
 
-  const seaBankFromAccounts = accountsWithBalance
-    .filter((a) => a.name.toLowerCase().replace(/\s+/g, '') === 'seabank')
-    .reduce((sum, a) => sum + a.currentBalance, 0);
-  const seaBankBalance =
-    seaBankFromAccounts + getUnmatchedNet((k) => k.replace(/\s+/g, '') === 'seabank');
+  // Compute total net cashflow: Uang Masuk - Uang Keluar (excluding internal transfers and savings)
+  const totalUangMasuk = transactions
+    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
+    .reduce((sum, t) => sum + (Number(t.masuk) || 0), 0);
+  const totalUangKeluar = transactions
+    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
+    .reduce((sum, t) => sum + (Number(t.keluar) || 0), 0);
+  const totalNet = Math.max(0, totalUangMasuk - totalUangKeluar);
 
-  const bankBalance =
-    accountsWithBalance
-      .filter((a) => a.type === 'Bank')
-      .reduce((sum, a) => sum + a.currentBalance, 0) +
-    getUnmatchedNet((k) => k.replace(/\s+/g, '') === 'seabank');
+  interface AccountRawStats {
+    acc: Account;
+    key: string;
+    sorted: Transaction[];
+    totalIn: number;
+    totalOut: number;
+    rawFinal: number;
+    baseInitial: number;
+  }
+  const rawStatsList: AccountRawStats[] = [];
 
-  const ewalletBalance =
-    accountsWithBalance
-      .filter((a) => a.type === 'E-Wallet')
-      .reduce((sum, a) => sum + a.currentBalance, 0) +
-    getUnmatchedNet((k) => k !== 'cash' && k !== 'tunai' && k.replace(/\s+/g, '') !== 'seabank');
+  accountMap.forEach((acc, key) => {
+    const accTxs = txByAccount.get(key) || [];
+    const sorted = sortTransactionsChronological(accTxs);
+    let totalIn = 0;
+    let totalOut = 0;
 
-  // Saldo Digital hanya dompet digital likuid aktif (ShopeePay / E-Wallet), TIDAK termasuk tabungan SeaBank
-  const digitalBalance = ewalletBalance;
-  // Sisa Saldo kas likuid aktif = Cash + Saldo Digital (ShopeePay), terpisah dari Total Tabungan (SeaBank)
+    for (const t of sorted) {
+      totalIn += Number(t.masuk) || 0;
+      totalOut += Number(t.keluar) || 0;
+    }
+
+    const rawFinal = totalIn - totalOut;
+    const baseInitial = Number(acc.initialBalance) || 0;
+
+    rawStatsList.push({
+      acc,
+      key,
+      sorted,
+      totalIn,
+      totalOut,
+      rawFinal,
+      baseInitial,
+    });
+  });
+
+  const effectiveBalances = new Map<string, number>();
+
+  if (!autoBalanceEnabled) {
+    // Pure Cashflow Mode: preserve raw unadjusted balances
+    rawStatsList.forEach((stat) => {
+      effectiveBalances.set(stat.key, stat.baseInitial + stat.rawFinal);
+    });
+  } else {
+    // Zero-Sum Auto-Balancing Mode:
+    // Invariant 1: No account is ever negative (effectiveBalance >= 0)
+    // Invariant 2: Total Sisa Saldo (cash + digital) ALWAYS equals exact totalNet (when totalUangMasuk >= totalUangKeluar)
+    if (totalNet === 0) {
+      rawStatsList.forEach((stat) => {
+        effectiveBalances.set(stat.key, 0);
+      });
+    } else {
+      // 1. Deficit accounts (rawFinal <= 0) are clamped to 0
+      rawStatsList.forEach((stat) => {
+        if (stat.rawFinal <= 0) {
+          effectiveBalances.set(stat.key, 0);
+        }
+      });
+
+      // 2. Surplus accounts (rawFinal > 0)
+      const surplusStats = rawStatsList.filter((s) => s.rawFinal > 0);
+      const sumSurplus = surplusStats.reduce((sum, s) => sum + s.rawFinal, 0);
+
+      if (sumSurplus > 0) {
+        // Largest Remainder Method (Hamilton-Hare method) for exact integer distribution
+        interface RemainderEntry {
+          key: string;
+          floor: number;
+          remainder: number;
+          index: number;
+        }
+
+        const entries: RemainderEntry[] = surplusStats.map((stat, idx) => {
+          const exactQuota = (stat.rawFinal / sumSurplus) * totalNet;
+          const floor = Math.floor(exactQuota);
+          const remainder = exactQuota - floor;
+          return { key: stat.key, floor, remainder, index: idx };
+        });
+
+        const sumFloors = entries.reduce((sum, e) => sum + e.floor, 0);
+        let remainderDiff = Math.max(0, Math.round(totalNet - sumFloors));
+
+        // Sort by remainder descending, then index for stable tie-breaking
+        entries.sort((a, b) => {
+          if (b.remainder !== a.remainder) return b.remainder - a.remainder;
+          return a.index - b.index;
+        });
+
+        entries.forEach((entry) => {
+          let allocated = entry.floor;
+          if (remainderDiff > 0) {
+            allocated += 1;
+            remainderDiff -= 1;
+          }
+          effectiveBalances.set(entry.key, allocated);
+        });
+      } else {
+        // Fallback: If no account is strictly surplus but totalNet > 0, allocate to Cash (or first account)
+        const cashAcc = rawStatsList.find((s) => s.key === 'cash') || rawStatsList[0];
+        if (cashAcc) {
+          effectiveBalances.set(cashAcc.key, totalNet);
+        }
+      }
+    }
+  }
+
+  const accountOffsets: Record<string, number> = {};
+  const accountsWithBalance: AccountWithBalance[] = [];
+  let cashBalance = 0;
+  let digitalBalance = 0;
+  let bankBalance = 0;
+  let ewalletBalance = 0;
+  let seaBankBalance = 0;
+  let shopeePayBalance = 0;
+
+  rawStatsList.forEach((stat) => {
+    const currentBalance = effectiveBalances.get(stat.key) ?? 0;
+    const offset = autoBalanceEnabled
+      ? Math.max(0, currentBalance - stat.rawFinal)
+      : stat.baseInitial;
+    accountOffsets[stat.key] = offset;
+
+    const isCash =
+      stat.acc.type === 'Cash' ||
+      stat.key === 'cash' ||
+      isCashAccountClassification(stat.acc.name, stat.acc.type);
+
+    if (isCash) {
+      cashBalance += currentBalance;
+    } else {
+      digitalBalance += currentBalance;
+      if (stat.acc.type === 'Bank') bankBalance += currentBalance;
+      if (stat.acc.type === 'E-Wallet') ewalletBalance += currentBalance;
+      if (stat.key === 'seabank') seaBankBalance += currentBalance;
+      if (stat.key === 'shopeepay') shopeePayBalance += currentBalance;
+    }
+
+    accountsWithBalance.push({
+      ...stat.acc,
+      initialBalance: offset,
+      totalIn: stat.totalIn,
+      totalOut: stat.totalOut,
+      currentBalance,
+      transactionCount: stat.sorted.length,
+    });
+  });
+
+  accountsWithBalance.sort((a, b) => {
+    const aIsCash = a.type === 'Cash' || a.name.toLowerCase() === 'cash';
+    const bIsCash = b.type === 'Cash' || b.name.toLowerCase() === 'cash';
+    if (aIsCash && !bIsCash) return -1;
+    if (!aIsCash && bIsCash) return 1;
+    return a.name.localeCompare(b.name);
+  });
+
   const liquidBalance = cashBalance + digitalBalance;
-  const totalAccountBalance = cashBalance + digitalBalance + bankBalance;
+  const totalAccountBalance = liquidBalance;
 
   return {
     accountsWithBalance,
     cashBalance,
-    shopeePayBalance,
-    seaBankBalance,
+    shopeePayBalance: shopeePayBalance || digitalBalance,
+    seaBankBalance: seaBankBalance || bankBalance,
     bankBalance,
     ewalletBalance,
     digitalBalance,
     liquidBalance,
     totalAccountBalance,
+    accountOffsets,
   };
 }
 
@@ -1054,7 +1085,8 @@ export function buildMoneyActivityData(kpi: KpiSummary, totalAccountBalance?: nu
 export function computeFinancialHealthScore(
   transactions: Transaction[],
   kpi: KpiSummary,
-  savingsPercentage: number
+  savingsPercentage: number,
+  options?: { totalTarget?: number; totalSaved?: number }
 ): HealthScoreResult {
   if (transactions.length === 0) {
     return {
@@ -1101,7 +1133,19 @@ export function computeFinancialHealthScore(
   }
 
   // 4. Pencapaian Target Tabungan (max 20)
-  const savingsScore = Math.max(0, Math.min(20, Math.round((savingsPercentage / 100) * 20)));
+  const hasActiveTarget = options?.totalTarget === undefined ? true : options.totalTarget > 0;
+  const actualSaved = Math.max(0, options?.totalSaved ?? kpi.savingsFromTransactions);
+  const actualSavingsRatePct =
+    kpi.totalIncome > 0 ? Math.round((actualSaved / kpi.totalIncome) * 1000) / 10 : 0;
+
+  let savingsScore = 0;
+  if (hasActiveTarget) {
+    savingsScore = Math.max(0, Math.min(20, Math.round((savingsPercentage / 100) * 20)));
+  } else if (kpi.totalIncome > 0) {
+    savingsScore = Math.max(0, Math.min(20, Math.round((actualSavingsRatePct / 20) * 20)));
+  } else if (actualSaved > 0) {
+    savingsScore = 12;
+  }
 
   // 5. Konsistensi Pemasukan (max 10)
   const incomeCount = transactions.filter(
@@ -1148,7 +1192,9 @@ export function computeFinancialHealthScore(
       label: 'Target Tabungan',
       score: savingsScore,
       maxScore: 20,
-      detail: `Tercapai ${savingsPercentage}% dari target periode aktif.`,
+      detail: hasActiveTarget
+        ? `Tercapai ${savingsPercentage}% dari target periode aktif.`
+        : `Belum ada target nominal; rasio tabungan aktual ${actualSavingsRatePct}% dari pemasukan (patokan 20%).`,
     },
     {
       label: 'Konsistensi Pemasukan',
@@ -1162,5 +1208,342 @@ export function computeFinancialHealthScore(
     score: totalScore,
     label,
     factors,
+  };
+}
+
+export interface ManualHealthScoreParams {
+  transactions: Transaction[];
+  kpi: KpiSummary;
+  savingsPercentage: number;
+  maxWantsPercentage: number; // default 30 (range 10-50)
+  minSavingsPercentage: number; // default 20 (range 5-50)
+  totalTarget?: number;
+  totalSaved?: number;
+}
+
+export function computeManualHealthScore(params: ManualHealthScoreParams): HealthScoreResult {
+  const {
+    transactions,
+    kpi,
+    savingsPercentage,
+    maxWantsPercentage,
+    minSavingsPercentage,
+    totalTarget,
+    totalSaved,
+  } = params;
+
+  if (transactions.length === 0) {
+    return {
+      score: 0,
+      label: 'Perlu Perhatian',
+      factors: [
+        { label: 'Sisa Saldo', score: 0, maxScore: 25, detail: 'Belum ada transaksi.' },
+        { label: 'Kontrol Pengeluaran', score: 0, maxScore: 25, detail: 'Belum ada data pengeluaran.' },
+        { label: 'Kebutuhan vs Keinginan', score: 0, maxScore: 25, detail: 'Belum ada data pengeluaran.' },
+        { label: 'Target Tabungan', score: 0, maxScore: 25, detail: 'Belum ada target tabungan.' },
+      ],
+    };
+  }
+
+  // 1. Sisa Saldo (max 25) - Dihitung terhadap rasio pemasukan dan target tabungan yang diatur sendiri
+  let balanceScore = 0;
+  const targetSurplusRatio = Math.max(0.05, minSavingsPercentage / 100);
+  if (kpi.totalIncome > 0) {
+    const ratio = kpi.balance / kpi.totalIncome;
+    if (ratio >= targetSurplusRatio) {
+      balanceScore = 25;
+    } else if (ratio > 0) {
+      balanceScore = Math.max(1, Math.min(24, Math.round((ratio / targetSurplusRatio) * 25)));
+    } else {
+      balanceScore = 0;
+    }
+  } else if (kpi.balance > 0) {
+    balanceScore = 15;
+  }
+
+  // 2. Kontrol Pengeluaran (max 25) - Batas belanja aman = 100% - target minimal tabungan Anda
+  let expenseControlScore = 0;
+  const allowedExpRatio = Math.max(0.1, (100 - minSavingsPercentage) / 100);
+  const actualExpRatio = kpi.totalIncome > 0 ? kpi.consumptionExpense / kpi.totalIncome : 0;
+  if (kpi.totalIncome > 0) {
+    if (actualExpRatio <= allowedExpRatio) {
+      expenseControlScore = 25;
+    } else {
+      const overRatio = actualExpRatio - allowedExpRatio;
+      expenseControlScore = Math.max(0, Math.round(25 - overRatio * 50));
+    }
+  } else {
+    expenseControlScore = kpi.consumptionExpense === 0 ? 25 : 12;
+  }
+
+  // 3. Kebutuhan vs Keinginan (max 25) - Menilai apakah porsi Keinginan berada dalam batas yang diatur
+  let needsWantsScore = 25;
+  if (kpi.consumptionExpense > 0) {
+    if (kpi.wantsPercentage <= maxWantsPercentage) {
+      needsWantsScore = 25;
+    } else {
+      const excessWants = kpi.wantsPercentage - maxWantsPercentage;
+      needsWantsScore = Math.max(0, Math.round(25 - excessWants * 1.0));
+    }
+  }
+
+  // 4. Target Tabungan (max 25) - Berdasarkan pencapaian target atau rasio tabungan aktual jika target belum diatur
+  const hasActiveTarget = totalTarget === undefined ? true : totalTarget > 0;
+  const actualSaved = Math.max(0, totalSaved ?? kpi.savingsFromTransactions);
+  const actualSavingsRatePct =
+    kpi.totalIncome > 0 ? Math.round((actualSaved / kpi.totalIncome) * 1000) / 10 : 0;
+
+  let savingsScore = 0;
+  if (hasActiveTarget) {
+    savingsScore = Math.min(25, Math.max(0, Math.round((savingsPercentage / 100) * 25)));
+  } else if (kpi.totalIncome > 0) {
+    const threshold = Math.max(1, minSavingsPercentage);
+    savingsScore = Math.min(25, Math.max(0, Math.round((actualSavingsRatePct / threshold) * 25)));
+  } else if (actualSaved > 0) {
+    savingsScore = 15;
+  }
+
+  const totalScore = Math.max(
+    0,
+    Math.min(100, balanceScore + expenseControlScore + needsWantsScore + savingsScore)
+  );
+
+  let label: HealthScoreResult['label'] = 'Perlu Perhatian';
+  if (totalScore >= 80) label = 'Sangat Sehat';
+  else if (totalScore >= 65) label = 'Sehat';
+  else if (totalScore >= 45) label = 'Cukup';
+
+  const factors: HealthScoreFactor[] = [
+    {
+      label: 'Sisa Saldo',
+      score: balanceScore,
+      maxScore: 25,
+      detail: `Surplus bersih ${formatMoney(kpi.balance)} (${kpi.totalIncome > 0 ? Math.round((kpi.balance / kpi.totalIncome) * 100) : 0}% dari pemasukan).`,
+    },
+    {
+      label: 'Kontrol Pengeluaran',
+      score: expenseControlScore,
+      maxScore: 25,
+      detail: `Konsumsi ${kpi.totalIncome > 0 ? Math.round(actualExpRatio * 100) : 0}% (standar batas aman Anda: ${Math.round(allowedExpRatio * 100)}%).`,
+    },
+    {
+      label: 'Kebutuhan vs Keinginan',
+      score: needsWantsScore,
+      maxScore: 25,
+      detail: `Porsi Keinginan ${kpi.wantsPercentage}% (standar batas maksimal Anda: ${maxWantsPercentage}%).`,
+    },
+    {
+      label: 'Target Tabungan',
+      score: savingsScore,
+      maxScore: 25,
+      detail: hasActiveTarget
+        ? `Tercapai ${savingsPercentage}% dari target tabungan (${minSavingsPercentage}% standar minimal Anda).`
+        : `Belum ada target; rasio tabungan aktual ${actualSavingsRatePct}% dari pemasukan (standar Anda: ${minSavingsPercentage}%).`,
+    },
+  ];
+
+  return {
+    score: totalScore,
+    label,
+    factors,
+  };
+}
+
+export interface AiHealthScoreParams {
+  transactions: Transaction[];
+  kpi: KpiSummary;
+  savingsPercentage: number;
+  totalTarget?: number;
+  totalSaved?: number;
+  prediction?: {
+    available: boolean;
+    monthsCount?: number;
+    fullMonthsCount?: number;
+    predictedIncome?: number;
+    predictedExpense?: number;
+    predictedBalance?: number;
+    confidenceLevel?: string;
+  };
+  periodComparison?: {
+    hasPrevious: boolean;
+    expenseChangePct: number | null;
+    incomeChangePct: number | null;
+  };
+}
+
+export interface AiHealthScoreResult extends HealthScoreResult {
+  aiAnalysis: string;
+  isLimitedData: boolean;
+}
+
+export function computeAiHealthScore(params: AiHealthScoreParams): AiHealthScoreResult {
+  const {
+    transactions,
+    kpi,
+    savingsPercentage,
+    totalTarget,
+    totalSaved,
+    prediction,
+    periodComparison,
+  } = params;
+
+  const fullMonths = prediction?.fullMonthsCount ?? prediction?.monthsCount ?? 0;
+  const isLimitedData = !prediction?.available || fullMonths < 2;
+
+  if (transactions.length === 0) {
+    return {
+      score: 0,
+      label: 'Perlu Perhatian',
+      isLimitedData: true,
+      aiAnalysis: 'Belum ada transaksi historis untuk dinilai oleh sistem kecerdasan finansial.',
+      factors: [
+        { label: 'Sisa Saldo & Proyeksi', score: 0, maxScore: 25, detail: 'Belum ada data transaksi.' },
+        { label: 'Tren Pengeluaran MoM', score: 0, maxScore: 25, detail: 'Belum ada perbandingan tren.' },
+        { label: 'Keseimbangan Kebutuhan/Keinginan', score: 0, maxScore: 25, detail: 'Belum ada data konsumsi.' },
+        { label: 'Pacing Target Tabungan', score: 0, maxScore: 25, detail: 'Belum ada data tabungan.' },
+      ],
+    };
+  }
+
+  // 1. Sisa Saldo & Proyeksi Bulan Depan (max 25)
+  let projScore = 15;
+  const predBalance = prediction?.predictedBalance ?? kpi.balance;
+  if (kpi.totalIncome > 0) {
+    const curRatio = kpi.balance / kpi.totalIncome;
+    if (predBalance > 0 && curRatio >= 0.2) {
+      projScore = 25;
+    } else if (predBalance > 0 && curRatio > 0) {
+      projScore = 20;
+    } else if (predBalance >= 0) {
+      projScore = 15;
+    } else {
+      projScore = 6;
+    }
+  } else if (kpi.balance > 0) {
+    projScore = 16;
+  } else {
+    projScore = 4;
+  }
+
+  // 2. Tren Pengeluaran MoM (max 25)
+  let trendScore = 18;
+  if (periodComparison?.hasPrevious && periodComparison.expenseChangePct !== null) {
+    const chg = periodComparison.expenseChangePct;
+    if (chg <= -5) {
+      trendScore = 25; // Pengeluaran berhasil ditekan
+    } else if (chg <= 5) {
+      trendScore = 22; // Stabil
+    } else if (chg <= 15) {
+      trendScore = 15; // Sedikit kenaikan
+    } else if (chg <= 30) {
+      trendScore = 9;  // Kenaikan cukup tinggi
+    } else {
+      trendScore = 4;  // Lonjakan belanja drastis
+    }
+  } else {
+    trendScore = 18; // Default wajar saat data historis baru
+  }
+
+  // 3. Keseimbangan Kebutuhan vs Keinginan (max 25) - Benchmark AI 50/30/20
+  let splitScore = 20;
+  if (kpi.consumptionExpense > 0) {
+    if (kpi.wantsPercentage <= 25) {
+      splitScore = 25;
+    } else if (kpi.wantsPercentage <= 35) {
+      splitScore = 20;
+    } else if (kpi.wantsPercentage <= 50) {
+      splitScore = 12;
+    } else {
+      splitScore = 5;
+    }
+  }
+
+  // 4. Pacing Target Tabungan (max 25)
+  const hasActiveTarget = totalTarget === undefined ? true : totalTarget > 0;
+  const actualSaved = Math.max(0, totalSaved ?? kpi.savingsFromTransactions);
+  const actualSavingsRatePct =
+    kpi.totalIncome > 0 ? Math.round((actualSaved / kpi.totalIncome) * 1000) / 10 : 0;
+
+  let pacingScore = 10;
+  if (hasActiveTarget) {
+    if (savingsPercentage >= 100) {
+      pacingScore = 25;
+    } else if (savingsPercentage >= 75) {
+      pacingScore = 20;
+    } else if (savingsPercentage >= 50) {
+      pacingScore = 15;
+    } else if (savingsPercentage >= 25) {
+      pacingScore = 10;
+    } else {
+      pacingScore = 5;
+    }
+  } else if (kpi.totalIncome > 0) {
+    if (actualSavingsRatePct >= 20) pacingScore = 25;
+    else if (actualSavingsRatePct >= 15) pacingScore = 20;
+    else if (actualSavingsRatePct >= 10) pacingScore = 15;
+    else if (actualSavingsRatePct >= 5) pacingScore = 10;
+    else pacingScore = actualSaved > 0 ? 6 : 5;
+  } else {
+    pacingScore = actualSaved > 0 ? 15 : 5;
+  }
+
+  const totalScore = Math.max(0, Math.min(100, projScore + trendScore + splitScore + pacingScore));
+
+  let label: HealthScoreResult['label'] = 'Perlu Perhatian';
+  if (totalScore >= 80) label = 'Sangat Sehat';
+  else if (totalScore >= 65) label = 'Sehat';
+  else if (totalScore >= 45) label = 'Cukup';
+
+  let aiAnalysis = '';
+  if (isLimitedData) {
+    aiAnalysis = 'Skor dihitung dengan data historis terbatas; perbanyak pencatatan bulan penuh untuk analisis AI yang lebih komprehensif.';
+  } else if (totalScore >= 80) {
+    aiAnalysis = 'Kondisi finansial Anda sangat prima dengan pengeluaran terkendali dan proyeksi surplus kas yang kuat untuk bulan depan.';
+  } else if (totalScore >= 65) {
+    aiAnalysis = 'Keuangan Anda tergolong stabil dan sehat, namun tetap kendalikan belanja fleksibel agar tabungan terus optimal.';
+  } else if (totalScore >= 45) {
+    aiAnalysis = 'Kondisi keuangan cukup berimbang, tetapi perlu menahan pos keinginan agar cadangan kas bulan depan tidak tertekan.';
+  } else {
+    aiAnalysis = 'Keuangan memerlukan perhatian khusus karena laju pengeluaran tinggi dan proyeksi kas berpotensi mengalami defisit.';
+  }
+
+  const factors: HealthScoreFactor[] = [
+    {
+      label: 'Sisa Saldo & Proyeksi',
+      score: projScore,
+      maxScore: 25,
+      detail: `Surplus saat ini ${formatMoney(kpi.balance)} dengan proyeksi bulan depan ${formatMoney(predBalance)}.`,
+    },
+    {
+      label: 'Tren Pengeluaran MoM',
+      score: trendScore,
+      maxScore: 25,
+      detail:
+        periodComparison?.hasPrevious && periodComparison.expenseChangePct !== null
+          ? `Perubahan belanja ${periodComparison.expenseChangePct > 0 ? '+' : ''}${periodComparison.expenseChangePct}% dibanding periode lalu.`
+          : 'Data pembanding periode sebelumnya masih terbatas.',
+    },
+    {
+      label: 'Keseimbangan Kebutuhan/Keinginan',
+      score: splitScore,
+      maxScore: 25,
+      detail: `Alokasi Keinginan ${kpi.wantsPercentage}% vs Kebutuhan ${kpi.needsPercentage}% (ideal AI: Keinginan ≤ 30%).`,
+    },
+    {
+      label: 'Pacing Target Tabungan',
+      score: pacingScore,
+      maxScore: 25,
+      detail: hasActiveTarget
+        ? `Tercapai ${savingsPercentage}% dari target tabungan periode berjalan.`
+        : `Belum ada target nominal; rasio tabungan aktual ${actualSavingsRatePct}% dari pemasukan (patokan AI: ≥ 20%).`,
+    },
+  ];
+
+  return {
+    score: totalScore,
+    label,
+    factors,
+    aiAnalysis,
+    isLimitedData,
   };
 }

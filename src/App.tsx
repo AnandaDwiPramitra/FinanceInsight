@@ -7,6 +7,7 @@ import { FinanceProvider } from './context/FinanceContext';
 import { ToastProvider } from './context/ToastContext';
 import { AccountsPage } from './pages/AccountsPage';
 import { AnalysisPage } from './pages/AnalysisPage';
+import { AdaptivePage } from './pages/AdaptivePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewTransactionPage } from './pages/NewTransactionPage';
@@ -42,16 +43,11 @@ const ProtectedShell: React.FC<{
   }
 
   return (
-    <Layout onOpenAiModal={() => setAiModalOpen(true)}>
+    <Layout>
       {children({
         openAiModal: () => setAiModalOpen(true),
         latestAiAnalysis,
       })}
-      <AiModal
-        isOpen={aiModalOpen}
-        onClose={() => setAiModalOpen(false)}
-        onResultReady={(res) => setLatestAiAnalysis(res)}
-      />
     </Layout>
   );
 };
@@ -91,12 +87,7 @@ export function App() {
                 path="/dashboard"
                 element={
                   <ProtectedShell>
-                    {({ openAiModal, latestAiAnalysis }) => (
-                      <DashboardPage
-                        onOpenAiModal={openAiModal}
-                        latestAiAnalysis={latestAiAnalysis}
-                      />
-                    )}
+                    {() => <DashboardPage />}
                   </ProtectedShell>
                 }
               />
@@ -144,12 +135,7 @@ export function App() {
                 path="/analysis"
                 element={
                   <ProtectedShell>
-                    {({ openAiModal, latestAiAnalysis }) => (
-                      <AnalysisPage
-                        onOpenAiModal={openAiModal}
-                        latestAiAnalysis={latestAiAnalysis}
-                      />
-                    )}
+                    {() => <AnalysisPage />}
                   </ProtectedShell>
                 }
               />
@@ -170,10 +156,18 @@ export function App() {
                 }
               />
               <Route
+                path="/adaptive"
+                element={
+                  <ProtectedShell>
+                    {() => <AdaptivePage />}
+                  </ProtectedShell>
+                }
+              />
+              <Route
                 path="/profile"
                 element={
                   <ProtectedShell>
-                    {({ openAiModal }) => <ProfilePage onOpenAiModal={openAiModal} />}
+                    {() => <ProfilePage />}
                   </ProtectedShell>
                 }
               />

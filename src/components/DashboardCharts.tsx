@@ -477,30 +477,14 @@ const renderPaymentPieLabel = ({
   );
 };
 
-export const DashboardCharts: React.FC = () => {
+export const TrendChartCard: React.FC = () => {
   const { theme } = useAuth();
   const isDark = theme === 'dark';
   const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(161,161,170,0.22)';
   const axisStroke = isDark ? '#52525B' : '#A1A1AA';
   const axisTickColor = isDark ? '#A1A1AA' : '#52525B';
-  const barHoverCursor = {
-    fill: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.04)',
-  };
 
-  const {
-    trendData,
-    moneyActivityData,
-    categoryExpenseData,
-    paymentMethodData,
-    needsVsWantsData,
-    cashBalance,
-    seaBankBalance,
-    digitalBalance,
-    liquidBalance,
-    totalAccountBalance,
-    filteredTransactions,
-  } = useFinance();
-
+  const { trendData, filteredTransactions } = useFinance();
   const hasTx = filteredTransactions.length > 0;
   const maxTrendIdx = Math.max(0, trendData.length - 1);
 
@@ -664,31 +648,9 @@ export const DashboardCharts: React.FC = () => {
     return Math.max(1, Math.ceil(len / 8) - 1);
   }, [visibleTrendData.length]);
 
-  const paymentMethodWithPct = useMemo(() => {
-    const total = paymentMethodData.reduce((sum, item) => sum + item.value, 0);
-    return paymentMethodData.map((item) => ({
-      ...item,
-      percentage: total > 0 ? Math.round((item.value / total) * 1000) / 10 : 0,
-    }));
-  }, [paymentMethodData]);
-
-  const cashDigitalChartData = [
-    { name: 'Uang Tunai', saldo: cashBalance },
-    { name: 'Saldo Digital', saldo: digitalBalance },
-    { name: 'Sisa Kas Likuid', saldo: liquidBalance },
-    { name: 'Tabungan (SeaBank)', saldo: seaBankBalance },
-    { name: 'Total Aset', saldo: totalAccountBalance },
-  ];
-
   const trendScale = computeNiceAxisScale(
     visibleTrendData.flatMap((d) => [d.pemasukan, d.pengeluaran, d.uangTunai, d.shopeePay])
   );
-  const activityMax = Math.max(0, ...moneyActivityData.map((d) => d.nominal));
-  const activityScale = computeNiceAxisScale([0, Math.round(activityMax * 1.18)]);
-  const categoryMax = Math.max(0, ...categoryExpenseData.map((d) => d.total));
-  const categoryScale = computeNiceAxisScale([0, Math.round(categoryMax * 1.25)]);
-  const accountMax = Math.max(0, ...cashDigitalChartData.map((d) => d.saldo));
-  const accountScale = computeNiceAxisScale([0, Math.round(accountMax * 1.15)]);
 
   const activeRangeLabel =
     visibleTrendData.length > 0
@@ -712,241 +674,310 @@ export const DashboardCharts: React.FC = () => {
   }, [dragLeftLabel, dragRightLabel, visibleTrendData]);
 
   return (
-    <div className="space-y-6">
-      {/* Row 1: AreaChart Tren Keuangan + Vertical BarChart Aktivitas Uang */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2">
-          <ChartCard
-            title="Tren Keuangan"
-            subtitle={
-              isZoomed && activeRangeLabel
-                ? `Rentang fokus: ${activeRangeLabel} (${visibleCount} dari ${trendData.length} hari)`
-                : 'Pemasukan, pengeluaran, Uang Tunai, dan ShopeePay kumulatif (carry-over antar bulan)'
-            }
-            isEmpty={!hasTx}
-            action={
-              hasTx && trendData.length > 1 ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => zoomByFactor('in', 0.5)}
-                    disabled={!canZoomIn}
-                    aria-label="Zoom In grafik Tren Keuangan"
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" />
-                    <span>Zoom In (+)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => zoomByFactor('out', 0.5)}
-                    disabled={!canZoomOut}
-                    aria-label="Zoom Out grafik Tren Keuangan"
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" />
-                    <span>Zoom Out (-)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleResetZoom}
-                    disabled={!isZoomed}
-                    aria-label="Reset Zoom grafik Tren Keuangan"
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Reset Zoom</span>
-                  </button>
-                </div>
-              ) : undefined
-            }
-          >
-            <div ref={trendContainerRef} className="h-72 w-full select-none cursor-crosshair">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                  data={visibleTrendData}
-                  margin={{ top: 10, right: 12, left: 6, bottom: 4 }}
-                  onMouseDown={(state) => {
-                    if (state?.activeLabel !== undefined && state?.activeLabel !== null) {
-                      const label = String(state.activeLabel);
-                      setDragLeftLabel(label);
-                      setDragRightLabel(label);
-                    }
-                  }}
-                  onMouseMove={(state) => {
-                    if (dragLeftLabel && state?.activeLabel !== undefined && state?.activeLabel !== null) {
-                      setDragRightLabel(String(state.activeLabel));
-                    }
-                  }}
-                  onMouseUp={() => {
-                    if (dragLeftLabel) commitDragZoom();
-                  }}
-                  onMouseLeave={() => {
-                    if (dragLeftLabel) commitDragZoom();
-                  }}
-                >
-                  <defs>
-                    <linearGradient id="gradIncome" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="gradExpense" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#F43F5E" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#F43F5E" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="gradCash" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.18} />
-                      <stop offset="95%" stopColor="#F59E0B" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="gradShopee" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#38BDF8" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#38BDF8" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis
-                    dataKey="label"
-                    interval={xAxisInterval}
-                    minTickGap={24}
-                    tick={{ fontSize: 11, fill: axisTickColor }}
-                    stroke={axisStroke}
-                  />
-                  <YAxis
-                    domain={trendScale.domain}
-                    ticks={trendScale.ticks}
-                    tickFormatter={(v) => formatMoney(v)}
-                    tick={{ fontSize: 11, fill: axisTickColor }}
-                    stroke={axisStroke}
-                    width={92}
-                  />
-                  <Tooltip
-                    cursor={{ stroke: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)', strokeDasharray: '3 3' }}
-                    content={
-                      <CustomChartTooltip
-                        isDark={isDark}
-                        labelPrefix="Tanggal "
-                        resolveValueColor={(item) => {
-                          const key = String(item.dataKey || '');
-                          if (key === 'pemasukan') return isDark ? '#34D399' : '#059669';
-                          if (key === 'pengeluaran') return isDark ? '#FB7185' : '#E11D48';
-                          if (key === 'uangTunai') return isDark ? '#FBBF24' : '#D97706';
-                          if (key === 'shopeePay') return isDark ? '#38BDF8' : '#0284C7';
-                          return isDark ? '#FAFAFA' : '#18181B';
-                        }}
-                      />
-                    }
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px', color: axisTickColor }} />
-                  <Area
-                    type="monotone"
-                    dataKey="pemasukan"
-                    name="Pemasukan"
-                    stroke="#10B981"
-                    strokeWidth={2}
-                    fill="url(#gradIncome)"
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="pengeluaran"
-                    name="Pengeluaran"
-                    stroke="#F43F5E"
-                    strokeWidth={2}
-                    fill="url(#gradExpense)"
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="uangTunai"
-                    name="Uang Tunai"
-                    stroke="#F59E0B"
-                    strokeWidth={2.2}
-                    fill="url(#gradCash)"
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="shopeePay"
-                    name="ShopeePay"
-                    stroke="#38BDF8"
-                    strokeWidth={2.2}
-                    fill="url(#gradShopee)"
-                    isAnimationActive={false}
-                  />
-                  {dragX1 && dragX2 && dragX1 !== dragX2 && (
-                    <ReferenceArea
-                      x1={dragX1}
-                      x2={dragX2}
-                      strokeOpacity={0.35}
-                      fill="#FAFAFA"
-                      fillOpacity={0.12}
-                    />
-                  )}
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-            {trendData.length > 1 && (
-              <>
-                <TimelineRangeSlider
-                  data={trendData}
-                  startIndex={safeStart}
-                  endIndex={safeEnd}
-                  onChangeRange={(s, e) => setZoomRange(clampRange(s, e))}
-                  onReset={handleResetZoom}
-                />
-                <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Gunakan tombol kontrol di atas, scroll mouse, seret area grafik, atau geser slider rentang tanggal di bawah grafik untuk memperbesar detail.
-                </p>
-              </>
-            )}
-          </ChartCard>
-        </div>
-
-        <ChartCard
-          title="Aktivitas Uang"
-          subtitle="Arus kas Masuk & Keluar periode terpilih vs Sisa Kas Likuid"
-          isEmpty={!hasTx}
-        >
-          <div className="h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={moneyActivityData} margin={{ top: 28, right: 16, left: 6, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} stroke={axisStroke} />
-                <YAxis
-                  domain={activityScale.domain}
-                  ticks={activityScale.ticks}
-                  tickFormatter={(v) => formatMoney(v)}
-                  tick={{ fontSize: 11, fill: axisTickColor }}
-                  stroke={axisStroke}
-                  width={92}
-                />
-                <Tooltip
-                  cursor={barHoverCursor}
-                  content={
-                    <CustomChartTooltip
-                      isDark={isDark}
-                      valueLabelOverride="Nominal"
-                      resolveValueColor={(item) => {
-                        const nm = String(item.payload?.name || '');
-                        return getMoneyActivityBarColor(nm);
-                      }}
-                    />
-                  }
-                />
-                <Bar dataKey="nominal" radius={[8, 8, 0, 0]}>
-                  {moneyActivityData.map((entry, idx) => (
-                    <Cell key={idx} fill={getMoneyActivityBarColor(entry.name)} />
-                  ))}
-                  <LabelList dataKey="nominal" content={renderVerticalActivityBarLabel} />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+    <ChartCard
+      title="Tren Keuangan"
+      subtitle={
+        isZoomed && activeRangeLabel
+          ? `Rentang fokus: ${activeRangeLabel} (${visibleCount} dari ${trendData.length} hari)`
+          : 'Pemasukan, pengeluaran, Uang Tunai, dan Saldo Digital kumulatif (carry-over antar bulan)'
+      }
+      isEmpty={!hasTx}
+      action={
+        hasTx && trendData.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => zoomByFactor('in', 0.5)}
+              disabled={!canZoomIn}
+              aria-label="Zoom In grafik Tren Keuangan"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+              <span>Zoom In (+)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomByFactor('out', 0.5)}
+              disabled={!canZoomOut}
+              aria-label="Zoom Out grafik Tren Keuangan"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+              <span>Zoom Out (-)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleResetZoom}
+              disabled={!isZoomed}
+              aria-label="Reset Zoom grafik Tren Keuangan"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Zoom</span>
+            </button>
           </div>
-        </ChartCard>
+        ) : undefined
+      }
+    >
+      <div ref={trendContainerRef} className="h-72 w-full select-none cursor-crosshair">
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart
+            data={visibleTrendData}
+            margin={{ top: 10, right: 12, left: 6, bottom: 4 }}
+            onMouseDown={(state) => {
+              if (state?.activeLabel !== undefined && state?.activeLabel !== null) {
+                const label = String(state.activeLabel);
+                setDragLeftLabel(label);
+                setDragRightLabel(label);
+              }
+            }}
+            onMouseMove={(state) => {
+              if (dragLeftLabel && state?.activeLabel !== undefined && state?.activeLabel !== null) {
+                setDragRightLabel(String(state.activeLabel));
+              }
+            }}
+            onMouseUp={() => {
+              if (dragLeftLabel) commitDragZoom();
+            }}
+            onMouseLeave={() => {
+              if (dragLeftLabel) commitDragZoom();
+            }}
+          >
+            <defs>
+              <linearGradient id="gradIncome" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#10B981" stopOpacity={0.22} />
+                <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="gradExpense" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#F43F5E" stopOpacity={0.2} />
+                <stop offset="95%" stopColor="#F43F5E" stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="gradCash" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.18} />
+                <stop offset="95%" stopColor="#F59E0B" stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="gradShopee" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#38BDF8" stopOpacity={0.2} />
+                <stop offset="95%" stopColor="#38BDF8" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+            <XAxis
+              dataKey="label"
+              interval={xAxisInterval}
+              minTickGap={24}
+              tick={{ fontSize: 11, fill: axisTickColor }}
+              stroke={axisStroke}
+            />
+            <YAxis
+              domain={trendScale.domain}
+              ticks={trendScale.ticks}
+              tickFormatter={(v) => formatMoney(v)}
+              tick={{ fontSize: 11, fill: axisTickColor }}
+              stroke={axisStroke}
+              width={92}
+            />
+            <Tooltip
+              cursor={{ stroke: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)', strokeDasharray: '3 3' }}
+              content={
+                <CustomChartTooltip
+                  isDark={isDark}
+                  labelPrefix="Tanggal "
+                  resolveValueColor={(item) => {
+                    const key = String(item.dataKey || '');
+                    if (key === 'pemasukan') return isDark ? '#34D399' : '#059669';
+                    if (key === 'pengeluaran') return isDark ? '#FB7185' : '#E11D48';
+                    if (key === 'uangTunai') return isDark ? '#FBBF24' : '#D97706';
+                    if (key === 'shopeePay') return isDark ? '#38BDF8' : '#0284C7';
+                    return isDark ? '#FAFAFA' : '#18181B';
+                  }}
+                />
+              }
+            />
+            <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px', color: axisTickColor }} />
+            <Area
+              type="monotone"
+              dataKey="pemasukan"
+              name="Pemasukan"
+              stroke="#10B981"
+              strokeWidth={2}
+              fill="url(#gradIncome)"
+              isAnimationActive={false}
+            />
+            <Area
+              type="monotone"
+              dataKey="pengeluaran"
+              name="Pengeluaran"
+              stroke="#F43F5E"
+              strokeWidth={2}
+              fill="url(#gradExpense)"
+              isAnimationActive={false}
+            />
+            <Area
+              type="monotone"
+              dataKey="uangTunai"
+              name="Uang Tunai"
+              stroke="#F59E0B"
+              strokeWidth={2.2}
+              fill="url(#gradCash)"
+              isAnimationActive={false}
+            />
+            <Area
+              type="monotone"
+              dataKey="shopeePay"
+              name="ShopeePay"
+              stroke="#38BDF8"
+              strokeWidth={2.2}
+              fill="url(#gradShopee)"
+              isAnimationActive={false}
+            />
+            {dragX1 && dragX2 && dragX1 !== dragX2 && (
+              <ReferenceArea
+                x1={dragX1}
+                x2={dragX2}
+                strokeOpacity={0.35}
+                fill="#FAFAFA"
+                fillOpacity={0.12}
+              />
+            )}
+          </AreaChart>
+        </ResponsiveContainer>
       </div>
+      {trendData.length > 1 && (
+        <>
+          <TimelineRangeSlider
+            data={trendData}
+            startIndex={safeStart}
+            endIndex={safeEnd}
+            onChangeRange={(s, e) => setZoomRange(clampRange(s, e))}
+            onReset={handleResetZoom}
+          />
+          <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+            Gunakan tombol kontrol di atas, scroll mouse, seret area grafik, atau geser slider rentang tanggal di bawah grafik untuk memperbesar detail.
+          </p>
+        </>
+      )}
+    </ChartCard>
+  );
+};
+
+export const MoneyActivityChartCard: React.FC = () => {
+  const { theme } = useAuth();
+  const isDark = theme === 'dark';
+  const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(161,161,170,0.22)';
+  const axisStroke = isDark ? '#52525B' : '#A1A1AA';
+  const axisTickColor = isDark ? '#A1A1AA' : '#52525B';
+  const barHoverCursor = {
+    fill: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.04)',
+  };
+
+  const { moneyActivityData, filteredTransactions } = useFinance();
+  const hasTx = filteredTransactions.length > 0;
+  const activityMax = Math.max(0, ...moneyActivityData.map((d) => d.nominal));
+  const activityScale = computeNiceAxisScale([0, Math.round(activityMax * 1.18)]);
+
+  return (
+    <ChartCard
+      title="Aktivitas Uang"
+      subtitle="Arus kas Masuk & Keluar periode terpilih vs Sisa Kas Likuid"
+      isEmpty={!hasTx}
+    >
+      <div className="h-80 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={moneyActivityData} margin={{ top: 28, right: 16, left: 6, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+            <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} stroke={axisStroke} />
+            <YAxis
+              domain={activityScale.domain}
+              ticks={activityScale.ticks}
+              tickFormatter={(v) => formatMoney(v)}
+              tick={{ fontSize: 11, fill: axisTickColor }}
+              stroke={axisStroke}
+              width={92}
+            />
+            <Tooltip
+              cursor={barHoverCursor}
+              content={
+                <CustomChartTooltip
+                  isDark={isDark}
+                  valueLabelOverride="Nominal"
+                  resolveValueColor={(item) => {
+                    const nm = String(item.payload?.name || '');
+                    return getMoneyActivityBarColor(nm);
+                  }}
+                />
+              }
+            />
+            <Bar dataKey="nominal" radius={[8, 8, 0, 0]}>
+              {moneyActivityData.map((entry, idx) => (
+                <Cell key={idx} fill={getMoneyActivityBarColor(entry.name)} />
+              ))}
+              <LabelList dataKey="nominal" content={renderVerticalActivityBarLabel} />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </ChartCard>
+  );
+};
+
+interface DashboardChartsProps {
+  includeTopRow?: boolean;
+}
+
+export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow = true }) => {
+  const { theme } = useAuth();
+  const isDark = theme === 'dark';
+  const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(161,161,170,0.22)';
+  const axisStroke = isDark ? '#52525B' : '#A1A1AA';
+  const axisTickColor = isDark ? '#A1A1AA' : '#52525B';
+  const barHoverCursor = {
+    fill: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.04)',
+  };
+
+  const {
+    categoryExpenseData,
+    paymentMethodData,
+    needsVsWantsData,
+    cashBalance,
+    seaBankBalance,
+    digitalBalance,
+    liquidBalance,
+    totalAccountBalance,
+  } = useFinance();
+
+  const paymentMethodWithPct = useMemo(() => {
+    const total = paymentMethodData.reduce((sum, item) => sum + item.value, 0);
+    return paymentMethodData.map((item) => ({
+      ...item,
+      percentage: total > 0 ? Math.round((item.value / total) * 1000) / 10 : 0,
+    }));
+  }, [paymentMethodData]);
+
+  const cashDigitalChartData = [
+    { name: 'Uang Tunai', saldo: cashBalance },
+    { name: 'Saldo Digital', saldo: digitalBalance },
+    { name: 'Sisa Kas Likuid', saldo: liquidBalance },
+    { name: 'Tabungan (SeaBank)', saldo: seaBankBalance },
+    { name: 'Total Aset', saldo: totalAccountBalance },
+  ];
+
+  const categoryMax = Math.max(0, ...categoryExpenseData.map((d) => d.total));
+  const categoryScale = computeNiceAxisScale([0, Math.round(categoryMax * 1.25)]);
+  const accountMax = Math.max(0, ...cashDigitalChartData.map((d) => d.saldo));
+  const accountScale = computeNiceAxisScale([0, Math.round(accountMax * 1.15)]);
+
+  return (
+    <div className="space-y-6">
+      {includeTopRow && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          <TrendChartCard />
+          <MoneyActivityChartCard />
+        </div>
+      )}
 
       {/* Row 2: Pengeluaran per Kategori (Horizontal Bar) + Metode Pembayaran (Donut) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         <ChartCard
           title="Pengeluaran per Kategori"
           subtitle="Diurutkan dari pengeluaran terbesar ke terkecil"
@@ -1064,7 +1095,7 @@ export const DashboardCharts: React.FC = () => {
       </div>
 
       {/* Row 3: Kebutuhan vs Keinginan (Donut) + Uang Tunai vs Digital & Tabungan */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         <ChartCard
           title="Kebutuhan vs Keinginan"
           subtitle="Proporsi alokasi pengeluaran kebutuhan dan keinginan"

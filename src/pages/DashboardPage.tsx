@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
@@ -23,26 +23,25 @@ import { DashboardCharts } from '../components/DashboardCharts';
 import { ExportDataButton } from '../components/ExportDataButton';
 import { ImportModal } from '../components/ImportModal';
 import { KpiCard } from '../components/KpiCard';
+import { PrintableReport } from '../components/PrintableReport';
 import { TransactionFormModal } from '../components/TransactionForm';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
-import { AiAnalysisResult } from '../types/finance';
+import { buildFallbackAiAnalysis } from '../services/aiService';
+import {
+  formatCategoryLabel,
+  normalizePaymentMethod,
+  rebalanceLiquidBalances,
+} from '../services/importService';
 import { formatDateShort, formatMoney, getMonthLabel } from '../utils/formatMoney';
+import { computeAiHealthScore, computeManualHealthScore } from '../utils/calculations';
 import {
   getHealthScoreBarClass,
   getHealthScoreTextClass,
   getJenisBadgeClass,
 } from '../utils/semanticColors';
 
-interface DashboardPageProps {
-  onOpenAiModal: () => void;
-  latestAiAnalysis: AiAnalysisResult | null;
-}
-
-export const DashboardPage: React.FC<DashboardPageProps> = ({
-  onOpenAiModal,
-  latestAiAnalysis,
-}) => {
+export const DashboardPage: React.FC = () => {
   const {
     transactions,
     selectedPeriod,
@@ -52,45 +51,256 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     cashBalance,
     seaBankBalance,
     digitalBalance,
-    liquidBalance,
+    savingsGoals,
+    goalsProgress,
     activeSavingsTarget,
     activeSavingsCollected,
     activeSavingsPercentage,
+    categoryExpenseData,
     filteredTransactions,
     filteredTransactionsWithBalance,
     insights,
     optimization,
     prediction,
-    healthScore,
-    validationReport,
-    lastImportSummary,
-    resetAllData,
+    periodComparison,
   } = useFinance();
   const { showToast, confirmAction } = useToast();
   const navigate = useNavigate();
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [showNotifInfo, setShowNotifInfo] = useState(false);
+  const [showHealthScoreInfo, setShowHealthScoreInfo] = useState(false);
+  const healthInfoRef = useRef<HTMLDivElement>(null);
+  const notifInfoRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (healthInfoRef.current && !healthInfoRef.current.contains(e.target as Node)) {
+        setShowHealthScoreInfo(false);
+      }
+      if (notifInfoRef.current && !notifInfoRef.current.contains(e.target as Node)) {
+        setShowNotifInfo(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowHealthScoreInfo(false);
+        setShowNotifInfo(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
+
+  // Financial Health Score mode & sliders with session persistence
+  const [healthMode, setHealthMode] = useState<'manual' | 'ai'>(() => {
+    const saved = sessionStorage.getItem('finance_health_mode');
+    return saved === 'ai' ? 'ai' : 'manual';
+  });
+
+  const [manualMaxWants, setManualMaxWants] = useState<number>(() => {
+    const saved = sessionStorage.getItem('finance_manual_max_wants');
+    return saved ? Math.min(50, Math.max(10, Number(saved))) : 30;
+  });
+
+  const [manualMinSavings, setManualMinSavings] = useState<number>(() => {
+    const saved = sessionStorage.getItem('finance_manual_min_savings');
+    return saved ? Math.min(50, Math.max(5, Number(saved))) : 20;
+  });
+
+  const handleHealthModeChange = (mode: 'manual' | 'ai') => {
+    setHealthMode(mode);
+    sessionStorage.setItem('finance_health_mode', mode);
+  };
+
+  const handleMaxWantsChange = (val: number) => {
+    setManualMaxWants(val);
+    sessionStorage.setItem('finance_manual_max_wants', String(val));
+  };
+
+  const handleMinSavingsChange = (val: number) => {
+    setManualMinSavings(val);
+    sessionStorage.setItem('finance_manual_min_savings', String(val));
+  };
+
+  const balancedBalances = useMemo(
+    () =>
+      rebalanceLiquidBalances({
+        cashBalance,
+        digitalBalance,
+        seaBankBalance,
+        netCashflow: kpi.balance,
+      }),
+    [cashBalance, digitalBalance, seaBankBalance, kpi.balance]
+  );
+
+  const actualSavedTotal = Math.max(activeSavingsCollected, balancedBalances.seaBankBalance);
+
+  const manualHealthScore = useMemo(
+    () =>
+      computeManualHealthScore({
+        transactions: filteredTransactions,
+        kpi,
+        savingsPercentage: activeSavingsPercentage,
+        maxWantsPercentage: manualMaxWants,
+        minSavingsPercentage: manualMinSavings,
+        totalTarget: activeSavingsTarget,
+        totalSaved: actualSavedTotal,
+      }),
+    [
+      filteredTransactions,
+      kpi,
+      activeSavingsPercentage,
+      manualMaxWants,
+      manualMinSavings,
+      activeSavingsTarget,
+      actualSavedTotal,
+    ]
+  );
+
+  const aiHealthScore = useMemo(
+    () =>
+      computeAiHealthScore({
+        transactions: filteredTransactions,
+        kpi,
+        savingsPercentage: activeSavingsPercentage,
+        totalTarget: activeSavingsTarget,
+        totalSaved: actualSavedTotal,
+        prediction,
+        periodComparison,
+      }),
+    [
+      filteredTransactions,
+      kpi,
+      activeSavingsPercentage,
+      activeSavingsTarget,
+      actualSavedTotal,
+      prediction,
+      periodComparison,
+    ]
+  );
+
+  const currentHealthScore = healthMode === 'manual' ? manualHealthScore : aiHealthScore;
+  const savingsCardTitle =
+    savingsGoals.length >= 2
+      ? `Target Tabungan (${getMonthLabel(selectedPeriod)})`
+      : 'Target Tabungan';
 
   const recentTransactions = [...filteredTransactionsWithBalance].reverse().slice(0, 6);
 
-  const handleResetAllData = async () => {
-    const ok = await confirmAction({
-      title: 'Reset semua data?',
-      message:
-        'Semua transaksi hasil import CSV/XLSX dan data transaksi yang tersimpan di aplikasi akan dihapus. Tindakan ini tidak dapat dibatalkan.',
-      confirmLabel: 'Reset Data',
-      cancelLabel: 'Batal',
-      destructive: true,
+  const maxSpendingLimit = kpi.totalIncome > 0 ? kpi.totalIncome * 0.9 : 5000000;
+  const spendingRatio = maxSpendingLimit > 0 ? (kpi.totalExpense / maxSpendingLimit) * 100 : 0;
+
+  const unifiedCategoryExpenseData = useMemo(() => {
+    const grouped = new Map<string, number>();
+    categoryExpenseData.forEach((item) => {
+      const label = formatCategoryLabel(item.kategori);
+      grouped.set(label, (grouped.get(label) || 0) + item.total);
     });
-    if (ok) {
-      resetAllData();
-      showToast({ type: 'success', title: 'Semua data berhasil dihapus.' });
-    }
-  };
+    return Array.from(grouped.entries())
+      .map(([kategori, total]) => ({ kategori, total }))
+      .sort((a, b) => b.total - a.total);
+  }, [categoryExpenseData]);
+
+  const smartSummary = useMemo(() => {
+    return buildFallbackAiAnalysis({
+      summary: {
+        periode: getMonthLabel(selectedPeriod),
+        totalPemasukan: kpi.totalIncome,
+        totalPengeluaran: kpi.totalExpense,
+        saldo: balancedBalances.liquidBalance + balancedBalances.seaBankBalance,
+        saldoAkun: {
+          cash: balancedBalances.cashBalance,
+          shopeePay: balancedBalances.digitalBalance,
+          seaBank: balancedBalances.seaBankBalance,
+        },
+        kategoriPengeluaran: unifiedCategoryExpenseData.slice(0, 8),
+        kebutuhanNominal: kpi.needsExpense,
+        keinginanNominal: kpi.wantsExpense,
+        perluDitinjauNominal: kpi.reviewExpense,
+        kebutuhanPersen: kpi.needsPercentage,
+        keinginanPersen: kpi.wantsPercentage,
+        perluDitinjauPersen: kpi.reviewPercentage,
+        targetTabungan: activeSavingsTarget,
+        pencapaianTabungan: activeSavingsCollected,
+        tingkatKeyakinanPrediksi: prediction.confidenceLevel,
+        asumsiPrediksi: prediction.assumptions,
+        rentangPrediksi: {
+          pemasukanMin: prediction.incomeRange.min,
+          pemasukanMax: prediction.incomeRange.max,
+          pengeluaranMin: prediction.expenseRange.min,
+          pengeluaranMax: prediction.expenseRange.max,
+          saldoMin: prediction.balanceRange.min,
+          saldoMax: prediction.balanceRange.max,
+        },
+        trenBulanan: prediction.history.map((h) => ({
+          periode: h.periodLabel,
+          pemasukan: h.income,
+          pengeluaran: h.expense,
+          saldo: h.balance,
+          parsial: h.isPartial,
+          tanggalTerakhir: h.latestDate,
+        })),
+      },
+      insights,
+      optimization,
+      prediction,
+    });
+  }, [
+    selectedPeriod,
+    kpi,
+    balancedBalances,
+    unifiedCategoryExpenseData,
+    activeSavingsTarget,
+    activeSavingsCollected,
+    prediction,
+    insights,
+    optimization,
+  ]);
 
   return (
     <div className="space-y-6">
+      {spendingRatio >= 80 && (
+        <div
+          ref={notifInfoRef}
+          className={`flex flex-col gap-2 rounded-2xl border p-4 text-xs sm:text-sm ${
+            spendingRatio >= 100
+              ? 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+              : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="h-5 w-5 shrink-0" />
+              <span>
+                <strong>Notif Max Pengeluaran:</strong>{' '}
+                {spendingRatio >= 100
+                  ? `Pengeluaran (${formatMoney(kpi.totalExpense)}) telah melewati batas maksimal belanja (${formatMoney(maxSpendingLimit)})!`
+                  : `Pengeluaran telah mencapai ${Math.round(spendingRatio)}% dari batas maksimal belanja (${formatMoney(maxSpendingLimit)}).`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowNotifInfo(!showNotifInfo)}
+              aria-label="Cara Kerja Peringatan Pengeluaran"
+              className="h-6 w-6 rounded-full border border-current/40 hover:bg-black/10 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              ?
+            </button>
+          </div>
+          {showNotifInfo && (
+            <div className="pt-2 border-t border-current/20 text-xs leading-relaxed opacity-95">
+              Peringatan ini muncul karena total pengeluaran Anda sudah melewati batas aman 90% dari total pemasukan (Rumus: Batas Aman = 90% × Total Pemasukan), sehingga ruang tabungan minimal 10% terpakai.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Toolbar: Brand Title, Period Filter & Primary Actions */}
       <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -142,55 +352,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             filePrefix={`finance-insight-${selectedPeriod}`}
           />
 
-          <button
-            type="button"
-            onClick={handleResetAllData}
-            disabled={transactions.length === 0}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-600 dark:text-rose-400/90 hover:bg-rose-500/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
-          >
-            <Trash2 className="h-4 w-4" />
-            <span>Reset Data</span>
-          </button>
+          <PrintableReport
+            healthMode={healthMode}
+            activeHealthScore={currentHealthScore}
+            manualMaxWants={manualMaxWants}
+            manualMinSavings={manualMinSavings}
+          />
         </div>
       </section>
 
-      {/* Latest Import Summary Strip (Single Compact Line) */}
-      {lastImportSummary && transactions.length > 0 && (
-        <section className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] px-4 py-2.5 flex items-center justify-between gap-3 text-xs overflow-x-auto">
-          <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400 whitespace-nowrap min-w-0">
-            <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA] truncate max-w-[200px] sm:max-w-xs">
-              Import: {lastImportSummary.fileName}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-num tabular-nums">
-              {lastImportSummary.importedCount}/{lastImportSummary.totalRowsRead} baris
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-num tabular-nums">
-              {formatDateShort(lastImportSummary.earliestDate)} – {formatDateShort(lastImportSummary.latestDate)}
-            </span>
-            {lastImportSummary.perMonthCounts.length > 0 && (
-              <>
-                <span aria-hidden="true" className="hidden md:inline">·</span>
-                <span className="hidden md:inline font-mono-num tabular-nums">
-                  {lastImportSummary.perMonthCounts
-                    .map((m) => `${m.periodLabel.split(' ')[0].slice(0, 3)} ${m.count}`)
-                    .join(' / ')}
-                </span>
-              </>
-            )}
-          </div>
-          <span
-            className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono-num tabular-nums text-[11px] font-medium whitespace-nowrap shrink-0 ${
-              validationReport.allPassed
-                ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400/90'
-                : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300/90'
-            }`}
-          >
-            Validasi {validationReport.passedCount}/{validationReport.totalCount}
-          </span>
-        </section>
-      )}
+
 
       {/* Empty State Banner if zero transactions */}
       {filteredTransactions.length === 0 && (
@@ -240,8 +411,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         />
         <KpiCard
           title="Sisa Saldo"
-          value={formatMoney(liquidBalance)}
-          subtitle="Kas likuid aktif (Cash + ShopeePay)"
+          value={formatMoney(balancedBalances.liquidBalance)}
+          subtitle="Total kas tunai & digital"
           icon={Wallet}
           tone="accent"
         />
@@ -254,123 +425,609 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         />
         <KpiCard
           title="Uang Tunai"
-          value={formatMoney(cashBalance)}
-          subtitle="Akun tunai aktif"
+          value={formatMoney(balancedBalances.cashBalance)}
+          subtitle="Kas tunai aktif"
           icon={Wallet}
           tone="accent"
         />
         <KpiCard
           title="Saldo Digital"
-          value={formatMoney(digitalBalance)}
-          subtitle="Dompet digital aktif (ShopeePay)"
+          value={formatMoney(balancedBalances.digitalBalance)}
+          subtitle="Rekening & e-wallet aktif"
           icon={CreditCard}
           tone="accent"
         />
         <KpiCard
           title="Total Tabungan"
-          value={formatMoney(seaBankBalance)}
-          subtitle="Akumulasi tabungan kumulatif (SeaBank)"
+          value={formatMoney(balancedBalances.seaBankBalance)}
+          subtitle="Akumulasi dana tabungan"
           icon={Banknote}
           tone="warning"
         />
-        <KpiCard
-          title="Target Tabungan"
-          value={formatMoney(activeSavingsTarget)}
-          subtitle={`${activeSavingsPercentage}% tercapai`}
-          icon={Target}
-          tone="warning"
-        />
+        {activeSavingsTarget === 0 ? (
+          <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 sm:p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400 truncate">
+                Target Tabungan
+              </span>
+              <Target className="h-4 w-4 shrink-0 text-amber-500/80 dark:text-amber-400/80" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-mono-num tabular-nums text-lg sm:text-xl font-bold tracking-tight truncate text-amber-600 dark:text-amber-400">
+                Rp0
+              </p>
+              <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+                <span className="text-zinc-500 dark:text-zinc-400 truncate">
+                  Belum ada target
+                </span>
+                <Link
+                  to="/savings"
+                  className="font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                >
+                  + Buat Target
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <KpiCard
+            title="Target Tabungan"
+            value={formatMoney(activeSavingsTarget)}
+            subtitle={`${activeSavingsPercentage}% tercapai`}
+            icon={Target}
+            tone="warning"
+          />
+        )}
       </section>
 
-      {/* Financial Health Score + Savings Goal Bar */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
+      {/* Row 1: Financial Health Score & Target Tabungan */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+        <div className="h-full rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-                Financial Health Score
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Dihitung dari saldo, pengendalian belanja, kebutuhan vs keinginan, dan target tabungan
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  Financial Health Score
+                </h3>
+                <div className="inline-flex items-center rounded-lg bg-zinc-100 dark:bg-white/[0.08] p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => handleHealthModeChange('manual')}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      healthMode === 'manual'
+                        ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-[#FAFAFA] shadow-xs font-semibold'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    Manual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleHealthModeChange('ai')}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      healthMode === 'ai'
+                        ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-[#FAFAFA] shadow-xs font-semibold'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    Bantuan AI
+                  </button>
+                </div>
+
+                <div ref={healthInfoRef} className="relative inline-block">
+                  <button
+                    type="button"
+                    onClick={() => setShowHealthScoreInfo(!showHealthScoreInfo)}
+                    aria-label="Penjelasan Mode Skor Kesehatan"
+                    title="Penjelasan Mode Skor Kesehatan"
+                    className="w-5 h-5 rounded-full border border-zinc-300 dark:border-zinc-700 text-[11px] font-bold flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer"
+                  >
+                    ?
+                  </button>
+                  {showHealthScoreInfo && (
+                    <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-72 sm:w-80 z-30 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl text-xs space-y-2">
+                      <div>
+                        <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
+                          Mode Manual:
+                        </strong>
+                        <p className="text-zinc-600 dark:text-zinc-400 text-[11px] leading-relaxed">
+                          Skor dihitung berdasarkan standar batas belanja & target tabungan yang Anda atur sendiri.
+                        </p>
+                      </div>
+                      <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                        <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
+                          Mode Bantuan AI:
+                        </strong>
+                        <p className="text-zinc-600 dark:text-zinc-400 text-[11px] leading-relaxed">
+                          Sistem otomatis menilai kesehatan keuangan Anda berdasarkan tren naik-turun pengeluaran, prediksi bulan depan, dan kecepatan mencapai target tabungan.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {healthMode === 'ai' && aiHealthScore.isLimitedData && (
+                  <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                    Skor berdasarkan data terbatas
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                {healthMode === 'manual'
+                  ? 'Kustomisasi standar toleransi belanja keinginan dan target tabungan pribadi Anda.'
+                  : 'Evaluasi cerdas berbasis data historis transaksi, tren belanja MoM, dan proyeksi kas.'}
               </p>
             </div>
+
             <div className="text-right shrink-0">
-              <span className={`font-mono-num tabular-nums text-2xl font-bold ${getHealthScoreTextClass(healthScore.score)}`}>
-                {healthScore.score}/100
+              <span
+                className={`font-mono-num tabular-nums text-2xl font-bold ${getHealthScoreTextClass(
+                  currentHealthScore.score
+                )}`}
+              >
+                {currentHealthScore.score}/100
               </span>
-              <span className={`block text-xs font-semibold ${getHealthScoreTextClass(healthScore.score)}`}>
-                {healthScore.label}
+              <span
+                className={`block text-xs font-semibold ${getHealthScoreTextClass(
+                  currentHealthScore.score
+                )}`}
+              >
+                {currentHealthScore.label}
               </span>
             </div>
           </div>
 
           <div className="h-2 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-300 ${getHealthScoreBarClass(healthScore.score)}`}
-              style={{ width: `${healthScore.score}%` }}
+              className={`h-full rounded-full transition-all duration-300 ${getHealthScoreBarClass(
+                currentHealthScore.score
+              )}`}
+              style={{ width: `${currentHealthScore.score}%` }}
             />
           </div>
 
+          {/* Sub-scores (4 items) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-            {healthScore.factors.slice(0, 4).map((f) => (
+            {currentHealthScore.factors.map((f) => (
               <div
                 key={f.label}
-                className="flex items-center justify-between gap-2 text-zinc-500 dark:text-zinc-400"
+                className="flex items-center justify-between gap-2 p-2 rounded-lg border border-zinc-100 dark:border-white/[0.04] bg-zinc-50/50 dark:bg-white/[0.02]"
               >
-                <span className="truncate">{f.label}</span>
-                <span className="font-mono-num tabular-nums font-semibold text-zinc-900 dark:text-[#FAFAFA] shrink-0">
+                <div className="min-w-0">
+                  <span className="font-medium text-zinc-800 dark:text-zinc-200 block truncate">
+                    {f.label}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {f.detail}
+                  </span>
+                </div>
+                <span className="font-mono-num tabular-nums font-bold text-zinc-900 dark:text-[#FAFAFA] shrink-0">
                   {f.score}/{f.maxScore}
                 </span>
               </div>
             ))}
           </div>
+
+          {/* Manual Sliders */}
+          {healthMode === 'manual' && (
+            <div className="pt-3 border-t border-zinc-100 dark:border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  Atur Standar Sehat Anda
+                </span>
+                <span className="text-[11px] text-zinc-400">Tersimpan otomatis</span>
+              </div>
+
+              <div className="space-y-3 bg-zinc-50 dark:bg-[#18181B] p-3 rounded-xl border border-zinc-200 dark:border-white/[0.08]">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-600 dark:text-zinc-400">
+                      Batas Maksimal Keinginan:
+                    </span>
+                    <strong className="font-mono-num text-zinc-900 dark:text-[#FAFAFA]">
+                      {manualMaxWants}%
+                    </strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={50}
+                    step={1}
+                    value={manualMaxWants}
+                    onChange={(e) => handleMaxWantsChange(Number(e.target.value))}
+                    className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[10px] text-zinc-400">
+                    <span>10% (Ketat)</span>
+                    <span>30% (Default)</span>
+                    <span>50% (Longgar)</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-600 dark:text-zinc-400">
+                      Target Minimal Tabungan:
+                    </span>
+                    <strong className="font-mono-num text-zinc-900 dark:text-[#FAFAFA]">
+                      {manualMinSavings}%
+                    </strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={50}
+                    step={1}
+                    value={manualMinSavings}
+                    onChange={(e) => handleMinSavingsChange(Number(e.target.value))}
+                    className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[10px] text-zinc-400">
+                    <span>5% (Ringan)</span>
+                    <span>20% (Default)</span>
+                    <span>50% (Agresif)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* AI 1-Sentence Analysis */}
+          {healthMode === 'ai' && (
+            <div className="pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 flex items-start gap-2.5">
+                <Bot className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide block">
+                    Analisis Singkat AI
+                  </span>
+                  <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                    {aiHealthScore.aiAnalysis}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-                Target Tabungan ({getMonthLabel(selectedPeriod)})
-              </h3>
-              <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600 dark:text-amber-400">
-                {formatMoney(activeSavingsCollected)}{' '}
-                <span className="text-zinc-500 dark:text-zinc-400 font-normal">
-                  / {formatMoney(activeSavingsTarget)}
-                </span>
-              </p>
-            </div>
-            <Link
-              to="/savings"
-              className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
-            >
-              Kelola Target
-            </Link>
-          </div>
+        <div className="h-full rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+          {goalsProgress.length === 0 ? (
+            <div className="flex-1 flex flex-col justify-between gap-4">
+              <div className="flex items-center justify-between gap-4">
+                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  {savingsCardTitle}
+                </h3>
+                <Link
+                  to="/savings"
+                  className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                >
+                  Kelola Target
+                </Link>
+              </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-zinc-500 dark:text-zinc-400">Progress Pencapaian</span>
-              <span
-                className={`font-mono-num tabular-nums ${
-                  activeSavingsPercentage >= 100
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              >
-                {activeSavingsPercentage}% tercapai
-              </span>
+              <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 dark:border-white/[0.1] bg-zinc-50/70 dark:bg-[#18181B] px-4 py-8 text-center space-y-3">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <Banknote className="h-5 w-5" />
+                </div>
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 max-w-sm mx-auto leading-relaxed">
+                  Belum ada target tabungan. Buat target untuk memantau progres tabunganmu.
+                </p>
+                <div className="pt-1">
+                  <Link
+                    to="/savings"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-xs font-semibold transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Buat Target</span>
+                  </Link>
+                </div>
+              </div>
             </div>
-            <div className="h-2.5 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  activeSavingsPercentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-                style={{ width: `${activeSavingsPercentage}%` }}
-              />
-            </div>
-          </div>
+          ) : goalsProgress.length === 1 ? (
+            (() => {
+              const singleGoal = goalsProgress[0];
+              const isReached = singleGoal.collectedAmount >= singleGoal.targetAmount;
+              const remainingOrSurplus = isReached
+                ? singleGoal.collectedAmount - singleGoal.targetAmount
+                : singleGoal.shortfall;
 
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              const shortfall = singleGoal.shortfall;
+              const avgMonthlySaved = singleGoal.collectedAmount > 0 ? singleGoal.collectedAmount : 150000;
+              const monthsActual = avgMonthlySaved > 0 ? Math.ceil(shortfall / avgMonthlySaved) : 999;
+              const futureDate = new Date();
+              if (monthsActual !== 999) futureDate.setMonth(futureDate.getMonth() + monthsActual);
+              const mNames = [
+                'Januari',
+                'Februari',
+                'Maret',
+                'April',
+                'Mei',
+                'Juni',
+                'Juli',
+                'Agustus',
+                'September',
+                'Oktober',
+                'November',
+                'Desember',
+              ];
+              const futureDateStr = `${mNames[futureDate.getMonth()]} ${futureDate.getFullYear()}`;
+              const hasDeadline = Boolean(singleGoal.targetDate && singleGoal.targetDate.trim() !== '');
+              const targetDateObj = hasDeadline ? new Date(singleGoal.targetDate) : null;
+              const isOnTrack = !hasDeadline || (targetDateObj ? futureDate <= targetDateObj : true) || shortfall <= 0;
+              const estimateText =
+                shortfall <= 0
+                  ? 'Target tabungan sudah tercapai!'
+                  : monthsActual !== 999
+                    ? `Selesai ±${monthsActual} bln (${futureDateStr})`
+                    : 'Belum dapat diperkirakan';
+
+              const singleStatusBadgeClass =
+                singleGoal.status === 'Tercapai'
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400/90'
+                  : singleGoal.status === 'Berjalan'
+                    ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300/90'
+                    : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.04] text-zinc-600 dark:text-zinc-400';
+
+              return (
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                        {savingsCardTitle}
+                      </h3>
+                      <p className="mt-1 text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate">
+                        {singleGoal.name}
+                      </p>
+                      <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600 dark:text-amber-400">
+                        {formatMoney(singleGoal.collectedAmount)}{' '}
+                        <span className="text-zinc-500 dark:text-zinc-400 font-normal">
+                          / {formatMoney(singleGoal.targetAmount)}
+                        </span>
+                      </p>
+                    </div>
+                    <Link
+                      to="/savings"
+                      className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                    >
+                      Kelola Target
+                    </Link>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="text-zinc-500 dark:text-zinc-400">Progress Pencapaian</span>
+                      <span
+                        className={`font-mono-num tabular-nums ${
+                          singleGoal.percentage >= 100
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {singleGoal.percentage}% tercapai
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          singleGoal.percentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                        style={{ width: `${Math.min(100, singleGoal.percentage)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                        {isReached ? 'Surplus Target' : 'Sisa Kekurangan'}
+                      </span>
+                      <span
+                        className={`font-mono-num tabular-nums text-sm font-bold block mt-0.5 ${
+                          isReached
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-zinc-900 dark:text-[#FAFAFA]'
+                        }`}
+                      >
+                        {isReached
+                          ? `+${formatMoney(remainingOrSurplus)}`
+                          : formatMoney(remainingOrSurplus)}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                        Akumulasi dana tabungan
+                      </span>
+                      <span className="font-mono-num tabular-nums text-sm font-bold text-amber-600 dark:text-amber-400 block mt-0.5">
+                        {formatMoney(balancedBalances.seaBankBalance)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/40 dark:bg-white/[0.02] p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                        Detail Target Aktif
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${singleStatusBadgeClass}`}
+                      >
+                        {singleGoal.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-zinc-500 dark:text-zinc-400">
+                        Batas tanggal:{' '}
+                        <strong className="text-zinc-800 dark:text-zinc-200 font-medium">
+                          {hasDeadline ? formatDateShort(singleGoal.targetDate) : 'Tanpa batas waktu (Fleksibel)'}
+                        </strong>
+                      </span>
+                      <Link
+                        to="/savings"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1 text-[11px] font-semibold text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>Catat Setoran</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#18181B] p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                        Estimasi Selesai
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          !hasDeadline
+                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                            : isOnTrack
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {!hasDeadline ? 'Fleksibel' : isOnTrack ? 'Tepat Waktu' : 'Berisiko Terlambat'}
+                      </span>
+                    </div>
+                    <p className="text-zinc-600 dark:text-zinc-400">
+                      {estimateText}
+                      {hasDeadline
+                        ? ` · Target tgl ${formatDateShort(singleGoal.targetDate)}`
+                        : ' · Tanpa batas waktu (Fleksibel)'}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="flex-1 flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                      {savingsCardTitle}
+                    </h3>
+                    <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600 dark:text-amber-400">
+                      {formatMoney(activeSavingsCollected)}{' '}
+                      <span className="text-zinc-500 dark:text-zinc-400 font-normal">
+                        / {formatMoney(activeSavingsTarget)}
+                      </span>
+                    </p>
+                  </div>
+                  <Link
+                    to="/savings"
+                    className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Kelola Target
+                  </Link>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span className="text-zinc-500 dark:text-zinc-400">Progress Pencapaian</span>
+                    <span
+                      className={`font-mono-num tabular-nums ${
+                        activeSavingsPercentage >= 100
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {activeSavingsPercentage}% tercapai
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        activeSavingsPercentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${Math.min(100, activeSavingsPercentage)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                      {activeSavingsCollected >= activeSavingsTarget
+                        ? 'Surplus Target'
+                        : 'Sisa Kekurangan'}
+                    </span>
+                    <span
+                      className={`font-mono-num tabular-nums text-sm font-bold block mt-0.5 ${
+                        activeSavingsCollected >= activeSavingsTarget
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-zinc-900 dark:text-[#FAFAFA]'
+                      }`}
+                    >
+                      {activeSavingsCollected >= activeSavingsTarget
+                        ? `+${formatMoney(activeSavingsCollected - activeSavingsTarget)}`
+                        : formatMoney(Math.max(0, activeSavingsTarget - activeSavingsCollected))}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                      Akumulasi dana tabungan
+                    </span>
+                    <span className="font-mono-num tabular-nums text-sm font-bold text-amber-600 dark:text-amber-400 block mt-0.5">
+                      {formatMoney(balancedBalances.seaBankBalance)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                    Daftar Target Aktif
+                  </span>
+                  <span className="text-[11px] text-zinc-400">{goalsProgress.length} target</span>
+                </div>
+                <div className="max-h-60 overflow-y-auto space-y-2 pr-0.5">
+                  {goalsProgress.map((g) => (
+                    <div
+                      key={g.id}
+                      className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/40 dark:bg-white/[0.02] p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-zinc-900 dark:text-[#FAFAFA] truncate">
+                          {g.name}
+                        </span>
+                        <span
+                          className={`font-mono-num tabular-nums text-[11px] font-semibold shrink-0 ${
+                            g.percentage >= 100
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {g.percentage}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-zinc-200/70 dark:bg-white/[0.08] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            g.percentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
+                          }`}
+                          style={{ width: `${Math.min(100, g.percentage)}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
+                        <span className="font-mono-num">
+                          {formatMoney(g.collectedAmount)} / {formatMoney(g.targetAmount)}
+                        </span>
+                        <span>
+                          {g.targetDate ? formatDateShort(g.targetDate) : 'Fleksibel'} · {g.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
             Alokasi tabungan otomatis dihitung dari transaksi kategori{' '}
             <strong className="text-amber-600 dark:text-amber-400">tabungan</strong> pada periode terkait.
           </p>
@@ -527,20 +1184,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenAiModal}
-            className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3 py-2 text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
-          >
-            <Bot className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-            <span>Tanya AI: Prediksi & Optimasi</span>
-          </button>
         </div>
       </section>
 
-      {/* AI Result Card if user ran AI */}
-      {latestAiAnalysis && <AiResultCard analysis={latestAiAnalysis} />}
+      {/* Ringkasan & Rekomendasi Pintar Card */}
+      <AiResultCard analysis={smartSummary} />
 
       {/* Recent Transactions */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
@@ -593,7 +1241,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                      {formatDateShort(tx.tanggal)} · {tx.kategori} · {tx.metode} · {tx.akun}
+                      {formatDateShort(tx.tanggal)} · {formatCategoryLabel(tx.kategori)} ·{' '}
+                      {normalizePaymentMethod(tx.metode)} · {tx.akun}
                     </p>
                   </div>
                   <div className="text-right shrink-0">

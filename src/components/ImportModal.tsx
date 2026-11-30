@@ -38,6 +38,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
   const [parsedResult, setParsedResult] = useState<ParsedImportResult | null>(null);
   const [replaceExisting, setReplaceExisting] = useState(true);
   const [completedSummary, setCompletedSummary] = useState<ImportSummary | null>(null);
+  const [showBalancingModal, setShowBalancingModal] = useState(false);
+  const [balancingStep, setBalancingStep] = useState<'cashflow' | 'savings'>('cashflow');
+  const [pendingBalancingChoice, setPendingBalancingChoice] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -47,68 +50,87 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
     setParsedResult(null);
     setReplaceExisting(true);
     setCompletedSummary(null);
+    setShowBalancingModal(false);
+    setBalancingStep('cashflow');
+    setPendingBalancingChoice(false);
     setGoogleSheetsUrl('');
     setLoadingStep('idle');
     setParsing(false);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    try {
+      const file = e.target.files?.[0];
+      if (!file) return;
 
-    setParsing(true);
-    setLoadingStep('parsing');
-    setParseError('');
-    setCompletedSummary(null);
-    setFileName(file.name);
+      setParsing(true);
+      setLoadingStep('parsing');
+      setParseError('');
+      setCompletedSummary(null);
+      setFileName(file.name);
 
-    const result = await parseImportFile(file, transactions);
-    setParsing(false);
-    setLoadingStep('idle');
+      const result = await parseImportFile(file, transactions || []);
+      setParsing(false);
+      setLoadingStep('idle');
 
-    if (result.error) {
-      setParseError(result.error);
-      setParsedResult(null);
-      showToast({ type: 'error', title: 'Import gagal', description: result.error });
-    } else {
-      setParsedResult(result);
+      if (result?.error) {
+        setParseError(result.error);
+        setParsedResult(null);
+        showToast({ type: 'error', title: 'Import gagal', description: result.error });
+      } else {
+        setParsedResult(result);
+      }
+    } catch (err: any) {
+      setParsing(false);
+      setLoadingStep('idle');
+      const errMessage = err?.message || 'Gagal membaca file. Pastikan format file valid.';
+      setParseError(errMessage);
+      showToast({ type: 'error', title: 'Terjadi kesalahan', description: errMessage });
+    } finally {
+      if (e?.target) e.target.value = '';
     }
-
-    e.target.value = '';
   };
 
   const handleFetchGoogleSheet = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const url = googleSheetsUrl.trim();
-    if (!url) {
-      const msg = 'Link Google Sheets tidak valid. Pastikan menyalin URL lengkap dari browser.';
-      setParseError(msg);
-      showToast({ type: 'error', title: 'URL kosong', description: msg });
-      return;
-    }
+    try {
+      const url = googleSheetsUrl?.trim() || '';
+      if (!url) {
+        const msg = 'Link Google Sheets tidak valid. Pastikan menyalin URL lengkap dari browser.';
+        setParseError(msg);
+        showToast({ type: 'error', title: 'URL kosong', description: msg });
+        return;
+      }
 
-    setParsing(true);
-    setLoadingStep('fetching');
-    setParseError('');
-    setCompletedSummary(null);
-    setParsedResult(null);
-
-    const result = await parseGoogleSheetUrl(url, transactions);
-    setParsing(false);
-    setLoadingStep('idle');
-
-    if (result.error) {
-      setParseError(result.error);
+      setParsing(true);
+      setLoadingStep('fetching');
+      setParseError('');
+      setCompletedSummary(null);
       setParsedResult(null);
-      showToast({ type: 'error', title: 'Import gagal', description: result.error });
-    } else {
-      setFileName(result.fileName);
-      setParsedResult(result);
-      showToast({
-        type: 'success',
-        title: 'Google Sheets berhasil dimuat',
-        description: `${result.rows.length} transaksi siap ditinjau.`,
-      });
+
+      const result = await parseGoogleSheetUrl(url, transactions || []);
+      setParsing(false);
+      setLoadingStep('idle');
+
+      if (result?.error) {
+        setParseError(result.error);
+        setParsedResult(null);
+        showToast({ type: 'error', title: 'Import gagal', description: result.error });
+      } else {
+        setFileName(result?.fileName || 'Google Sheets');
+        setParsedResult(result);
+        showToast({
+          type: 'success',
+          title: 'Google Sheets berhasil dimuat',
+          description: `${result?.rows?.length || 0} transaksi siap ditinjau.`,
+        });
+      }
+    } catch (err: any) {
+      setParsing(false);
+      setLoadingStep('idle');
+      const errMessage = err?.message || 'Gagal mengambil data dari Google Sheets. Pastikan izin akses sudah "Siapa saja yang memiliki link".';
+      setParseError(errMessage);
+      showToast({ type: 'error', title: 'Gagal mengambil Google Sheets', description: errMessage });
     }
   };
 
@@ -144,11 +166,25 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
       });
       return;
     }
+    setBalancingStep('cashflow');
+    setShowBalancingModal(true);
+  };
+
+  const handleSelectCashflowMode = (applyBalancing: boolean) => {
+    setPendingBalancingChoice(applyBalancing);
+    setBalancingStep('savings');
+  };
+
+  const executeImport = (applyBalancing: boolean, savingsMode: 'auto' | 'manual') => {
+    setShowBalancingModal(false);
+    setBalancingStep('cashflow');
+    if (!parsedResult || readyRows.length === 0) return;
 
     const summary = buildImportSummary({
       parsed: parsedResult,
       importedRows: readyRows,
       skippedDuplicateCount,
+      balanceMode: applyBalancing ? 'auto' : 'pure',
     });
 
     const importedCount = bulkImportTransactions(
@@ -163,12 +199,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
         keterangan: r.keterangan,
         jenisPengeluaran: r.jenisPengeluaran,
         bulan: r.bulan,
-        importedSaldo: r.importedSaldo,
+        importedSaldo: applyBalancing ? r.importedSaldo : undefined,
         transferId: r.transferId,
       })),
       {
         replaceExisting: transactions.length > 0 ? replaceExisting : true,
         summary,
+        savingsMode,
+        balanceMode: applyBalancing ? 'auto' : 'pure',
       }
     );
 
@@ -177,7 +215,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
       type: 'success',
       title: 'Import berhasil',
       description: `${importedCount} transaksi dari ${parsedResult.fileName} berhasil diimport.${
-        skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} duplikat dilewati)` : ''
+        applyBalancing ? ' (Saldo balancing diterapkan)' : ''
       }`,
     });
   };
@@ -269,13 +307,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
                     </span>
                   </div>
                   <div>
-                    <span className="text-zinc-500 dark:text-zinc-400 block">Saldo ShopeePay</span>
+                    <span className="text-zinc-500 dark:text-zinc-400 block">Saldo Digital</span>
                     <span className="font-mono-num tabular-nums font-semibold text-zinc-900 dark:text-[#FAFAFA]">
-                      {formatMoney(completedSummary.shopeePayBalance)}
+                      {formatMoney(completedSummary.digitalBalance)}
                     </span>
                   </div>
                   <div>
-                    <span className="text-zinc-500 dark:text-zinc-400 block">Saldo SeaBank</span>
+                    <span className="text-zinc-500 dark:text-zinc-400 block">Saldo Bank & Tabungan</span>
                     <span className="font-mono-num tabular-nums font-semibold text-zinc-900 dark:text-[#FAFAFA]">
                       {formatMoney(completedSummary.seaBankBalance)}
                     </span>
@@ -578,13 +616,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
                           </strong>
                         </span>
                         <span>
-                          Saldo ShopeePay:{' '}
+                          Saldo Digital:{' '}
                           <strong className="font-mono-num tabular-nums text-zinc-900 dark:text-[#FAFAFA]">
-                            {formatMoney(liveSummary.shopeePayBalance)}
+                            {formatMoney(liveSummary.digitalBalance)}
                           </strong>
                         </span>
                         <span>
-                          Saldo SeaBank:{' '}
+                          Saldo Bank & Tabungan:{' '}
                           <strong className="font-mono-num tabular-nums text-zinc-900 dark:text-[#FAFAFA]">
                             {formatMoney(liveSummary.seaBankBalance)}
                           </strong>
@@ -795,6 +833,124 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
             </>
           )}
         </div>
+        {showBalancingModal && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181B] p-6 shadow-2xl space-y-4">
+              {balancingStep === 'cashflow' ? (
+                <>
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                      <AlertCircle className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                        Lakukan Saldo Balancing dari Sisa Saldo Campur?
+                      </h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Penyesuaian saldo akhir otomatis
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                    Sistem mendeteksi selisih antara total arus kas transaksi dengan sisa saldo akhir. Apakah Anda ingin menyesuaikan (balancing) saldo awal/sisa saldo akun secara otomatis?
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCashflowMode(true)}
+                      className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>Ya, Sesuaikan Saldo (Balancing)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCashflowMode(false)}
+                      className="flex-1 min-h-[42px] inline-flex items-center justify-center rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] px-4 py-2 text-xs sm:text-sm font-semibold text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    >
+                      Tidak, Arus Kas Murni
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        <FileSpreadsheet className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                          Target Tabungan
+                        </h3>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          Pilih metode pengaturan target tabungan setelah import
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => executeImport(pendingBalancingChoice, 'auto')}
+                      className="w-full text-left rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#121215] hover:border-zinc-400 dark:hover:border-white/30 hover:bg-zinc-100 dark:hover:bg-white/[0.06] p-3.5 transition-colors cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                          Otomatis Deteksi dari Excel (Auto-Detect)
+                        </span>
+                        {liveSummary?.detectedMonthlyGoals && liveSummary.detectedMonthlyGoals.length > 0 && (
+                          <span className="inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300/90 shrink-0">
+                            {liveSummary.detectedMonthlyGoals.length} bulan terdeteksi
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                        Otomatis membuat kartu target tabungan bulanan terpisah dari setiap bulan tabungan yang tercatat di file Excel Anda.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => executeImport(pendingBalancingChoice, 'manual')}
+                      className="w-full text-left rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#121215] hover:border-zinc-400 dark:hover:border-white/30 hover:bg-zinc-100 dark:hover:bg-white/[0.06] p-3.5 transition-colors cursor-pointer space-y-1"
+                    >
+                      <span className="block text-xs sm:text-sm font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                        Buat Manual Sendiri (Manual)
+                      </span>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                        Mengosongkan target tabungan saat import agar Anda dapat membuat dan mengatur target tabungan sendiri secara manual.
+                      </p>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setBalancingStep('cashflow')}
+                      className="text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      &larr; Kembali
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBalancingModal(false);
+                        setBalancingStep('cashflow');
+                      }}
+                      className="text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
