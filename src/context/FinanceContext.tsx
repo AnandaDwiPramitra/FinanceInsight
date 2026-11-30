@@ -1685,12 +1685,15 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
   }, [accounts, transactionsUpToPeriod, selectedPeriod, accountSummary, autoBalanceEnabled]);
 
+  // Saldo berjalan di daftar transaksi harus mulai dari JUMLAH saldo awal
+  // semua akun — bukan dari 0. Dulu, mode auto-balance memaksa mulai dari 0,
+  // sehingga saldo berjalan berakhir di arus bersih (mis. Rp28.084) padahal
+  // jumlah saldo akun adalah Rp50.000. Sekarang konsisten: saldo awal +
+  // arus = jumlah saldo akun.
   const totalManualInitialBalance = useMemo(
     () =>
-      autoBalanceEnabled
-        ? 0
-        : accountSummary.accountsWithBalance.reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0),
-    [accountSummary.accountsWithBalance, autoBalanceEnabled]
+      accountSummary.accountsWithBalance.reduce((sum, a) => sum + (Number(a.initialBalance) || 0), 0),
+    [accountSummary.accountsWithBalance]
   );
 
   const transactionsWithBalance = useMemo(
