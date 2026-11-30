@@ -34,7 +34,8 @@ export function isSavingsTransaction(
   return (
     kat === 'tabungan' ||
     jenis === 'tabungan' ||
-    ket.includes('tabungan seabank') ||
+    // Generik: jangan kunci ke satu bank. Akun tujuan tabungan ditentukan
+    // dari kolom Akun di file, bukan dari nama bank di keterangan.
     ket.includes('setor tabungan')
   );
 }
@@ -381,11 +382,13 @@ export function computeActualSavingsTotal(transactions: Transaction[]): number {
 
   // Hitung 1 kali per grup transferId tabungan (agar 2 baris sumber+tujuan tidak terhitung 2x)
   byTransferId.forEach((group) => {
-    const seaBankIn = group
-      .filter((g) => g.akun.toLowerCase().replace(/\s+/g, '') === 'seabank' && (Number(g.masuk) || 0) > 0)
+    // Generik: kaki masuk tabungan adalah akun non-tunai mana pun
+    // (SeaBank, BCA, DANA, dsb.), bukan hanya SeaBank.
+    const savingsIn = group
+      .filter((g) => g.akun.toLowerCase().replace(/\s+/g, '') !== 'cash' && (Number(g.masuk) || 0) > 0)
       .reduce((s, g) => s + (Number(g.masuk) || 0), 0);
-    if (seaBankIn > 0) {
-      total += seaBankIn;
+    if (savingsIn > 0) {
+      total += savingsIn;
     } else {
       const maxSingle = group.reduce(
         (m, g) => Math.max(m, Number(g.keluar) || 0, Number(g.masuk) || 0),
@@ -395,9 +398,10 @@ export function computeActualSavingsTotal(transactions: Transaction[]): number {
     }
   });
 
-  // Fallback untuk data lama tanpa transferId: pasangkan Cash keluar & SeaBank masuk pada tanggal+nominal sama
+  // Fallback untuk data lama tanpa transferId: pasangkan Cash keluar &
+  // masuk tabungan di akun non-tunai mana pun pada tanggal+nominal sama.
   const cashOutPairs = new Map<string, number>();
-  const seaBankInPairs = new Map<string, number>();
+  const savingsInPairs = new Map<string, number>();
 
   noTransferIdRows.forEach((t) => {
     const akunCompact = (t.akun || '').toLowerCase().replace(/\s+/g, '');
@@ -406,15 +410,15 @@ export function computeActualSavingsTotal(transactions: Transaction[]): number {
     if (akunCompact === 'cash' && keluar > 0) {
       const k = `${t.tanggal}|${keluar}`;
       cashOutPairs.set(k, (cashOutPairs.get(k) || 0) + 1);
-    } else if (akunCompact === 'seabank' && masuk > 0) {
+    } else if (akunCompact !== 'cash' && masuk > 0) {
       const k = `${t.tanggal}|${masuk}`;
-      seaBankInPairs.set(k, (seaBankInPairs.get(k) || 0) + 1);
+      savingsInPairs.set(k, (savingsInPairs.get(k) || 0) + 1);
     }
   });
 
   const skipCashCount = new Map<string, number>();
   cashOutPairs.forEach((cashCount, key) => {
-    const sbCount = seaBankInPairs.get(key) || 0;
+    const sbCount = savingsInPairs.get(key) || 0;
     const paired = Math.min(cashCount, sbCount);
     if (paired > 0) skipCashCount.set(key, paired);
   });
@@ -808,8 +812,11 @@ export function computeAccountBalances(
   return {
     accountsWithBalance,
     cashBalance,
-    shopeePayBalance: shopeePayBalance || digitalBalance,
-    seaBankBalance: seaBankBalance || bankBalance,
+    // JANGAN fallback ke digital/bank: kalau user tidak punya ShopeePay /
+    // SeaBank, saldonya harus 0, bukan saldo akun lain yang disalahlabeli.
+    // (Kasus eko.xlsx: hanya Cash + DANA, jadi keduanya 0.)
+    shopeePayBalance,
+    seaBankBalance,
     bankBalance,
     ewalletBalance,
     digitalBalance,

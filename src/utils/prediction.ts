@@ -108,6 +108,9 @@ export function computeMovingAveragePrediction(
     cash: accountBalances?.cash ?? 0,
     shopeePay: accountBalances?.shopeePay ?? 0,
     seaBank: accountBalances?.seaBank ?? 0,
+    digital:
+      accountBalances?.digital ??
+      (accountBalances?.shopeePay ?? 0) + (accountBalances?.seaBank ?? 0),
     total:
       accountBalances?.total ??
       (accountBalances?.cash ?? 0) +
@@ -119,13 +122,17 @@ export function computeMovingAveragePrediction(
   const partialMonths = history.filter((m) => m.isPartial);
   const fullMonthsCount = fullMonths.length;
 
-  if (history.length < 3) {
+  // TIDAK ADA LAGI batas minimal 3 bulan. Moving Average memakai jendela
+  // dinamis: 1 bulan -> MA 1 Bulan, 2 bulan -> MA 2 Bulan, >=3 -> MA 3 Bulan.
+  // Keyakinan menyesuaikan jumlah bulan, bukan memblokir prediksi.
+  // (eko.xlsx: 2 bulan — Okt & Nov 2026 — langsung dapat prediksi MA 2 Bulan.)
+  if (history.length === 0) {
     return {
       available: false,
       isLimited: true,
       confidenceLevel: 'Rendah',
-      confidenceReason: `Baru tersedia ${history.length} periode historis (${fullMonthsCount} bulan penuh). Keyakinan Rendah: minimal 3 bulan penuh diperlukan.`,
-      monthsCount: history.length,
+      confidenceReason: 'Belum ada periode historis sama sekali.',
+      monthsCount: 0,
       fullMonthsCount,
       history,
       predictedIncome: 0,
@@ -137,9 +144,9 @@ export function computeMovingAveragePrediction(
       balanceRange: { min: 0, max: 0 },
       currentAccounts,
       assumptions: [
-        'Dibutuhkan minimal 3 periode bulanan agar Moving Average 3 Bulan dapat dihitung tanpa angka buatan.',
+        'Belum ada data transaksi, jadi belum bisa dihitung rata-rata bergerak.',
       ],
-      note: 'Prediksi belum tersedia. Dibutuhkan minimal 3 periode data historis.',
+      note: 'Prediksi belum tersedia. Catat transaksi minimal 1 bulan dulu.',
     };
   }
 
@@ -222,8 +229,9 @@ export function computeMovingAveragePrediction(
     max: incomeMax - expenseMin,
   };
 
-  // Masukkan sisa saldo kas likuid berjalan (Uang Tunai + ShopeePay) sebagai penyangga (buffer)
-  const liquidBuffer = currentAccounts.cash + currentAccounts.shopeePay;
+  // Masukkan sisa saldo kas likuid berjalan (Uang Tunai + semua Saldo
+  // Digital, apa pun nama akunnya) sebagai penyangga (buffer)
+  const liquidBuffer = currentAccounts.cash + currentAccounts.digital;
   const projectedCashWithBuffer = liquidBuffer + predictedBalance;
   const worstCaseCashWithBuffer = liquidBuffer + balanceRange.min;
 
@@ -238,7 +246,7 @@ export function computeMovingAveragePrediction(
   const confidenceReason = partialLatest
     ? `Tingkat keyakinan Rendah karena data historis baru memiliki ${fullMonthsCount} bulan penuh (${fullInLast3.map((m) => m.periodLabel).join(', ')}) dan 1 bulan parsial (${partialLatest.periodLabel} tercatat s.d. tanggal ${partialLatest.latestDate}, ${partialLatest.daysRecorded}/${partialLatest.daysInMonth} hari).`
     : fullMonthsCount < 3
-      ? `Tingkat keyakinan ${confidenceLevel} karena baru tersedia ${fullMonthsCount} dari minimal 3 bulan penuh.`
+      ? `Tingkat keyakinan ${confidenceLevel} karena prediksi dihitung dari rata-rata ${Math.max(1, fullMonthsCount)} bulan penuh yang tersedia (${(fullInLast3.length > 0 ? fullInLast3 : last3).map((m) => m.periodLabel).join(', ')}). Tambah bulan data untuk menaikkan keyakinan.`
       : 'Menggunakan 3 bulan penuh data historis dengan cakupan transaksi lengkap.';
 
   const fullMonthNames =
@@ -250,7 +258,7 @@ export function computeMovingAveragePrediction(
       ? `${partialLatest.periodLabel} masih parsial (${partialLatest.daysRecorded}/${partialLatest.daysInMonth} hari, s.d. ${partialLatest.latestDate}) sehingga tidak diekstrapolasi linear (30/${partialLatest.daysRecorded}) agar biaya rutin tanggal 1 (${formatMoney(partialFixedExpense)}) tidak membengkak. Estimasi proporsional harian terpisah sebesar ${formatMoney(partialAdjustedProjection)}.`
       : 'Seluruh periode pada jendela MA 3 bulan merupakan bulan penuh.',
     `Skenario rentang bawah membandingkan pengeluaran maksimum bulan penuh (${formatMoney(expenseMax)}) terhadap pemasukan minimum bulan penuh (${formatMoney(incomeMin)}), bukan terhadap pemasukan bulan parsial.`,
-    `Sisa saldo kas likuid berjalan sebesar ${formatMoney(liquidBuffer)} (Uang Tunai ${formatMoney(currentAccounts.cash)} + ShopeePay ${formatMoney(currentAccounts.shopeePay)}) diperhitungkan sebagai penyangga (buffer) terhadap risiko defisit bulanan.`,
+    `Sisa saldo kas likuid berjalan sebesar ${formatMoney(liquidBuffer)} (Uang Tunai ${formatMoney(currentAccounts.cash)} + Saldo Digital ${formatMoney(currentAccounts.digital)}) diperhitungkan sebagai penyangga (buffer) terhadap risiko defisit bulanan.`,
     `Estimasi tabungan (${formatMoney(estimatedSavings)}) dihitung dari realisasi tabungan bulan penuh aktual.`,
   ];
 
@@ -280,7 +288,7 @@ export function computeMovingAveragePrediction(
     assumptions,
     negativeBalanceReason,
     note: isLimited
-      ? `Keyakinan ${confidenceLevel} (basis ${fullMonthNames}${partialLatest ? `; ${partialLatest.periodLabel} parsial tidak diekstrapolasi linear` : ''}).`
+      ? `Prediksi Moving Average ${Math.max(1, Math.min(3, history.length))} Bulan — keyakinan ${confidenceLevel} (basis ${fullMonthNames}${partialLatest ? `; ${partialLatest.periodLabel} parsial tidak diekstrapolasi linear` : ''}).`
       : 'Prediksi Moving Average 3 Bulan dihitung murni dari pemasukan nyata, pengeluaran konsumsi nyata, dan tabungan aktual.',
   };
 }
@@ -348,7 +356,29 @@ export function computeLinearRegressionPrediction(transactions: Transaction[]): 
   const fullMonths = history.filter((m) => !m.isPartial);
   const fullMonthsCount = fullMonths.length;
 
-  if (fullMonthsCount < 2) {
+  // TIDAK ADA LAGI batas minimal 2 bulan penuh. 1 bulan penuh = prediksi
+  // datar (nilai bulan itu dipakai apa adanya), keyakinan Rendah.
+  // 0 bulan penuh = belum tersedia.
+  if (fullMonthsCount === 1) {
+    const only = fullMonths[0];
+    return {
+      available: true,
+      monthsCount: history.length,
+      fullMonthsCount,
+      history,
+      predictedIncome: only.income,
+      predictedExpense: only.expense,
+      predictedBalance: only.income - only.expense,
+      r2Income: 0,
+      r2Expense: 0,
+      r2Balance: 0,
+      categoryTrends: [],
+      confidenceLevel: 'Rendah',
+      confidenceReason: `Regresi Linear dengan 1 bulan penuh (${only.periodLabel}) hanya bisa memproyeksikan nilai bulan itu apa adanya (prediksi datar). Tambah bulan data untuk melihat tren.`,
+    };
+  }
+
+  if (fullMonthsCount < 1) {
     return {
       available: false,
       monthsCount: history.length,
@@ -362,7 +392,7 @@ export function computeLinearRegressionPrediction(transactions: Transaction[]): 
       r2Balance: 0,
       categoryTrends: [],
       confidenceLevel: 'Rendah',
-      confidenceReason: `Dibutuhkan minimal 2 bulan penuh data historis untuk Regresi Linear (saat ini ${fullMonthsCount} bulan penuh).`,
+      confidenceReason: `Belum ada bulan penuh data historis untuk Regresi Linear (saat ini ${fullMonthsCount} bulan penuh).`,
     };
   }
 

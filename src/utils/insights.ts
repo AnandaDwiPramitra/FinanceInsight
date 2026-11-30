@@ -297,7 +297,7 @@ export function generateFinancialInsights(params: {
       type: 'info',
       category: 'Likuiditas Akun',
       title: `${digitalShare}% kas likuid tersimpan di dompet digital`,
-      message: `Uang Tunai ${formatMoney(cashBalance)} dan Saldo Digital (ShopeePay) ${formatMoney(digitalBalance)}.`,
+      message: `Uang Tunai ${formatMoney(cashBalance)} dan Saldo Digital ${formatMoney(digitalBalance)}.`,
     });
   }
 

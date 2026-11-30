@@ -153,7 +153,7 @@ export function computeOptimization(params: {
       const unallocated = target - kpi.savingsFromTransactions;
       recommendations.push({
         title: 'Segera alokasikan surplus ke pos Tabungan',
-        detail: `Sisa saldo periode (${formatMoney(kpi.balance)}) cukup untuk menutup kekurangan target tabungan sebesar ${formatMoney(unallocated)}. Catat transfer setoran tabungan ke SeaBank agar target tercapai.`,
+        detail: `Sisa saldo periode (${formatMoney(kpi.balance)}) cukup untuk menutup kekurangan target tabungan sebesar ${formatMoney(unallocated)}. Catat transfer setoran tabungan ke akun tabunganmu agar target tercapai.`,
         potentialSaving: unallocated,
         priority: 'Tinggi',
       });

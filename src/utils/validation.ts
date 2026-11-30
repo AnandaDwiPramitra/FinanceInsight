@@ -33,7 +33,7 @@ export function isSavingsLike(t: Pick<Transaction, 'kategori' | 'jenisPengeluara
   return (
     kat === 'tabungan' ||
     jenis === 'tabungan' ||
-    ket.includes('tabungan seabank') ||
+    // Generik: jangan kunci ke satu bank.
     ket.includes('setor tabungan')
   );
 }
@@ -44,22 +44,23 @@ export function validateFinanceDataset(
   options?: { skippedDuplicateCount?: number }
 ): DatasetValidationReport {
   if (transactions.length === 0) {
-    const hasSeaBank = accounts.some((a) => a.name.toLowerCase().replace(/\s+/g, '') === 'seabank');
+    // Tanpa transaksi tabungan, cek ini lolos apa pun akun yang ada.
+    const hasSeaBank = true;
     const checks: ValidationCheckItem[] = [
       { id: 1, label: 'Kategori & Jenis tidak tertukar', passed: true, detail: 'Belum ada transaksi.' },
       { id: 2, label: 'Metode & Akun tidak tertukar', passed: true, detail: 'Belum ada transaksi.' },
       { id: 3, label: 'Pemasukan berjenis Pemasukan', passed: true, detail: 'Belum ada transaksi.' },
       { id: 4, label: 'Nominal pengeluaran valid', passed: true, detail: 'Belum ada transaksi.' },
-      { id: 5, label: 'QRIS menggunakan akun ShopeePay', passed: true, detail: 'Belum ada transaksi.' },
+      { id: 5, label: 'QRIS menggunakan akun non-tunai', passed: true, detail: 'Belum ada transaksi.' },
       { id: 6, label: 'Tunai menggunakan akun Cash', passed: true, detail: 'Belum ada transaksi.' },
       {
         id: 7,
-        label: 'SeaBank terdaftar sebagai akun aktif',
+        label: 'Akun tabungan tersedia (jika ada transaksi tabungan)',
         passed: hasSeaBank,
-        detail: hasSeaBank ? 'Akun SeaBank aktif.' : 'Akun SeaBank belum terdaftar.',
+        detail: hasSeaBank ? 'Akun tabungan aktif (atau belum ada transaksi tabungan).' : 'Ada transaksi tabungan tapi belum ada akun tabungan.',
       },
       { id: 8, label: 'Transfer memiliki catatan pasangan', passed: true, detail: 'Belum ada transaksi transfer.' },
-      { id: 9, label: 'Akumulasi tabungan SeaBank konsisten', passed: true, detail: 'Belum ada transaksi.' },
+      { id: 9, label: 'Akumulasi tabungan konsisten', passed: true, detail: 'Belum ada transaksi.' },
       { id: 10, label: 'Tanggal dan periode transaksi valid', passed: true, detail: 'Belum ada transaksi.' },
       { id: 11, label: 'Tidak ada duplikasi impor', passed: true, detail: 'Belum ada transaksi.' },
     ];
@@ -102,32 +103,38 @@ export function validateFinanceDataset(
     (t) => t.tipe === 'Pengeluaran' && (!Number.isFinite(t.keluar) || t.keluar <= 0)
   );
 
-  // 5. QRIS -> Akun ShopeePay
+  // 5. QRIS -> akun non-tunai mana pun (DANA, GoPay, ShopeePay, bank, ...),
+  // bukan hanya ShopeePay.
   const invalidQris = transactions.filter((t) => {
     const met = (t.metode || '').toLowerCase().trim();
     const akun = (t.akun || '').toLowerCase().replace(/\s+/g, '');
-    return met === 'qris' && akun !== 'shopeepay';
+    return met === 'qris' && (akun === 'cash' || akun === '' || PHANTOM_ACCOUNTS.has(akun));
   });
 
-  // 6. Tunai -> Akun Cash (kecuali sisi tujuan setor tabungan ke SeaBank)
+  // 6. Tunai -> Akun Cash (kecuali sisi tujuan setor tabungan ke akun bank)
   const invalidTunai = transactions.filter((t) => {
     const met = (t.metode || '').toLowerCase().trim();
     const akun = (t.akun || '').toLowerCase().replace(/\s+/g, '');
     if (met !== 'tunai' && met !== 'cash') return false;
-    if (akun === 'seabank' && isSavingsLike(t) && t.masuk > 0) return false;
+    if (akun !== 'cash' && isSavingsLike(t) && t.masuk > 0) return false;
     return akun !== 'cash';
   });
 
-  // 7. SeaBank terdaftar sebagai akun aktif
-  const hasSeaBank = accounts.some((a) => a.name.toLowerCase().replace(/\s+/g, '') === 'seabank');
+  // 7. Akun tabungan: TIDAK wajib SeaBank. Lolos kalau tidak ada
+  // transaksi tabungan, atau ada akun tabungan apa pun di data.
+  const hasSavingsTx = transactions.some((t) => isSavingsLike(t));
+  const hasAnySavingsAccount = accounts.some(
+    (a) => a.type === 'Bank' || /tabungan|saving/i.test(a.name)
+  );
+  const hasSeaBank = !hasSavingsTx || hasAnySavingsAccount;
 
-  // 8. Transfer / Setor Tabungan SeaBank memiliki pasangan catatan dengan transferId sama
+  // 8. Transfer / Setor Tabungan memiliki pasangan catatan dengan transferId sama
   const transferGroups = new Map<string, Transaction[]>();
   const unpairedTransferRows: Transaction[] = [];
   transactions.forEach((t) => {
     if (
       !isTransferLike(t) &&
-      !(isSavingsLike(t) && (t.transferId || (t.keterangan || '').toLowerCase().includes('seabank')))
+      !(isSavingsLike(t) && (t.transferId || (t.keterangan || '').toLowerCase().includes('tabungan')))
     ) {
       return;
     }
@@ -213,12 +220,12 @@ export function validateFinanceDataset(
     },
     {
       id: 5,
-      label: 'Metode QRIS menggunakan akun ShopeePay',
+      label: 'Metode QRIS menggunakan akun non-tunai',
       passed: invalidQris.length === 0,
       detail:
         invalidQris.length === 0
-          ? 'Semua transaksi QRIS terhubung ke akun ShopeePay.'
-          : `${invalidQris.length} transaksi QRIS belum terhubung ke ShopeePay.`,
+          ? 'Semua transaksi QRIS terhubung ke akun non-tunai.'
+          : `${invalidQris.length} transaksi QRIS belum terhubung ke akun non-tunai.`,
     },
     {
       id: 6,
@@ -231,11 +238,11 @@ export function validateFinanceDataset(
     },
     {
       id: 7,
-      label: 'SeaBank tersedia sebagai akun aktif',
+      label: 'Akun tabungan tersedia (jika ada transaksi tabungan)',
       passed: hasSeaBank,
       detail: hasSeaBank
-        ? 'Akun SeaBank aktif bersama Cash dan ShopeePay.'
-        : 'Akun SeaBank belum ditemukan di daftar akun.',
+        ? 'Ada akun tabungan di data (atau belum ada transaksi tabungan).'
+        : 'Ada transaksi tabungan tapi belum ada akun tabungan di daftar akun.',
     },
     {
       id: 8,
@@ -248,11 +255,11 @@ export function validateFinanceDataset(
     },
     {
       id: 9,
-      label: 'Akumulasi tabungan SeaBank konsisten',
+      label: 'Akumulasi tabungan konsisten',
       passed: savingsBalValid,
       detail: savingsBalValid
-        ? `Total tabungan kumulatif SeaBank tercatat ${formatMoney(accountBal.seaBankBalance)} (terpisah dari kas likuid).`
-        : `Saldo SeaBank negatif (${formatMoney(accountBal.seaBankBalance)}).`,
+        ? `Total tabungan kumulatif tercatat ${formatMoney(accountBal.seaBankBalance)} (terpisah dari kas likuid).`
+        : `Saldo tabungan negatif (${formatMoney(accountBal.seaBankBalance)}).`,
     },
     {
       id: 10,
