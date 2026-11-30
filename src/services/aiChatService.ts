@@ -1905,6 +1905,18 @@ function tryRunInstantFastPath(
     };
   }
 
+  if (
+    /^(?:ringkasan|cek|lihat|info)\s+(?:keuangan|arus\s+kas|cashflow)(?:\s+saya|\s+ku)?$/i.test(
+      normalizedShort
+    )
+  ) {
+    const totalSaldo = working.accountsWithBalance.reduce((s, a) => s + a.currentBalance, 0);
+    return {
+      reply: `Ringkasan Keuangan Anda:\n• Pemasukan: ${formatMoney(finance.kpi.totalIncome)}\n• Pengeluaran konsumsi: ${formatMoney(finance.kpi.consumptionExpense)}\n• Arus kas bersih: ${formatMoney(finance.kpi.balance)}\n• Total saldo semua akun: ${formatMoney(totalSaldo)}`,
+      actions: [],
+    };
+  }
+
   // 3. Bypass edits, deletions, budgets, and account CRUD (route to Gemini)
   if (
     /\b(ubah|ganti|edit|perbarui|revisi|koreksi|hapus|delete|batalkan|buang|batas|anggaran|budget|limit|maksimal|buat\s+akun|tambah\s+akun|hapus\s+akun|set\s+saldo)\b/i.test(
@@ -2002,7 +2014,11 @@ function tryRunInstantFastPath(
       .replace(/\b(?:sebesar|nominal|target|senilai|tenggat|deadline|sampai|hingga)\b/gi, '');
     if (deadlineMatch) cleanGoalName = cleanGoalName.replace(deadlineMatch[0], '');
     if (detectedAcc && accMatch) cleanGoalName = cleanGoalName.replace(accMatch[0], '');
-    cleanGoalName = toTitleCaseWords(cleanGoalName.replace(/\s+/g, ' ').trim());
+    cleanGoalName = cleanGoalName
+      .replace(/^(?:untuk|buat|nama)\s+/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    cleanGoalName = toTitleCaseWords(cleanGoalName);
 
     if (cleanGoalName.length >= 2 && amtToken.value > 0) {
       const exec = executeFinanceToolCall(
@@ -2028,13 +2044,24 @@ function tryRunInstantFastPath(
     }
   }
 
-  // 6B. Top-up / Nabung to existing Savings Goal: "nabung/alokasi <amount> ke <goal>"
-  const topupGoalMatch = trimmed.match(
-    /^(?:tolong\s+)?(?:nabung|menabung|tabung|setor(?:\s+tabungan)?|alokasi|alokasikan|masukkan)\s+(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)\s+(?:ke|untuk)\s+(?:target\s*(?:tabungan)?\s*)?(.+)/i
+  // 6B. Top-up / Nabung to existing Savings Goal: "nabung/alokasi <amount> ke <goal>" or "nabung ke <goal> <amount>"
+  const topupGoalA = trimmed.match(
+    /^(?:tolong\s+)?(?:nabung|menabung|tabung|setor(?:\s+tabungan)?|alokasi|alokasikan|masukkan)\s+(?:dana\s+)?(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)\s+(?:ke|untuk)\s+(?:target\s*(?:tabungan)?\s*)?(.+)/i
   );
-  if (topupGoalMatch) {
-    const addAmount = parseIndonesianAmount(topupGoalMatch[1]);
-    let goalHint = topupGoalMatch[2].trim();
+  const topupGoalB =
+    !topupGoalA && amountMatches.length === 1
+      ? trimmed.match(
+          /^(?:tolong\s+)?(?:nabung|menabung|tabung|setor(?:\s+tabungan)?|alokasi|alokasikan|masukkan)\s+(?:dana\s+)?(?:ke|untuk)\s+(?:target\s*(?:tabungan)?\s*)?(.+)/i
+        )
+      : null;
+
+  if (topupGoalA || topupGoalB) {
+    const addAmount = topupGoalA
+      ? parseIndonesianAmount(topupGoalA[1])
+      : amountMatches[0].value;
+    let goalHint = (topupGoalA ? topupGoalA[2] : topupGoalB![1])
+      .replace(topupGoalA ? '' : amountMatches[0].raw, '')
+      .trim();
     const srcMatch = goalHint.match(/\b(?:dari|pakai|via)\s+([a-z0-9\s.&-]+)$/i);
     const srcAcc = srcMatch ? matchKnownAccountInPhrase(srcMatch[1], working) : null;
     if (srcAcc && srcMatch) {
@@ -2065,17 +2092,17 @@ function tryRunInstantFastPath(
 
   // 7. Add Transaction (direct imperative verb + explicit single amount)
   const isDirectTxCommand =
-    /^(?:tolong\s+)?(?:catat|tambah|tambahkan|input|masukkan|beli|bayar|jajan|makan|minum|isi|top\s*up|pengeluaran|pemasukan|terima|dapat|gaji|gajian|bonus)\b/i.test(
+    /^(?:tolong\s+)?(?:catat|tambah|tambahkan|input|masukkan|beli|bayar|jajan|makan|minum|isi|top\s*up|topup|pengeluaran|pemasukan|uang\s+masuk|uang\s+keluar|keluar|terima|dapat|gaji|gajian|bonus|nabung|menabung|tabung|setor)\b/i.test(
       trimmed
     );
 
   if (isDirectTxCommand && amountMatches.length === 1) {
     const amtToken = amountMatches[0];
     const isIncome =
-      /\b(pemasukan|gaji|gajian|bonus|honor|terima|dapat|penjualan|freelance|komisi|uang\s+saku)\b/i.test(
+      /\b(pemasukan|uang\s+masuk|gaji|gajian|bonus|honor|terima|dapat|penjualan|freelance|komisi|uang\s+saku)\b/i.test(
         lower
       );
-    const isSavings = /\b(tabungan|nabung|setor\s+tabungan)\b/i.test(lower);
+    const isSavings = /\b(tabungan|nabung|menabung|setor(?:\s+tabungan)?)\b/i.test(lower);
     const isWant =
       !isIncome &&
       !isSavings &&
@@ -2103,7 +2130,7 @@ function tryRunInstantFastPath(
         /^(?:tolong\s+)?(?:catat|tambah|tambahkan|input|masukkan)\s+(?:transaksi\s+)?(?:pengeluaran|pemasukan|setoran\s+tabungan)?\s*/i,
         ''
       )
-      .replace(/^(?:pengeluaran|pemasukan)\s+/i, '')
+      .replace(/^(?:pengeluaran|pemasukan|uang\s+masuk|uang\s+keluar|keluar)\s+/i, '')
       .replace(amtToken.raw, '')
       .replace(/\b(?:sebesar|senilai|nominal|rp\.?)\b/gi, '')
       .replace(/\b(?:hari\s+ini|kemarin)\b/gi, '');
