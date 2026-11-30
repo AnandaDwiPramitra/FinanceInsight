@@ -341,6 +341,8 @@ export const AiFinanceAssistant: React.FC = () => {
       goalsProgress: finance.goalsProgress,
       savingsGoals: finance.savingsGoals,
       savingsGoalAccounts: finance.savingsGoalAccounts,
+      budgets: finance.budgets,
+      autoBalanceEnabled: finance.autoBalanceEnabled,
       expenseCategories: finance.expenseCategories,
       incomeCategories: finance.incomeCategories,
       categoryExpenseData: finance.categoryExpenseData,
@@ -352,9 +354,13 @@ export const AiFinanceAssistant: React.FC = () => {
       deleteTransaction: finance.deleteTransaction,
       addAccount: finance.addAccount,
       updateAccount: finance.updateAccount,
+      deleteAccount: finance.deleteAccount,
       addSavingsGoal: finance.addSavingsGoal,
       updateSavingsGoal: finance.updateSavingsGoal,
       deleteSavingsGoal: finance.deleteSavingsGoal,
+      setBudgetLimit: finance.setBudgetLimit,
+      deleteBudgetLimit: finance.deleteBudgetLimit,
+      linkGoalDeposit: finance.linkGoalDeposit,
       linkTransactionToGoal: finance.linkTransactionToGoal,
       addTransferPair: finance.addTransferPair,
     }),
@@ -447,13 +453,18 @@ export const AiFinanceAssistant: React.FC = () => {
         mode: result.mode,
       };
       setMessages((prev) => [...prev, assistantMsg]);
-    } catch {
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Koneksi ke server AI gagal atau tidak merespons.';
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: 'assistant',
-          text: 'Terjadi kendala saat memproses permintaan Anda. Silakan coba kembali.',
+          mode: 'error',
+          text: `Gagal memproses permintaan AI: ${detail}`,
           createdAt: new Date().toISOString(),
         },
       ]);
@@ -814,7 +825,9 @@ export const AiFinanceAssistant: React.FC = () => {
                     className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words ${
                       isUser
                         ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900 rounded-br-md'
-                        : 'bg-zinc-100 text-zinc-800 dark:bg-[#1C1C21] dark:text-zinc-100 border border-zinc-200/70 dark:border-white/[0.06] rounded-bl-md'
+                        : msg.mode === 'error'
+                          ? 'bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200 border border-rose-200 dark:border-rose-500/30 rounded-bl-md'
+                          : 'bg-zinc-100 text-zinc-800 dark:bg-[#1C1C21] dark:text-zinc-100 border border-zinc-200/70 dark:border-white/[0.06] rounded-bl-md'
                     }`}
                   >
                     {msg.imageUrl && (

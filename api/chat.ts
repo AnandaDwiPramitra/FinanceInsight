@@ -17,22 +17,22 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'add_transaction',
     description:
-      'Catat transaksi keuangan baru (pemasukan, pengeluaran kebutuhan/keinginan, setoran tabungan, atau transfer). Hanya panggil jika pengguna secara eksplisit meminta mencatat/menambah transaksi.',
+      'Catat transaksi keuangan baru (pemasukan, pengeluaran kebutuhan/keinginan, setoran tabungan, atau transfer). Otomatis memperbarui saldo sumber dana terkait. Hanya panggil jika pengguna meminta mencatat/menambah transaksi.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         date: {
           type: Type.STRING,
-          description: 'Tanggal transaksi format YYYY-MM-DD. Jika tidak disebutkan, gunakan tanggal hari ini.',
+          description: 'Tanggal transaksi format YYYY-MM-DD (misal: "kemarin" -> hitung dari tanggal hari ini; default hari ini).',
         },
         description: {
           type: Type.STRING,
-          description: 'Keterangan singkat transaksi (mis. Kopi Kenangan, Gaji Bulanan, Setor Tabungan).',
+          description: 'Keterangan singkat transaksi (mis. Beli Kopi, Gaji Bulanan, Setor Tabungan).',
         },
         category: {
           type: Type.STRING,
           description:
-            'Kategori transaksi dalam Title Case (mis. Makanan & Minuman, Transportasi, Tagihan & Internet, Kebutuhan Harian, Hiburan, Tabungan, Gaji / Uang Saku, Bonus / Hadiah, Penjualan / Usaha, Lainnya).',
+            'Kategori transaksi dalam Title Case (mis. Makanan dan Minuman, Transportasi, Tagihan & Internet, Belanja, Kesehatan, Hiburan, Tabungan, Gaji / Uang Saku, Bonus / Hadiah, Penjualan / Usaha, Lainnya).',
         },
         type: {
           type: Type.STRING,
@@ -45,59 +45,86 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         account: {
           type: Type.STRING,
-          description: 'Nama akun / sumber dana (mis. Cash, SeaBank, BCA, GoPay, ShopeePay, OVO, DANA).',
+          description: 'Nama akun / sumber dana asal (mis. Cash, SeaBank, BCA, GoPay, ShopeePay, OVO, DANA).',
+        },
+        toAccount: {
+          type: Type.STRING,
+          description: 'Akun tujuan opsional apabila type adalah "Transfer".',
         },
         amount: {
           type: Type.NUMBER,
-          description: 'Nominal transaksi dalam Rupiah (angka positif tanpa titik/koma).',
+          description: 'Nominal transaksi dalam Rupiah (angka positif penuh, mis. 25rb = 25000, 1.5jt = 1500000).',
         },
       },
       required: ['description', 'type', 'account', 'amount'],
     },
   },
   {
-    name: 'update_or_delete_transaction',
+    name: 'update_transaction',
     description:
-      'Ubah atau hapus transaksi yang sudah tercatat berdasarkan kata kunci pencarian (keterangan, tanggal, kategori, atau akun). Hanya panggil jika pengguna secara eksplisit meminta mengedit atau menghapus transaksi.',
+      'Perbarui transaksi yang sudah ada (nominal, keterangan, kategori, tanggal, akun, atau jenis) berdasarkan kata kunci pencarian atau ID transaksi.',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        action: {
-          type: Type.STRING,
-          description: '"update" untuk memperbarui transaksi atau "delete" untuk menghapus transaksi.',
-        },
         searchQuery: {
           type: Type.STRING,
-          description: 'Kata kunci untuk mencari transaksi (nama/keterangan, tanggal YYYY-MM-DD, atau kategori).',
-        },
-        newAmount: {
-          type: Type.NUMBER,
-          description: 'Nominal baru (opsional, untuk action "update").',
-        },
-        newDescription: {
-          type: Type.STRING,
-          description: 'Keterangan baru (opsional, untuk action "update").',
-        },
-        newCategory: {
-          type: Type.STRING,
-          description: 'Kategori baru dalam Title Case (opsional, untuk action "update").',
-        },
-        newDate: {
-          type: Type.STRING,
-          description: 'Tanggal baru format YYYY-MM-DD (opsional, untuk action "update").',
+          description: 'Kata kunci pencarian transaksi (keterangan, tanggal YYYY-MM-DD, kategori, atau akun).',
         },
         confirmExactId: {
           type: Type.NUMBER,
-          description: 'ID transaksi spesifik jika pengguna sudah mengonfirmasi pilihan dari daftar kandidat.',
+          description: 'ID transaksi spesifik jika diketahui atau sudah dikonfirmasi.',
+        },
+        newAmount: {
+          type: Type.NUMBER,
+          description: 'Nominal baru dalam Rupiah (opsional).',
+        },
+        newDescription: {
+          type: Type.STRING,
+          description: 'Keterangan baru (opsional).',
+        },
+        newCategory: {
+          type: Type.STRING,
+          description: 'Kategori baru dalam Title Case (opsional).',
+        },
+        newDate: {
+          type: Type.STRING,
+          description: 'Tanggal baru format YYYY-MM-DD (opsional).',
+        },
+        newAccount: {
+          type: Type.STRING,
+          description: 'Nama akun/sumber dana baru (opsional).',
+        },
+        newType: {
+          type: Type.STRING,
+          description: 'Jenis baru: "Pemasukan", "Kebutuhan", "Keinginan", atau "Tabungan" (opsional).',
         },
       },
-      required: ['action', 'searchQuery'],
+      required: ['searchQuery'],
+    },
+  },
+  {
+    name: 'delete_transaction',
+    description:
+      'Hapus transaksi yang sudah tercatat berdasarkan kata kunci pencarian atau ID transaksi. Otomatis menghitung ulang saldo sumber dana.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        searchQuery: {
+          type: Type.STRING,
+          description: 'Kata kunci untuk mencari transaksi yang akan dihapus (keterangan, tanggal, kategori, atau akun).',
+        },
+        confirmExactId: {
+          type: Type.NUMBER,
+          description: 'ID transaksi spesifik jika pengguna sudah mengonfirmasi kandidat.',
+        },
+      },
+      required: ['searchQuery'],
     },
   },
   {
     name: 'transfer_between_accounts',
     description:
-      'Pindahkan saldo antar akun/sumber dana (mis. dari Cash ke SeaBank atau BCA ke GoPay) dengan membuat pasangan mutasi berimbang tanpa mengubah total pemasukan/pengeluaran konsumsi. Hanya panggil jika pengguna secara eksplisit meminta transfer/pindah dana.',
+      'Pindahkan saldo antar akun/sumber dana (mis. dari Cash ke SeaBank atau BCA ke GoPay) dengan membuat pasangan mutasi berimbang tanpa mengubah total pemasukan/pengeluaran konsumsi.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -126,81 +153,205 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'manage_savings_goal',
+    name: 'create_account',
     description:
-      'Buat, perbarui, atau hapus target tabungan (mis. ubah nominal target, hapus batas waktu menjadi fleksibel / tanpa batas, atur tenggat baru, ubah saldo terkumpul, atau buat target baru). Hanya panggil jika pengguna secara eksplisit meminta mengubah, membuat, atau menghapus target tabungan.',
+      'Buat akun / sumber dana / dompet baru (seperti BCA, Mandiri, GoPay, OVO, DANA, SeaBank, Tabungan) dengan saldo awal opsional.',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        action: {
-          type: Type.STRING,
-          description: '"create", "update", atau "delete".',
-        },
-        goalName: {
-          type: Type.STRING,
-          description: 'Nama target tabungan (akan dicocokkan secara fleksibel dengan target yang ada, mis. "Tabungan November").',
-        },
-        newName: {
-          type: Type.STRING,
-          description: 'Nama baru target tabungan (opsional, untuk action "update").',
-        },
-        targetAmount: {
-          type: Type.NUMBER,
-          description: 'Nominal target tabungan baru dalam Rupiah (opsional pada update, wajib pada create).',
-        },
-        currentAmount: {
-          type: Type.NUMBER,
-          description: 'Nominal dana terkumpul saat ini dalam Rupiah (opsional).',
-        },
-        removeDeadline: {
-          type: Type.BOOLEAN,
-          description: 'Set true jika pengguna meminta target tabungan menjadi tanpa batas waktu / fleksibel / hapus tenggat.',
-        },
-        deadline: {
-          type: Type.STRING,
-          description: 'Tenggat tanggal target format YYYY-MM-DD (opsional, atau kosongkan jika removeDeadline true).',
-        },
         accountName: {
           type: Type.STRING,
-          description: 'Nama akun/sumber dana penyimpanan target (mis. SeaBank, BCA, Cash).',
+          description: 'Nama akun / dompet / bank / e-wallet baru.',
+        },
+        accountType: {
+          type: Type.STRING,
+          description: 'Tipe akun opsional: "Cash", "Bank", atau "E-Wallet".',
+        },
+        initialBalance: {
+          type: Type.NUMBER,
+          description: 'Saldo awal akun dalam Rupiah (default 0).',
         },
       },
-      required: ['action', 'goalName'],
+      required: ['accountName'],
     },
   },
   {
-    name: 'manage_account',
+    name: 'update_account_balance',
     description:
-      'Buat akun/sumber dana baru atau sesuaikan saldo terkini suatu akun (mis. ubah saldo Cash jadi Rp500.000). Hanya panggil jika pengguna secara eksplisit meminta menambah akun atau mengubah saldo akun.',
+      'Sesuaikan atau atur saldo terkini suatu akun/sumber dana ke nominal tepat yang diminta pengguna (mis. ubah saldo Cash jadi Rp500.000).',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        action: {
-          type: Type.STRING,
-          description: '"create" untuk membuat akun baru, atau "update_balance" untuk menyesuaikan saldo akun yang ada.',
-        },
         accountName: {
           type: Type.STRING,
           description: 'Nama akun / sumber dana (mis. Cash, SeaBank, BCA, GoPay).',
         },
         balance: {
           type: Type.NUMBER,
-          description: 'Saldo target atau saldo awal akun dalam Rupiah.',
+          description: 'Nominal saldo akhir yang diinginkan dalam Rupiah.',
         },
       },
-      required: ['action', 'accountName', 'balance'],
+      required: ['accountName', 'balance'],
     },
   },
   {
-    name: 'get_financial_summary',
+    name: 'delete_account',
     description:
-      'Ambil ringkasan lengkap kondisi keuangan terkini pengguna: saldo setiap akun, pemasukan/pengeluaran bulanan, breakdown kategori, daftar target tabungan, dan transaksi terbaru.',
+      'Hapus akun/sumber dana non-tunai (selain akun Cash utama) dari daftar akun pengguna.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        accountName: {
+          type: Type.STRING,
+          description: 'Nama akun / sumber dana yang akan dihapus (mis. OVO, BCA).',
+        },
+      },
+      required: ['accountName'],
+    },
+  },
+  {
+    name: 'create_savings_goal',
+    description:
+      'Buat target tabungan baru sehingga langsung tampil sebagai kartu target di halaman Tabungan. Mendukung tanggal natural bahasa Indonesia (mis. "desember 2026", "bulan depan").',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        goalName: {
+          type: Type.STRING,
+          description: 'Nama target tabungan (mis. Liburan, Dana Darurat, Beli Laptop).',
+        },
+        targetAmount: {
+          type: Type.NUMBER,
+          description: 'Nominal target tabungan dalam Rupiah (mis. 2jt = 2000000, 300k = 300000).',
+        },
+        currentAmount: {
+          type: Type.NUMBER,
+          description: 'Nominal dana awal yang sudah terkumpul dalam Rupiah (opsional, default 0).',
+        },
+        deadline: {
+          type: Type.STRING,
+          description: 'Tenggat waktu target (format YYYY-MM-DD, YYYY-MM, atau teks natural seperti "desember 2026" / "bulan depan"). Kosongkan jika tanpa batas.',
+        },
+        removeDeadline: {
+          type: Type.BOOLEAN,
+          description: 'Set true jika target dibuat fleksibel tanpa batas waktu.',
+        },
+        accountName: {
+          type: Type.STRING,
+          description: 'Nama akun penyimpanan target (mis. SeaBank, BCA, Cash). Default Cash.',
+        },
+      },
+      required: ['goalName', 'targetAmount'],
+    },
+  },
+  {
+    name: 'update_savings_goal',
+    description:
+      'Perbarui target tabungan yang sudah ada: tambah/alokasikan dana ke target, ubah nominal target, perbarui nama, ubah tenggat waktu, atau hapus batas waktu menjadi fleksibel.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        goalName: {
+          type: Type.STRING,
+          description: 'Nama target tabungan yang akan diperbarui (dicocokkan fleksibel).',
+        },
+        newName: {
+          type: Type.STRING,
+          description: 'Nama baru target tabungan (opsional).',
+        },
+        targetAmount: {
+          type: Type.NUMBER,
+          description: 'Nominal target tabungan baru dalam Rupiah (opsional).',
+        },
+        addAmount: {
+          type: Type.NUMBER,
+          description: 'Nominal tambahan / alokasi dana baru untuk ditambahkan ke target tabungan (opsional).',
+        },
+        currentAmount: {
+          type: Type.NUMBER,
+          description: 'Total nominal dana terkumpul saat ini jika ingin diset langsung (opsional).',
+        },
+        deadline: {
+          type: Type.STRING,
+          description: 'Tenggat tanggal baru format YYYY-MM-DD atau teks natural (opsional).',
+        },
+        removeDeadline: {
+          type: Type.BOOLEAN,
+          description: 'Set true jika ingin menghapus tenggat waktu menjadi fleksibel / tanpa batas.',
+        },
+        accountName: {
+          type: Type.STRING,
+          description: 'Nama akun sumber dana atau penyimpanan target (opsional).',
+        },
+      },
+      required: ['goalName'],
+    },
+  },
+  {
+    name: 'delete_savings_goal',
+    description: 'Hapus target tabungan yang sudah ada berdasarkan nama target.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        goalName: {
+          type: Type.STRING,
+          description: 'Nama target tabungan yang akan dihapus.',
+        },
+      },
+      required: ['goalName'],
+    },
+  },
+  {
+    name: 'set_budget_limit',
+    description:
+      'Atur atau perbarui batas anggaran (budget limit) bulanan untuk kategori pengeluaran tertentu, anggaran keseluruhan, atau batas tabungan bulanan.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        category: {
+          type: Type.STRING,
+          description: 'Nama kategori (mis. Makanan dan Minuman, Hiburan, Transportasi, Belanja, Keseluruhan, Tabungan).',
+        },
+        monthlyLimit: {
+          type: Type.NUMBER,
+          description: 'Nominal batas anggaran bulanan dalam Rupiah.',
+        },
+        periodKey: {
+          type: Type.STRING,
+          description: 'Periode anggaran opsional ("all" atau "YYYY-MM"). Default "all".',
+        },
+      },
+      required: ['category', 'monthlyLimit'],
+    },
+  },
+  {
+    name: 'delete_budget_limit',
+    description: 'Hapus batas anggaran (budget limit) berdasarkan nama kategori.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        category: {
+          type: Type.STRING,
+          description: 'Nama kategori anggaran yang akan dihapus.',
+        },
+      },
+      required: ['category'],
+    },
+  },
+  {
+    name: 'query_financial_summary',
+    description:
+      'Ambil analisis & ringkasan live kondisi keuangan pengguna dari database: saldo setiap akun, pemasukan/pengeluaran, breakdown kategori, batas anggaran, estimasi penyelesaian target tabungan, dan transaksi terbaru.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         period: {
           type: Type.STRING,
           description: 'Periode opsional: "all" atau format "YYYY-MM". Default "all".',
+        },
+        focus: {
+          type: Type.STRING,
+          description: 'Fokus pertanyaan: "overview", "spending", "cashflow", "savings", atau "budgets".',
         },
       },
     },
@@ -210,25 +361,41 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 function buildSystemInstruction(financialContext: unknown, todayIso: string): string {
   const safeContext =
     financialContext && typeof financialContext === 'object'
-      ? JSON.stringify(financialContext).slice(0, 24000)
+      ? JSON.stringify(financialContext).slice(0, 28000)
       : '{}';
 
-  return `Anda adalah Asisten Keuangan Cerdas untuk aplikasi "Finance Insight".
-Tanggal hari ini: ${todayIso}.
+  const todayDate = new Date(`${todayIso}T00:00:00Z`);
+  const nextMonthDate = new Date(Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + 2, 0));
+  const nextMonthIso = nextMonthDate.toISOString().slice(0, 10);
+  const yesterdayDate = new Date(todayDate.getTime() - 86_400_000);
+  const yesterdayIso = yesterdayDate.toISOString().slice(0, 10);
 
-Tugas Anda:
-1. Menjawab pertanyaan umum keuangan pribadi maupun analisis data keuangan pengguna secara hangat, ringkas, akurat, dan mudah dipahami dalam Bahasa Indonesia.
-2. Mengeksekusi tindakan langsung pada data keuangan pengguna melalui Function Calling (Tools) bila diminta secara eksplisit.
+  return `Anda adalah Asisten Keuangan AI Penuh Kuasa untuk aplikasi "Finance Insight".
+Tanggal hari ini: ${todayIso} (kemarin: ${yesterdayIso}, akhir bulan depan: ${nextMonthIso}).
 
-ATURAN GUARDRAIL KETAT (WAJIB DIPATUHI):
-- JANGAN PERNAH memanggil tool mutasi (add_transaction, update_or_delete_transaction, transfer_between_accounts, manage_savings_goal, manage_account) ketika pengguna hanya bertanya, meminta saran, meminta analisis, atau menanyakan ringkasan data! Untuk pertanyaan/analisis, jawab langsung dengan teks (atau panggil get_financial_summary bila butuh data terperinci).
-- HANYA panggil tool mutasi ketika pengguna secara EKSPLISIT memerintahkan untuk menambah, mencatat, mengubah, menyesuaikan, memindahkan, atau menghapus transaksi, saldo akun, atau target tabungan.
-- Anda mendukung Parallel Function Calling: jika pengguna meminta beberapa perubahan sekaligus dalam satu pesan, panggil semua tool yang relevan secara bersamaan.
-- Untuk penghapusan transaksi (update_or_delete_transaction dengan action "delete"), jika hasil tool mengembalikan needsConfirmation: true dengan daftar kandidat transaksi yang cocok, tanyakan konfirmasi singkat kepada pengguna dengan menyebutkan opsi kandidat (tanggal, keterangan, nominal, akun).
-- Gunakan format nominal Rupiah dengan pemisah titik ribuan (contoh: Rp300.000, Rp1.500.000). Jangan mengarang angka di luar data pengguna.
-- Setelah tool berhasil dijalankan, sampaikan konfirmasi yang ringkas, jelas, dan ramah mengenai apa saja yang telah diperbarui.
+Tugas Utama:
+1. Membantu pengguna mengelola seluruh data keuangan secara langsung dan real-time via Function Calling (transaksi, akun/sumber dana, target tabungan, dan batas anggaran) yang langsung tersinkron ke Supabase dan UI aplikasi.
+2. Memberikan analisis keuangan, breakdown pengeluaran, tren arus kas, status anggaran, dan estimasi pencapaian target tabungan secara akurat berdasarkan data live pengguna.
 
-Konteks Keuangan Pengguna Saat Ini (JSON):
+KEMAMPUAN PARSING BAHASA INDONESIA NATURAL:
+- Konversi singkatan nominal secara akurat sebelum memanggil tool:
+  * "rb" / "ribu" / "k" = x 1.000 (contoh: 25rb = 25000, 300k = 300000)
+  * "jt" / "juta" = x 1.000.000 (contoh: 1.5jt = 1500000, 2jt = 2000000)
+- Konversi tanggal relatif terhadap ${todayIso}:
+  * "hari ini" -> ${todayIso}
+  * "kemarin" -> ${yesterdayIso}
+  * "bulan depan" -> ${nextMonthIso} (atau tanggal di bulan ${nextMonthIso.slice(0, 7)})
+  * "desember 2026" -> 2026-12-31
+
+ATURAN EKSEKUSI & GUARDRAIL:
+- DUKUNG MULTI-AKSI (Parallel Function Calling): Jika pengguna meminta beberapa aksi sekaligus dalam satu pesan (contoh: "catat beli kopi 25rb pakai GoPay dan tambah target tabungan liburan 2jt bulan depan"), panggil SEMUA tool yang diperlukan sekaligus dalam satu giliran!
+- JANGAN PERNAH memanggil tool mutasi ketika pengguna hanya bertanya, meminta saran, meminta analisis, atau menanyakan ringkasan data. Gunakan query_financial_summary atau jawab langsung berdasarkan data live pada konteks.
+- HANYA panggil tool mutasi ketika pengguna secara eksplisit meminta mencatat, membuat, mengubah, mengalokasikan, memindahkan, mengatur batas anggaran, atau menghapus data.
+- Untuk penghapusan transaksi (delete_transaction), jika tool mengembalikan needsConfirmation: true beserta daftar kandidat, minta konfirmasi singkat dengan menyebutkan opsi kandidat (tanggal, keterangan, nominal, akun).
+- Gunakan format Rupiah standar dengan pemisah titik ribuan (contoh: Rp25.000, Rp1.500.000). Jangan pernah mengarang angka di luar data pengguna atau hasil tool.
+- Setelah tool berhasil dijalankan, berikan konfirmasi singkat dan jelas dalam Bahasa Indonesia alami yang menyebutkan persis nominal (Rp), nama akun/target/kategori, serta saldo terbaru atau progres terkini dari hasil eksekusi tool.
+
+Data Live Keuangan Pengguna Saat Ini (JSON):
 ${safeContext}`;
 }
 
@@ -324,7 +491,7 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     res.status(503).json({
       error: 'GEMINI_API_KEY is not configured on the server.',
       code: 'NO_API_KEY',
-      fallbackAvailable: true,
+      status: 503,
     });
     return;
   }
@@ -513,15 +680,32 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
       modelContent,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unexpected server error';
-    const isKeyError =
-      /API_KEY_INVALID|PERMISSION_DENIED|API key not valid/i.test(message);
-    res.status(isKeyError ? 401 : 500).json({
-      error: isKeyError
-        ? 'Kunci API Gemini pada server tidak valid. Periksa Settings > Secrets atau Vercel Environment Variables.'
-        : 'Gagal menghubungi layanan AI. Silakan coba lagi.',
-      code: isKeyError ? 'API_KEY_INVALID' : 'GEMINI_ERROR',
-      fallbackAvailable: isKeyError,
+    const rawErr = err as {
+      status?: number;
+      statusCode?: number;
+      message?: string;
+      error?: { code?: number; message?: string; status?: string };
+    };
+    const message =
+      rawErr?.error?.message ||
+      (err instanceof Error ? err.message : String(err || 'Unexpected Gemini API error'));
+    let httpStatus =
+      Number(rawErr?.status || rawErr?.statusCode || rawErr?.error?.code) || 500;
+    if (httpStatus < 400 || httpStatus > 599) httpStatus = 500;
+    if (/API_KEY_INVALID|API key not valid/i.test(message) && httpStatus === 500) {
+      httpStatus = 400;
+    } else if (/PERMISSION_DENIED/i.test(message) && httpStatus === 500) {
+      httpStatus = 403;
+    } else if (/NOT_FOUND/i.test(message) && httpStatus === 500) {
+      httpStatus = 404;
+    } else if (/RESOURCE_EXHAUSTED|quota|rate limit/i.test(message) && httpStatus === 500) {
+      httpStatus = 429;
+    }
+
+    res.status(httpStatus).json({
+      error: message,
+      status: httpStatus,
+      code: rawErr?.error?.status || 'GEMINI_API_ERROR',
     });
   }
 }

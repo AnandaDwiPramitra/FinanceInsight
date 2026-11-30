@@ -1,14 +1,16 @@
-import { Account, SavingsGoal, Transaction, User } from '../types/finance';
+import { Account, BudgetLimit, SavingsGoal, Transaction, User } from '../types/finance';
 import { isSupabaseConfigured, supabase, supabaseUrlError } from './supabaseClient';
 import {
   ensureDemoUserExists,
   getCurrentUser,
   getUsers,
   getUserAccounts,
+  getUserBudgets,
   getUserCategories,
   getUserSavingsGoals,
   getUserTransactions,
   saveUserAccounts,
+  saveUserBudgets,
   saveUserCategories,
   saveUserSavingsGoals,
   saveUserTransactions,
@@ -430,5 +432,53 @@ export async function saveUserSavingsGoalsToSupabase(userId: string, goals: Savi
     }
   } catch (err) {
     console.error('Gagal sync savings goals ke Supabase:', err);
+  }
+}
+
+export async function fetchUserBudgetsFromSupabase(userId: string): Promise<BudgetLimit[]> {
+  if (USE_LOCAL_FALLBACK) {
+    return getUserBudgets(userId);
+  }
+  try {
+    const { data, error } = await supabase
+      .from('budgets')
+      .select('*')
+      .eq('user_id', userId);
+
+    if (error || !data) return getUserBudgets(userId);
+
+    return data.map((b: any) => ({
+      id: String(b.id),
+      category: String(b.category || 'Keseluruhan'),
+      monthlyLimit: Number(b.monthly_limit) || 0,
+      periodKey: b.period_key || 'all',
+      updatedAt: b.updated_at || new Date().toISOString(),
+    }));
+  } catch {
+    return getUserBudgets(userId);
+  }
+}
+
+export async function saveUserBudgetsToSupabase(userId: string, budgets: BudgetLimit[]): Promise<void> {
+  saveUserBudgets(userId, budgets);
+  if (USE_LOCAL_FALLBACK) return;
+
+  try {
+    const rows = budgets.map((b) => ({
+      id: b.id,
+      user_id: userId,
+      category: b.category,
+      monthly_limit: b.monthlyLimit,
+      period_key: b.periodKey || 'all',
+      updated_at: b.updatedAt,
+    }));
+
+    const { error: delError } = await supabase.from('budgets').delete().eq('user_id', userId);
+    if (delError) return;
+    if (rows.length > 0) {
+      await supabase.from('budgets').upsert(rows);
+    }
+  } catch {
+    // Table may not exist yet in Supabase; local cache already persisted
   }
 }

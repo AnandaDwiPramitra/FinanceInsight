@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { HelpCircle, ShieldAlert, SlidersHorizontal } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatMoney } from '../utils/formatMoney';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
+import { isSavingsTransaction, isTransferTransaction } from '../utils/calculations';
 
 export const OptimizationPage: React.FC = () => {
   const {
     filteredTransactions,
     transactions,
     activeSavingsTarget,
+    budgets,
+    deleteBudgetLimit,
   } = useFinance();
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
@@ -233,6 +236,91 @@ export const OptimizationPage: React.FC = () => {
           </table>
         </div>
       </section>
+
+      {budgets.length > 0 && (
+        <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
+          <div>
+            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              Batas Anggaran Aktif
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Batas pengeluaran bulanan yang aktif untuk memantau konsumsi tiap kategori
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {budgets.map((b) => {
+              const catLower = b.category.toLowerCase().trim();
+              const periodTx =
+                b.periodKey && /^\d{4}-\d{2}$/.test(b.periodKey)
+                  ? transactions.filter((t) => t.tanggal.startsWith(b.periodKey!))
+                  : filteredTransactions;
+              const spent =
+                catLower === 'keseluruhan' || catLower === 'semua' || catLower === 'total'
+                  ? periodTx
+                      .filter(
+                        (t) =>
+                          t.tipe === 'Pengeluaran' &&
+                          !isTransferTransaction(t) &&
+                          !isSavingsTransaction(t)
+                      )
+                      .reduce((s, t) => s + (Number(t.keluar) || 0), 0)
+                  : catLower === 'tabungan'
+                    ? periodTx
+                        .filter((t) => isSavingsTransaction(t))
+                        .reduce((s, t) => s + Math.max(Number(t.keluar) || 0, Number(t.masuk) || 0), 0)
+                    : periodTx
+                        .filter(
+                          (t) =>
+                            t.tipe === 'Pengeluaran' &&
+                            !isTransferTransaction(t) &&
+                            !isSavingsTransaction(t) &&
+                            t.kategori.toLowerCase().trim() === catLower
+                        )
+                        .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
+
+              const pct = b.monthlyLimit > 0 ? Math.min(100, Math.round((spent / b.monthlyLimit) * 100)) : 0;
+              const isOver = b.monthlyLimit > 0 && spent > b.monthlyLimit;
+
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/60 dark:bg-[#09090B] p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA] truncate">
+                      {b.category}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => deleteBudgetLimit(b.id)}
+                      aria-label={`Hapus batas anggaran ${b.category}`}
+                      className="text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-baseline justify-between text-xs font-mono-num tabular-nums">
+                    <span className={isOver ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-zinc-700 dark:text-zinc-300'}>
+                      {formatMoney(spent)}
+                    </span>
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      / {formatMoney(b.monthlyLimit)}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-zinc-200 dark:bg-white/[0.08] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        isOver ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

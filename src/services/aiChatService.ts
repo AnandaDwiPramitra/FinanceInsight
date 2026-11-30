@@ -2,6 +2,7 @@ import {
   Account,
   AccountType,
   AccountWithBalance,
+  BudgetLimit,
   PeriodOption,
   SavingsGoal,
   SavingsGoalProgress,
@@ -9,9 +10,12 @@ import {
   TransactionType,
 } from '../types/finance';
 import {
+  computeAccountBalances,
   computeKpis,
   computeTransactionsWithBalance,
   filterTransactionsByPeriod,
+  isSavingsTransaction,
+  isTransferTransaction,
   KpiSummary,
 } from '../utils/calculations';
 import { formatMoney } from '../utils/formatMoney';
@@ -52,7 +56,7 @@ export interface ChatUiMessage {
   text: string;
   createdAt: string;
   actions?: string[];
-  mode?: 'gemini' | 'ocr' | 'fallback';
+  mode?: 'gemini' | 'ocr' | 'fallback' | 'error';
   imageUrl?: string;
   receiptImageUrl?: string;
   receiptDraft?: ScannedReceiptData;
@@ -66,6 +70,8 @@ export interface FinanceAssistantHandle {
   goalsProgress: SavingsGoalProgress[];
   savingsGoals: SavingsGoal[];
   savingsGoalAccounts: Record<string, string>;
+  budgets: BudgetLimit[];
+  autoBalanceEnabled: boolean;
   expenseCategories: string[];
   incomeCategories: string[];
   categoryExpenseData: { kategori: string; total: number }[];
@@ -77,6 +83,7 @@ export interface FinanceAssistantHandle {
   deleteTransaction: (id: number) => void;
   addAccount: (acc: Omit<Account, 'id'>) => Account;
   updateAccount: (acc: Account) => void;
+  deleteAccount: (id: string) => void;
   addSavingsGoal: (
     goal: Omit<SavingsGoal, 'id'>,
     storageAccount?: string
@@ -86,6 +93,13 @@ export interface FinanceAssistantHandle {
     storageAccount?: string
   ) => { ok: boolean; error?: string };
   deleteSavingsGoal: (id: string) => void;
+  setBudgetLimit: (params: {
+    category: string;
+    monthlyLimit: number;
+    periodKey?: string;
+  }) => BudgetLimit;
+  deleteBudgetLimit: (categoryOrId: string) => boolean;
+  linkGoalDeposit: (goalId: string, tx: Omit<Transaction, 'id'>) => Transaction;
   linkTransactionToGoal: (goalId: string, txId: number) => void;
   addTransferPair: (params: {
     fromAccount: string;
@@ -103,9 +117,50 @@ interface WorkingState {
   savingsGoals: SavingsGoal[];
   goalsProgress: SavingsGoalProgress[];
   savingsGoalAccounts: Record<string, string>;
+  budgets: BudgetLimit[];
 }
 
 const VALID_METHODS = ['Tunai', 'QRIS', 'Transfer', 'E-Wallet', 'Debit'] as const;
+
+const INDONESIAN_MONTHS: Record<string, number> = {
+  januari: 1,
+  jan: 1,
+  january: 1,
+  februari: 2,
+  feb: 2,
+  february: 2,
+  maret: 3,
+  mar: 3,
+  march: 3,
+  april: 4,
+  apr: 4,
+  mei: 5,
+  may: 5,
+  juni: 6,
+  jun: 6,
+  june: 6,
+  juli: 7,
+  jul: 7,
+  july: 7,
+  agustus: 8,
+  agu: 8,
+  ags: 8,
+  aug: 8,
+  august: 8,
+  september: 9,
+  sep: 9,
+  sept: 9,
+  oktober: 10,
+  okt: 10,
+  oct: 10,
+  october: 10,
+  november: 11,
+  nov: 11,
+  desember: 12,
+  des: 12,
+  dec: 12,
+  december: 12,
+};
 
 function getTodayIso(): string {
   const now = new Date();
@@ -113,6 +168,86 @@ function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function getLastDayOfMonthIso(year: number, month1To12: number): string {
+  const lastDay = new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
+  return `${year}-${String(month1To12).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+}
+
+function parseIndonesianDateOrDeadline(
+  raw: unknown,
+  todayIso: string,
+  options?: { asDeadline?: boolean; fallbackToday?: boolean }
+): string {
+  const asDeadline = options?.asDeadline ?? false;
+  const fallbackToday = options?.fallbackToday ?? false;
+  const text = String(raw || '').trim();
+  if (!text) return fallbackToday ? todayIso : '';
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+
+  const ymMatch = text.match(/^(\d{4})-(\d{2})$/);
+  if (ymMatch) {
+    const year = Number(ymMatch[1]);
+    const month = Number(ymMatch[2]);
+    if (month >= 1 && month <= 12) {
+      return asDeadline
+        ? getLastDayOfMonthIso(year, month)
+        : `${year}-${String(month).padStart(2, '0')}-01`;
+    }
+  }
+
+  const lower = text.toLowerCase();
+  const todayDate = new Date(`${todayIso}T00:00:00Z`);
+
+  if (/\bhari\s*ini\b|\btoday\b/.test(lower)) return todayIso;
+  if (/\bkemarin\b|\byesterday\b/.test(lower)) {
+    return new Date(todayDate.getTime() - 86_400_000).toISOString().slice(0, 10);
+  }
+  if (/\bbesok\b|\btomorrow\b/.test(lower)) {
+    return new Date(todayDate.getTime() + 86_400_000).toISOString().slice(0, 10);
+  }
+  if (/\blusa\b/.test(lower)) {
+    return new Date(todayDate.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+  }
+  if (/\bbulan\s*depan\b|\bnext\s*month\b/.test(lower)) {
+    const nextYear =
+      todayDate.getUTCMonth() === 11
+        ? todayDate.getUTCFullYear() + 1
+        : todayDate.getUTCFullYear();
+    const nextMonth = ((todayDate.getUTCMonth() + 1) % 12) + 1;
+    return getLastDayOfMonthIso(nextYear, nextMonth);
+  }
+  if (/\btahun\s*depan\b|\bnext\s*year\b/.test(lower)) {
+    return `${todayDate.getUTCFullYear() + 1}-12-31`;
+  }
+
+  const monthWordMatch = lower.match(
+    /\b(januari|january|jan|februari|february|feb|maret|march|mar|april|apr|mei|may|juni|june|jun|juli|july|jul|agustus|august|agu|ags|aug|september|sept|sep|oktober|october|okt|oct|november|nov|desember|december|des|dec)\b(?:\s+(\d{4}))?/
+  );
+  if (monthWordMatch) {
+    const monthNum = INDONESIAN_MONTHS[monthWordMatch[1]];
+    if (monthNum) {
+      let year = monthWordMatch[2] ? Number(monthWordMatch[2]) : todayDate.getUTCFullYear();
+      if (!monthWordMatch[2] && asDeadline && monthNum < todayDate.getUTCMonth() + 1) {
+        year += 1;
+      }
+      return getLastDayOfMonthIso(year, monthNum);
+    }
+  }
+
+  const dmyMatch = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  return fallbackToday ? todayIso : '';
 }
 
 export function parseIndonesianAmount(raw: unknown): number {
@@ -138,18 +273,32 @@ export function parseIndonesianAmount(raw: unknown): number {
   return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : 0;
 }
 
+function refreshWorkingBalances(working: WorkingState, autoBalanceEnabled: boolean) {
+  const summary = computeAccountBalances(working.accounts, working.transactions, {
+    autoBalanceEnabled,
+  });
+  working.accountsWithBalance = summary.accountsWithBalance;
+  return summary;
+}
+
+function findAccountInWorking(rawName: string, working: WorkingState): Account | undefined {
+  const cleaned = formatAccountBrandName(rawName || '').trim();
+  if (!cleaned) return undefined;
+  const lower = cleaned.toLowerCase();
+  return working.accounts.find(
+    (a) =>
+      a.name.toLowerCase().trim() === lower ||
+      ((lower === 'tunai' || lower === 'dompet') && a.name.toLowerCase().trim() === 'cash')
+  );
+}
+
 function resolveOrCreateAccount(
   rawName: string,
   finance: FinanceAssistantHandle,
   working: WorkingState
 ): Account {
   const cleaned = formatAccountBrandName(rawName || 'Cash') || 'Cash';
-  const lower = cleaned.toLowerCase();
-  const existing = working.accounts.find(
-    (a) =>
-      a.name.toLowerCase().trim() === lower ||
-      (lower === 'tunai' && a.name.toLowerCase().trim() === 'cash')
-  );
+  const existing = findAccountInWorking(cleaned, working);
   if (existing) return existing;
 
   const detectedType: AccountType = detectAccountTypeFromName(cleaned) || 'Bank';
@@ -160,10 +309,7 @@ function resolveOrCreateAccount(
   });
   if (!working.accounts.some((a) => a.id === created.id)) {
     working.accounts = [...working.accounts, created];
-    working.accountsWithBalance = [
-      ...working.accountsWithBalance,
-      { ...created, totalIn: 0, totalOut: 0, currentBalance: created.initialBalance, transactionCount: 0 },
-    ];
+    refreshWorkingBalances(working, finance.autoBalanceEnabled);
   }
   return created;
 }
@@ -296,6 +442,7 @@ export function buildFinancialContextSnapshot(finance: FinanceAssistantHandle) {
 
   return {
     selectedPeriod: finance.selectedPeriod,
+    autoBalanceEnabled: finance.autoBalanceEnabled,
     kpi: {
       totalIncome: finance.kpi.totalIncome,
       totalExpense: finance.kpi.totalExpense,
@@ -304,6 +451,7 @@ export function buildFinancialContextSnapshot(finance: FinanceAssistantHandle) {
       totalSavingsCollected: finance.kpi.savingsFromTransactions,
     },
     accounts: finance.accountsWithBalance.map((a) => ({
+      id: a.id,
       name: a.name,
       type: a.type,
       currentBalance: a.currentBalance,
@@ -322,6 +470,12 @@ export function buildFinancialContextSnapshot(finance: FinanceAssistantHandle) {
       percentage: g.percentage,
       status: g.status,
     })),
+    budgets: finance.budgets.map((b) => ({
+      id: b.id,
+      category: b.category,
+      monthlyLimit: b.monthlyLimit,
+      periodKey: b.periodKey || 'all',
+    })),
     topExpenseCategories: finance.categoryExpenseData.slice(0, 8),
     knownExpenseCategories: finance.expenseCategories,
     knownIncomeCategories: finance.incomeCategories,
@@ -332,6 +486,62 @@ export function buildFinancialContextSnapshot(finance: FinanceAssistantHandle) {
 interface ToolExecutionResult {
   response: Record<string, unknown>;
   badge?: string;
+}
+
+function getAccountBalanceFromWorking(accountName: string, working: WorkingState): number {
+  const lower = accountName.trim().toLowerCase();
+  const found = working.accountsWithBalance.find(
+    (a) => a.name.trim().toLowerCase() === lower
+  );
+  return found ? found.currentBalance : 0;
+}
+
+function computeBudgetStatusList(
+  budgets: BudgetLimit[],
+  transactions: Transaction[],
+  periodKey: string
+) {
+  const targetMonth =
+    periodKey && /^\d{4}-\d{2}$/.test(periodKey)
+      ? periodKey
+      : getTodayIso().slice(0, 7);
+
+  const monthConsumption = transactions.filter(
+    (t) =>
+      t.tipe === 'Pengeluaran' &&
+      !isTransferTransaction(t) &&
+      !isSavingsTransaction(t) &&
+      t.tanggal.startsWith(targetMonth)
+  );
+  const totalMonthExpense = monthConsumption.reduce((s, t) => s + (Number(t.keluar) || 0), 0);
+  const totalMonthSavings = transactions
+    .filter((t) => isSavingsTransaction(t) && t.tanggal.startsWith(targetMonth))
+    .reduce((s, t) => s + Math.max(Number(t.keluar) || 0, Number(t.masuk) || 0), 0);
+
+  return budgets.map((b) => {
+    const catLower = b.category.toLowerCase().trim();
+    let spent = 0;
+    if (catLower === 'keseluruhan' || catLower === 'semua' || catLower === 'total') {
+      spent = totalMonthExpense;
+    } else if (catLower === 'tabungan') {
+      spent = totalMonthSavings;
+    } else {
+      spent = monthConsumption
+        .filter((t) => t.kategori.toLowerCase().trim() === catLower)
+        .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
+    }
+    const pct =
+      b.monthlyLimit > 0 ? Math.round((spent / b.monthlyLimit) * 1000) / 10 : 0;
+    return {
+      category: b.category,
+      monthlyLimit: b.monthlyLimit,
+      periodKey: b.periodKey || 'all',
+      spentThisMonth: spent,
+      remaining: Math.max(0, b.monthlyLimit - spent),
+      percentageUsed: pct,
+      isOverLimit: b.monthlyLimit > 0 && spent > b.monthlyLimit,
+    };
+  });
 }
 
 function executeFinanceToolCall(
@@ -353,9 +563,40 @@ function executeFinanceToolCall(
       }
 
       const rawType = String(args.type || 'Kebutuhan').trim();
-      const dateRaw = String(args.date || '').trim();
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : today;
+      const date = parseIndonesianDateOrDeadline(args.date, today, {
+        asDeadline: false,
+        fallbackToday: true,
+      });
       const account = resolveOrCreateAccount(String(args.account || 'Cash'), finance, working);
+
+      if (/transfer/i.test(rawType) && typeof args.toAccount === 'string' && args.toAccount.trim()) {
+        const toAcc = resolveOrCreateAccount(args.toAccount.trim(), finance, working);
+        if (toAcc.name.toLowerCase() !== account.name.toLowerCase()) {
+          const pair = finance.addTransferPair({
+            fromAccount: account.name,
+            toAccount: toAcc.name,
+            amount,
+            date,
+            note: description,
+          });
+          working.transactions = [...working.transactions, pair.outgoing, pair.incoming];
+          refreshWorkingBalances(working, finance.autoBalanceEnabled);
+          return {
+            response: {
+              ok: true,
+              transferId: pair.transferId,
+              fromAccount: account.name,
+              toAccount: toAcc.name,
+              amount,
+              date,
+              fromBalance: getAccountBalanceFromWorking(account.name, working),
+              toBalance: getAccountBalanceFromWorking(toAcc.name, working),
+            },
+            badge: `Transfer: ${account.name} -> ${toAcc.name} · ${formatMoney(amount)}`,
+          };
+        }
+      }
+
       const method = resolvePaymentMethod(
         typeof args.method === 'string' ? args.method : undefined,
         account
@@ -397,12 +638,15 @@ function executeFinanceToolCall(
       });
 
       working.transactions = [...working.transactions, created];
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
 
       if (jenisPengeluaran === 'Tabungan') {
         const txMonth = date.slice(0, 7);
-        const matchingGoal = working.savingsGoals.find(
-          (g) => g.periodKey === txMonth || (g.targetDate && g.targetDate.startsWith(txMonth))
-        );
+        const matchingGoal =
+          fuzzyMatchGoal(description, working.goalsProgress) ||
+          working.goalsProgress.find(
+            (g) => g.periodKey === txMonth || (g.targetDate && g.targetDate.startsWith(txMonth))
+          );
         if (matchingGoal) {
           finance.linkTransactionToGoal(matchingGoal.id, created.id);
         }
@@ -412,13 +656,22 @@ function executeFinanceToolCall(
         response: {
           ok: true,
           transaction: created,
+          updatedAccountBalance: getAccountBalanceFromWorking(account.name, working),
+          accounts: working.accountsWithBalance.map((a) => ({
+            name: a.name,
+            balance: a.currentBalance,
+          })),
         },
-        badge: `Transaksi ditambahkan: ${created.keterangan} · ${formatMoney(amount)} (${account.name})`,
+        badge: `Transaksi dicatat: ${created.keterangan} · ${formatMoney(amount)} (${account.name})`,
       };
     }
 
+    case 'update_transaction':
     case 'update_or_delete_transaction': {
-      const action = String(args.action || '').toLowerCase();
+      const action =
+        name === 'update_transaction'
+          ? 'update'
+          : String(args.action || 'update').toLowerCase();
       const searchQuery = String(args.searchQuery || '').trim();
       const confirmExactId =
         typeof args.confirmExactId === 'number' && Number.isFinite(args.confirmExactId)
@@ -442,7 +695,6 @@ function executeFinanceToolCall(
         };
       }
 
-      // Group paired transfer rows as one logical entry for ambiguity detection
       const uniqueLogicalKeys = new Set(
         matches.map((m) => (m.transferId ? `trf:${m.transferId}` : `id:${m.id}`))
       );
@@ -478,57 +730,166 @@ function executeFinanceToolCall(
           finance.deleteTransaction(target.id);
           working.transactions = working.transactions.filter((t) => t.id !== target.id);
         }
+        refreshWorkingBalances(working, finance.autoBalanceEnabled);
 
         const amt = target.masuk > 0 ? target.masuk : target.keluar;
         return {
           response: {
             ok: true,
             deleted: target,
+            updatedAccountBalance: getAccountBalanceFromWorking(target.akun, working),
           },
           badge: `Transaksi dihapus: ${target.keterangan} · ${formatMoney(amt)}`,
         };
       }
 
-      if (action === 'update') {
-        const target = matches[0];
-        const newAmount =
-          args.newAmount !== undefined ? parseIndonesianAmount(args.newAmount) : undefined;
-        const newDescription =
-          typeof args.newDescription === 'string' && args.newDescription.trim()
-            ? args.newDescription.trim()
-            : target.keterangan;
-        const newCategory =
-          typeof args.newCategory === 'string' && args.newCategory.trim()
-            ? resolveTitleCaseCategory(args.newCategory, target.jenisPengeluaran, finance)
-            : target.kategori;
-        const newDateRaw = typeof args.newDate === 'string' ? args.newDate.trim() : '';
-        const newDate = /^\d{4}-\d{2}-\d{2}$/.test(newDateRaw) ? newDateRaw : target.tanggal;
+      const target = matches[0];
+      const newAmount =
+        args.newAmount !== undefined ? parseIndonesianAmount(args.newAmount) : undefined;
+      const newDescription =
+        typeof args.newDescription === 'string' && args.newDescription.trim()
+          ? args.newDescription.trim()
+          : target.keterangan;
 
-        const nextAmount = newAmount && newAmount > 0 ? newAmount : target.masuk > 0 ? target.masuk : target.keluar;
-        const updated: Transaction = {
-          ...target,
-          keterangan: newDescription,
-          kategori: newCategory,
-          tanggal: newDate,
-          bulan: newDate.slice(0, 7),
-          masuk: target.tipe === 'Pemasukan' ? nextAmount : 0,
-          keluar: target.tipe === 'Pengeluaran' ? nextAmount : 0,
-        };
+      let nextTipe: TransactionType = target.tipe;
+      let nextJenis = target.jenisPengeluaran;
+      if (typeof args.newType === 'string' && args.newType.trim()) {
+        const rawT = args.newType.trim();
+        if (/pemasukan/i.test(rawT)) {
+          nextTipe = 'Pemasukan';
+          nextJenis = 'Pemasukan';
+        } else if (/keinginan/i.test(rawT)) {
+          nextTipe = 'Pengeluaran';
+          nextJenis = 'Keinginan';
+        } else if (/tabungan/i.test(rawT)) {
+          nextTipe = 'Pengeluaran';
+          nextJenis = 'Tabungan';
+        } else {
+          nextTipe = 'Pengeluaran';
+          nextJenis = 'Kebutuhan';
+        }
+      }
 
-        finance.updateTransaction(updated);
-        working.transactions = working.transactions.map((t) => (t.id === updated.id ? updated : t));
+      const nextAccountObj =
+        typeof args.newAccount === 'string' && args.newAccount.trim()
+          ? resolveOrCreateAccount(args.newAccount.trim(), finance, working)
+          : undefined;
+      const nextAkun = nextAccountObj ? nextAccountObj.name : target.akun;
+      const nextMetode = nextAccountObj
+        ? resolvePaymentMethod(target.metode, nextAccountObj)
+        : target.metode;
 
+      const newCategory =
+        typeof args.newCategory === 'string' && args.newCategory.trim()
+          ? resolveTitleCaseCategory(args.newCategory, nextJenis, finance)
+          : target.kategori;
+      const parsedNewDate =
+        typeof args.newDate === 'string' && args.newDate.trim()
+          ? parseIndonesianDateOrDeadline(args.newDate, today, {
+              asDeadline: false,
+              fallbackToday: false,
+            })
+          : '';
+      const newDate = parsedNewDate || target.tanggal;
+
+      const nextAmount =
+        newAmount && newAmount > 0 ? newAmount : target.masuk > 0 ? target.masuk : target.keluar;
+      const updated: Transaction = {
+        ...target,
+        tipe: nextTipe,
+        jenisPengeluaran: nextJenis,
+        akun: nextAkun,
+        metode: nextMetode,
+        keterangan: newDescription,
+        kategori: newCategory,
+        tanggal: newDate,
+        bulan: newDate.slice(0, 7),
+        masuk: nextTipe === 'Pemasukan' ? nextAmount : 0,
+        keluar: nextTipe === 'Pengeluaran' ? nextAmount : 0,
+      };
+
+      finance.updateTransaction(updated);
+      working.transactions = working.transactions.map((t) => (t.id === updated.id ? updated : t));
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
+
+      return {
+        response: {
+          ok: true,
+          updated,
+          updatedAccountBalance: getAccountBalanceFromWorking(updated.akun, working),
+        },
+        badge: `Transaksi diperbarui: ${updated.keterangan} · ${formatMoney(nextAmount)}`,
+      };
+    }
+
+    case 'delete_transaction': {
+      const searchQuery = String(args.searchQuery || '').trim();
+      const confirmExactId =
+        typeof args.confirmExactId === 'number' && Number.isFinite(args.confirmExactId)
+          ? args.confirmExactId
+          : undefined;
+
+      let matches: Transaction[] = [];
+      if (confirmExactId !== undefined) {
+        const exact = working.transactions.find((t) => t.id === confirmExactId);
+        if (exact) matches = [exact];
+      } else {
+        matches = searchTransactions(searchQuery, working.transactions);
+      }
+
+      if (matches.length === 0) {
         return {
           response: {
-            ok: true,
-            updated,
+            ok: false,
+            error: `Tidak ditemukan transaksi yang cocok dengan "${searchQuery}".`,
           },
-          badge: `Transaksi diperbarui: ${updated.keterangan} · ${formatMoney(nextAmount)}`,
         };
       }
 
+      const uniqueLogicalKeys = new Set(
+        matches.map((m) => (m.transferId ? `trf:${m.transferId}` : `id:${m.id}`))
+      );
+
+      if (!confirmExactId && uniqueLogicalKeys.size > 1) {
+        const candidates = matches.slice(0, 5).map((t) => ({
+          id: t.id,
+          tanggal: t.tanggal,
+          keterangan: t.keterangan,
+          nominal: t.masuk > 0 ? t.masuk : t.keluar,
+          akun: t.akun,
+          kategori: t.kategori,
+        }));
+        return {
+          response: {
+            ok: false,
+            needsConfirmation: true,
+            message: `Ditemukan ${uniqueLogicalKeys.size} transaksi yang cocok dengan "${searchQuery}". Tanyakan konfirmasi singkat kepada pengguna.`,
+            candidates,
+          },
+        };
+      }
+
+      const target = matches[0];
+      if (target.transferId) {
+        const paired = working.transactions.filter((t) => t.transferId === target.transferId);
+        paired.forEach((p) => finance.deleteTransaction(p.id));
+        working.transactions = working.transactions.filter(
+          (t) => t.transferId !== target.transferId
+        );
+      } else {
+        finance.deleteTransaction(target.id);
+        working.transactions = working.transactions.filter((t) => t.id !== target.id);
+      }
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
+
+      const amt = target.masuk > 0 ? target.masuk : target.keluar;
       return {
-        response: { ok: false, error: `Action transaksi "${action}" tidak dikenali.` },
+        response: {
+          ok: true,
+          deleted: target,
+          updatedAccountBalance: getAccountBalanceFromWorking(target.akun, working),
+        },
+        badge: `Transaksi dihapus: ${target.keterangan} · ${formatMoney(amt)}`,
       };
     }
 
@@ -548,8 +909,10 @@ function executeFinanceToolCall(
         };
       }
 
-      const dateRaw = typeof args.date === 'string' ? args.date.trim() : '';
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : today;
+      const date = parseIndonesianDateOrDeadline(args.date, today, {
+        asDeadline: false,
+        fallbackToday: true,
+      });
       const note = typeof args.note === 'string' ? args.note.trim() : undefined;
 
       const pair = finance.addTransferPair({
@@ -561,6 +924,7 @@ function executeFinanceToolCall(
       });
 
       working.transactions = [...working.transactions, pair.outgoing, pair.incoming];
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
 
       return {
         response: {
@@ -570,66 +934,303 @@ function executeFinanceToolCall(
           toAccount: toAcc.name,
           amount,
           date,
+          fromBalance: getAccountBalanceFromWorking(fromAcc.name, working),
+          toBalance: getAccountBalanceFromWorking(toAcc.name, working),
         },
         badge: `Transfer: ${fromAcc.name} -> ${toAcc.name} · ${formatMoney(amount)}`,
       };
     }
 
-    case 'manage_savings_goal': {
-      const action = String(args.action || 'update').toLowerCase();
-      const goalName = String(args.goalName || '').trim();
+    case 'create_account': {
+      const rawAccName = String(args.accountName || '').trim();
+      if (!rawAccName) {
+        return { response: { ok: false, error: 'Nama akun wajib diisi.' } };
+      }
+
+      const initialBalance = parseIndonesianAmount(args.initialBalance ?? args.balance ?? 0);
+      const existing = findAccountInWorking(rawAccName, working);
+      if (existing) {
+        const curBal = getAccountBalanceFromWorking(existing.name, working);
+        if (initialBalance > 0 && curBal !== initialBalance) {
+          // Adjust existing account balance if user asked to create with a specific balance
+          return executeFinanceToolCall(
+            'update_account_balance',
+            { accountName: existing.name, balance: initialBalance },
+            finance,
+            working
+          );
+        }
+        return {
+          response: {
+            ok: true,
+            alreadyExists: true,
+            account: existing,
+            currentBalance: curBal,
+          },
+          badge: `Akun tersedia: ${existing.name} · ${formatMoney(curBal)}`,
+        };
+      }
+
+      const cleanName = formatAccountBrandName(rawAccName) || rawAccName;
+      const requestedType = String(args.accountType || '').trim();
+      const accType: AccountType =
+        requestedType === 'Cash' || requestedType === 'Bank' || requestedType === 'E-Wallet'
+          ? requestedType
+          : detectAccountTypeFromName(cleanName) || 'Bank';
+
+      const created = finance.addAccount({
+        name: accType === 'Cash' ? 'Cash' : cleanName,
+        type: accType,
+        initialBalance: finance.autoBalanceEnabled ? 0 : initialBalance,
+      });
+      working.accounts = [...working.accounts, created];
+
+      if (finance.autoBalanceEnabled && initialBalance > 0) {
+        const openingTx = finance.addTransaction({
+          tanggal: today,
+          tipe: 'Pemasukan',
+          kategori: 'Saldo Awal',
+          metode: created.type === 'Cash' ? 'Tunai' : 'Transfer',
+          akun: created.name,
+          masuk: initialBalance,
+          keluar: 0,
+          keterangan: `Saldo Awal ${created.name}`,
+          jenisPengeluaran: 'Pemasukan',
+          bulan: today.slice(0, 7),
+        });
+        working.transactions = [...working.transactions, openingTx];
+      }
+
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
+      const actualBalance = getAccountBalanceFromWorking(created.name, working);
+
+      return {
+        response: { ok: true, account: created, currentBalance: actualBalance },
+        badge: `Akun dibuat: ${created.name} · ${formatMoney(actualBalance)}`,
+      };
+    }
+
+    case 'update_account_balance': {
+      const rawAccName = String(args.accountName || '').trim();
+      const targetBalance = parseIndonesianAmount(args.balance);
+      if (!rawAccName) {
+        return { response: { ok: false, error: 'Nama akun wajib diisi.' } };
+      }
+
+      const existing = findAccountInWorking(rawAccName, working);
+      if (!existing) {
+        return executeFinanceToolCall(
+          'create_account',
+          { accountName: rawAccName, initialBalance: targetBalance },
+          finance,
+          working
+        );
+      }
+
+      const existingWithBal = working.accountsWithBalance.find((a) => a.id === existing.id);
+      const currentBalance = existingWithBal ? existingWithBal.currentBalance : 0;
+
+      if (!finance.autoBalanceEnabled) {
+        const txNetDelta = currentBalance - existing.initialBalance;
+        const nextInitial = targetBalance - txNetDelta;
+        const updatedAcc: Account = { ...existing, initialBalance: nextInitial };
+        finance.updateAccount(updatedAcc);
+        working.accounts = working.accounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
+        refreshWorkingBalances(working, false);
+        const finalBal = getAccountBalanceFromWorking(updatedAcc.name, working);
+        return {
+          response: { ok: true, account: updatedAcc, currentBalance: finalBal },
+          badge: `Saldo ${updatedAcc.name} disesuaikan: ${formatMoney(finalBal)}`,
+        };
+      }
+
+      const diff = targetBalance - currentBalance;
+      if (diff !== 0) {
+        const isIncrease = diff > 0;
+        const adjustTx = finance.addTransaction({
+          tanggal: today,
+          tipe: isIncrease ? 'Pemasukan' : 'Pengeluaran',
+          kategori: isIncrease ? 'Saldo Awal' : 'Penyesuaian Saldo',
+          metode: existing.type === 'Cash' ? 'Tunai' : 'Transfer',
+          akun: existing.name,
+          masuk: isIncrease ? diff : 0,
+          keluar: isIncrease ? 0 : Math.abs(diff),
+          keterangan: `Penyesuaian Saldo ${existing.name}`,
+          jenisPengeluaran: isIncrease ? 'Pemasukan' : 'Kebutuhan',
+          bulan: today.slice(0, 7),
+        });
+        working.transactions = [...working.transactions, adjustTx];
+        refreshWorkingBalances(working, true);
+      }
+
+      const finalBal = getAccountBalanceFromWorking(existing.name, working);
+      return {
+        response: { ok: true, account: existing, currentBalance: finalBal },
+        badge: `Saldo ${existing.name} disesuaikan: ${formatMoney(finalBal)}`,
+      };
+    }
+
+    case 'delete_account': {
+      const rawAccName = String(args.accountName || '').trim();
+      if (!rawAccName) {
+        return { response: { ok: false, error: 'Nama akun wajib diisi.' } };
+      }
+      const existing = findAccountInWorking(rawAccName, working);
+      if (!existing) {
+        return {
+          response: {
+            ok: false,
+            error: `Akun "${rawAccName}" tidak ditemukan. Akun tersedia: ${working.accounts.map((a) => a.name).join(', ')}.`,
+          },
+        };
+      }
+      if (existing.type === 'Cash' || existing.name.toLowerCase().trim() === 'cash') {
+        return {
+          response: {
+            ok: false,
+            error: 'Akun Cash utama bersifat permanen dan tidak dapat dihapus.',
+          },
+        };
+      }
+      finance.deleteAccount(existing.id);
+      working.accounts = working.accounts.filter((a) => a.id !== existing.id);
+      refreshWorkingBalances(working, finance.autoBalanceEnabled);
+      return {
+        response: { ok: true, deletedAccountName: existing.name },
+        badge: `Akun dihapus: ${existing.name}`,
+      };
+    }
+
+    case 'manage_account': {
+      const action = String(args.action || 'update_balance').toLowerCase();
+      if (action === 'create') {
+        return executeFinanceToolCall(
+          'create_account',
+          { accountName: args.accountName, initialBalance: args.balance },
+          finance,
+          working
+        );
+      }
+      return executeFinanceToolCall(
+        'update_account_balance',
+        { accountName: args.accountName, balance: args.balance },
+        finance,
+        working
+      );
+    }
+
+    case 'create_savings_goal': {
+      const goalName = String(args.goalName || '').trim() || 'Target Tabungan Baru';
+      const targetAmount = parseIndonesianAmount(args.targetAmount);
+      if (targetAmount <= 0) {
+        return {
+          response: { ok: false, error: 'Nominal target tabungan harus lebih dari Rp0.' },
+        };
+      }
+
       const removeDeadline = Boolean(args.removeDeadline);
-      const deadlineRaw = typeof args.deadline === 'string' ? args.deadline.trim() : '';
-      const validDeadline = /^\d{4}-\d{2}-\d{2}$/.test(deadlineRaw) ? deadlineRaw : '';
+      const validDeadline = removeDeadline
+        ? ''
+        : parseIndonesianDateOrDeadline(args.deadline, today, {
+            asDeadline: true,
+            fallbackToday: false,
+          });
+      const currentAmount =
+        args.currentAmount !== undefined ? parseIndonesianAmount(args.currentAmount) : 0;
       const accountNameRaw =
         typeof args.accountName === 'string' && args.accountName.trim()
           ? resolveOrCreateAccount(args.accountName.trim(), finance, working).name
+          : 'Cash';
+      const periodKey = validDeadline ? validDeadline.slice(0, 7) : 'custom';
+
+      const res = finance.addSavingsGoal(
+        {
+          name: goalName,
+          periodKey,
+          targetAmount,
+          manualSaved: currentAmount,
+          targetDate: validDeadline,
+        },
+        accountNameRaw
+      );
+
+      if (!res.ok || !res.goal) {
+        return { response: { ok: false, error: res.error || 'Gagal membuat target tabungan.' } };
+      }
+
+      working.savingsGoals = [...working.savingsGoals, res.goal];
+      working.goalsProgress = [
+        ...working.goalsProgress,
+        {
+          ...res.goal,
+          transactionSaved: 0,
+          collectedAmount: currentAmount,
+          shortfall: Math.max(0, targetAmount - currentAmount),
+          percentage: Math.min(100, Math.round((currentAmount / targetAmount) * 1000) / 10),
+          status:
+            currentAmount >= targetAmount
+              ? 'Tercapai'
+              : currentAmount > 0
+                ? 'Berjalan'
+                : 'Belum Dimulai',
+        },
+      ];
+
+      return {
+        response: {
+          ok: true,
+          goal: res.goal,
+          targetDate: validDeadline || 'Tanpa batas waktu',
+          account: accountNameRaw,
+        },
+        badge: `Target dibuat: ${res.goal.name} · ${formatMoney(targetAmount)}`,
+      };
+    }
+
+    case 'update_savings_goal': {
+      const goalName = String(args.goalName || '').trim();
+      const removeDeadline = Boolean(args.removeDeadline);
+      const validDeadline = removeDeadline
+        ? ''
+        : parseIndonesianDateOrDeadline(args.deadline, today, {
+            asDeadline: true,
+            fallbackToday: false,
+          });
+      const accountObj =
+        typeof args.accountName === 'string' && args.accountName.trim()
+          ? resolveOrCreateAccount(args.accountName.trim(), finance, working)
           : undefined;
+      const accountNameRaw = accountObj?.name;
 
-      if (action === 'create') {
-        const cleanName = goalName || 'Target Tabungan Baru';
-        const targetAmount = parseIndonesianAmount(args.targetAmount);
-        if (targetAmount <= 0) {
-          return {
-            response: { ok: false, error: 'Nominal target tabungan harus lebih dari Rp0.' },
+      // Support bulk "semua" update for deadline/target changes
+      if (/^semua$/i.test(goalName) && working.goalsProgress.length > 0) {
+        const updatedNames: string[] = [];
+        for (const g of working.goalsProgress) {
+          const updatedGoal: SavingsGoal = {
+            id: g.id,
+            name: g.name,
+            periodKey: g.periodKey,
+            targetAmount:
+              args.targetAmount !== undefined && parseIndonesianAmount(args.targetAmount) > 0
+                ? parseIndonesianAmount(args.targetAmount)
+                : g.targetAmount,
+            manualSaved: g.manualSaved,
+            targetDate: removeDeadline ? '' : validDeadline || g.targetDate,
           };
+          const res = finance.updateSavingsGoal(updatedGoal, accountNameRaw);
+          if (res.ok) {
+            updatedNames.push(updatedGoal.name);
+            working.savingsGoals = working.savingsGoals.map((x) =>
+              x.id === updatedGoal.id ? updatedGoal : x
+            );
+            working.goalsProgress = working.goalsProgress.map((x) =>
+              x.id === updatedGoal.id ? { ...x, ...updatedGoal } : x
+            );
+          }
         }
-        const currentAmount =
-          args.currentAmount !== undefined ? parseIndonesianAmount(args.currentAmount) : 0;
-        const targetDate = removeDeadline ? '' : validDeadline;
-        const periodKey = targetDate ? targetDate.slice(0, 7) : 'custom';
-
-        const res = finance.addSavingsGoal(
-          {
-            name: cleanName,
-            periodKey,
-            targetAmount,
-            manualSaved: currentAmount,
-            targetDate,
-          },
-          accountNameRaw || 'Cash'
-        );
-
-        if (!res.ok || !res.goal) {
-          return { response: { ok: false, error: res.error || 'Gagal membuat target tabungan.' } };
-        }
-
-        working.savingsGoals = [...working.savingsGoals, res.goal];
-        working.goalsProgress = [
-          ...working.goalsProgress,
-          {
-            ...res.goal,
-            transactionSaved: 0,
-            collectedAmount: currentAmount,
-            shortfall: Math.max(0, targetAmount - currentAmount),
-            percentage: Math.min(100, Math.round((currentAmount / targetAmount) * 1000) / 10),
-            status: currentAmount >= targetAmount ? 'Tercapai' : currentAmount > 0 ? 'Berjalan' : 'Belum Dimulai',
-          },
-        ];
-
         return {
-          response: { ok: true, goal: res.goal },
-          badge: `Target dibuat: ${res.goal.name} · ${formatMoney(targetAmount)}`,
+          response: { ok: true, updatedGoals: updatedNames },
+          badge: `Target diperbarui (${updatedNames.length} target)`,
         };
       }
 
@@ -645,182 +1246,218 @@ function executeFinanceToolCall(
         };
       }
 
-      if (action === 'delete') {
-        finance.deleteSavingsGoal(matched.id);
-        working.savingsGoals = working.savingsGoals.filter((g) => g.id !== matched.id);
-        working.goalsProgress = working.goalsProgress.filter((g) => g.id !== matched.id);
-        return {
-          response: { ok: true, deletedGoalName: matched.name },
-          badge: `Target dihapus: ${matched.name}`,
-        };
+      const addAmount =
+        args.addAmount !== undefined ? parseIndonesianAmount(args.addAmount) : 0;
+      let addedTxSaved = 0;
+
+      if (addAmount > 0) {
+        const sourceAccName =
+          accountNameRaw || working.savingsGoalAccounts[matched.id] || 'Cash';
+        const sourceAcc = resolveOrCreateAccount(sourceAccName, finance, working);
+        const depositTx = finance.linkGoalDeposit(matched.id, {
+          tanggal: today,
+          tipe: 'Pengeluaran',
+          kategori: 'Tabungan',
+          metode: resolvePaymentMethod(undefined, sourceAcc),
+          akun: sourceAcc.name,
+          masuk: 0,
+          keluar: addAmount,
+          keterangan: `Setoran ${matched.name}`,
+          jenisPengeluaran: 'Tabungan',
+          bulan: today.slice(0, 7),
+        });
+        working.transactions = [...working.transactions, depositTx];
+        refreshWorkingBalances(working, finance.autoBalanceEnabled);
+        addedTxSaved = addAmount;
       }
 
-      if (action === 'update') {
-        const nextName =
-          typeof args.newName === 'string' && args.newName.trim()
-            ? args.newName.trim()
-            : matched.name;
-        const nextTarget =
-          args.targetAmount !== undefined && parseIndonesianAmount(args.targetAmount) > 0
-            ? parseIndonesianAmount(args.targetAmount)
-            : matched.targetAmount;
-        const nextDeadline = removeDeadline
-          ? ''
-          : validDeadline
-            ? validDeadline
-            : matched.targetDate;
+      const nextName =
+        typeof args.newName === 'string' && args.newName.trim()
+          ? args.newName.trim()
+          : matched.name;
+      const nextTarget =
+        args.targetAmount !== undefined && parseIndonesianAmount(args.targetAmount) > 0
+          ? parseIndonesianAmount(args.targetAmount)
+          : matched.targetAmount;
+      const nextDeadline = removeDeadline
+        ? ''
+        : validDeadline
+          ? validDeadline
+          : matched.targetDate;
 
-        let nextManualSaved = matched.manualSaved;
-        if (args.currentAmount !== undefined) {
-          const desiredTotal = parseIndonesianAmount(args.currentAmount);
-          nextManualSaved = Math.max(0, desiredTotal - matched.transactionSaved);
-        }
-
-        const updatedGoal: SavingsGoal = {
-          id: matched.id,
-          name: nextName,
-          periodKey: matched.periodKey,
-          targetAmount: nextTarget,
-          manualSaved: nextManualSaved,
-          targetDate: nextDeadline,
-        };
-
-        const res = finance.updateSavingsGoal(updatedGoal, accountNameRaw);
-        if (!res.ok) {
-          return { response: { ok: false, error: res.error || 'Gagal memperbarui target.' } };
-        }
-
-        const nextCollected = matched.transactionSaved + nextManualSaved;
-        working.savingsGoals = working.savingsGoals.map((g) =>
-          g.id === updatedGoal.id ? updatedGoal : g
-        );
-        working.goalsProgress = working.goalsProgress.map((g) =>
-          g.id === updatedGoal.id
-            ? {
-                ...g,
-                ...updatedGoal,
-                collectedAmount: nextCollected,
-                shortfall: Math.max(0, nextTarget - nextCollected),
-                percentage:
-                  nextTarget > 0
-                    ? Math.min(100, Math.round((nextCollected / nextTarget) * 1000) / 10)
-                    : 0,
-              }
-            : g
-        );
-
-        const deadlineNote = removeDeadline
-          ? 'Tanpa batas waktu'
-          : validDeadline
-            ? `Tenggat ${validDeadline}`
-            : formatMoney(nextTarget);
-
-        return {
-          response: {
-            ok: true,
-            goal: updatedGoal,
-            collectedAmount: nextCollected,
-          },
-          badge: `Target diperbarui: ${updatedGoal.name} · ${deadlineNote}`,
-        };
+      const nextTxSaved = matched.transactionSaved + addedTxSaved;
+      let nextManualSaved = matched.manualSaved;
+      if (args.currentAmount !== undefined) {
+        const desiredTotal = parseIndonesianAmount(args.currentAmount);
+        nextManualSaved = Math.max(0, desiredTotal - nextTxSaved);
       }
 
-      return {
-        response: { ok: false, error: `Action target tabungan "${action}" tidak dikenali.` },
+      const updatedGoal: SavingsGoal = {
+        id: matched.id,
+        name: nextName,
+        periodKey: matched.periodKey,
+        targetAmount: nextTarget,
+        manualSaved: nextManualSaved,
+        targetDate: nextDeadline,
       };
-    }
 
-    case 'manage_account': {
-      const action = String(args.action || 'update_balance').toLowerCase();
-      const rawAccName = String(args.accountName || '').trim();
-      const targetBalance = parseIndonesianAmount(args.balance);
-
-      if (!rawAccName) {
-        return { response: { ok: false, error: 'Nama akun wajib diisi.' } };
+      const res = finance.updateSavingsGoal(updatedGoal, accountNameRaw);
+      if (!res.ok) {
+        return { response: { ok: false, error: res.error || 'Gagal memperbarui target.' } };
       }
 
-      const lower = rawAccName.toLowerCase();
-      const existingWithBal = working.accountsWithBalance.find(
-        (a) =>
-          a.name.toLowerCase().trim() === lower ||
-          (lower === 'tunai' && a.name.toLowerCase().trim() === 'cash')
+      const nextCollected = nextTxSaved + nextManualSaved;
+      const nextPercentage =
+        nextTarget > 0 ? Math.min(100, Math.round((nextCollected / nextTarget) * 1000) / 10) : 0;
+
+      working.savingsGoals = working.savingsGoals.map((g) =>
+        g.id === updatedGoal.id ? updatedGoal : g
+      );
+      working.goalsProgress = working.goalsProgress.map((g) =>
+        g.id === updatedGoal.id
+          ? {
+              ...g,
+              ...updatedGoal,
+              transactionSaved: nextTxSaved,
+              collectedAmount: nextCollected,
+              shortfall: Math.max(0, nextTarget - nextCollected),
+              percentage: nextPercentage,
+              status:
+                nextTarget > 0 && nextCollected >= nextTarget
+                  ? 'Tercapai'
+                  : nextCollected > 0
+                    ? 'Berjalan'
+                    : 'Belum Dimulai',
+            }
+          : g
       );
 
-      if (action === 'create' && !existingWithBal) {
-        const cleanName = formatAccountBrandName(rawAccName) || rawAccName;
-        const accType: AccountType = detectAccountTypeFromName(cleanName) || 'Bank';
-        const created = finance.addAccount({
-          name: accType === 'Cash' ? 'Cash' : cleanName,
-          type: accType,
-          initialBalance: targetBalance,
-        });
-        working.accounts = [...working.accounts, created];
-        working.accountsWithBalance = [
-          ...working.accountsWithBalance,
-          {
-            ...created,
-            totalIn: 0,
-            totalOut: 0,
-            currentBalance: targetBalance,
-            transactionCount: 0,
-          },
-        ];
-        return {
-          response: { ok: true, account: created, currentBalance: targetBalance },
-          badge: `Akun dibuat: ${created.name} · ${formatMoney(targetBalance)}`,
-        };
-      }
+      const badgeDetail =
+        addAmount > 0
+          ? `+${formatMoney(addAmount)} (${nextPercentage}%)`
+          : removeDeadline
+            ? 'Tanpa batas waktu'
+            : validDeadline
+              ? `Tenggat ${validDeadline}`
+              : formatMoney(nextTarget);
 
-      if (existingWithBal) {
-        const txNetDelta = existingWithBal.currentBalance - existingWithBal.initialBalance;
-        const nextInitial = targetBalance - txNetDelta;
-        const updatedAcc: Account = {
-          id: existingWithBal.id,
-          name: existingWithBal.name,
-          type: existingWithBal.type,
-          initialBalance: nextInitial,
-          note: existingWithBal.note,
-        };
-        finance.updateAccount(updatedAcc);
-        working.accounts = working.accounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
-        working.accountsWithBalance = working.accountsWithBalance.map((a) =>
-          a.id === updatedAcc.id ? { ...a, initialBalance: nextInitial, currentBalance: targetBalance } : a
-        );
-        return {
-          response: {
-            ok: true,
-            account: updatedAcc,
-            currentBalance: targetBalance,
-          },
-          badge: `Saldo ${updatedAcc.name} disesuaikan: ${formatMoney(targetBalance)}`,
-        };
-      }
-
-      // Fallback if update_balance was called on a brand-new account name
-      const cleanName = formatAccountBrandName(rawAccName) || rawAccName;
-      const accType: AccountType = detectAccountTypeFromName(cleanName) || 'Bank';
-      const created = finance.addAccount({
-        name: accType === 'Cash' ? 'Cash' : cleanName,
-        type: accType,
-        initialBalance: targetBalance,
-      });
-      working.accounts = [...working.accounts, created];
-      working.accountsWithBalance = [
-        ...working.accountsWithBalance,
-        {
-          ...created,
-          totalIn: 0,
-          totalOut: 0,
-          currentBalance: targetBalance,
-          transactionCount: 0,
-        },
-      ];
       return {
-        response: { ok: true, account: created, currentBalance: targetBalance },
-        badge: `Akun & saldo disiapkan: ${created.name} · ${formatMoney(targetBalance)}`,
+        response: {
+          ok: true,
+          goal: updatedGoal,
+          addedAmount: addAmount,
+          collectedAmount: nextCollected,
+          percentage: nextPercentage,
+        },
+        badge: `Target diperbarui: ${updatedGoal.name} · ${badgeDetail}`,
       };
     }
 
+    case 'delete_savings_goal': {
+      const goalName = String(args.goalName || '').trim();
+      const matched = fuzzyMatchGoal(goalName, working.goalsProgress);
+      if (!matched) {
+        return {
+          response: {
+            ok: false,
+            error: `Target tabungan "${goalName}" tidak ditemukan.`,
+          },
+        };
+      }
+      finance.deleteSavingsGoal(matched.id);
+      working.savingsGoals = working.savingsGoals.filter((g) => g.id !== matched.id);
+      working.goalsProgress = working.goalsProgress.filter((g) => g.id !== matched.id);
+      return {
+        response: { ok: true, deletedGoalName: matched.name },
+        badge: `Target dihapus: ${matched.name}`,
+      };
+    }
+
+    case 'manage_savings_goal': {
+      const action = String(args.action || 'update').toLowerCase();
+      if (action === 'create') {
+        return executeFinanceToolCall('create_savings_goal', args, finance, working);
+      }
+      if (action === 'delete') {
+        return executeFinanceToolCall('delete_savings_goal', args, finance, working);
+      }
+      return executeFinanceToolCall('update_savings_goal', args, finance, working);
+    }
+
+    case 'set_budget_limit': {
+      const category = String(args.category || '').trim() || 'Keseluruhan';
+      const monthlyLimit = parseIndonesianAmount(args.monthlyLimit);
+      if (monthlyLimit <= 0) {
+        return {
+          response: { ok: false, error: 'Nominal batas anggaran harus lebih dari Rp0.' },
+        };
+      }
+      const periodKey =
+        typeof args.periodKey === 'string' && args.periodKey.trim()
+          ? args.periodKey.trim()
+          : 'all';
+
+      const saved = finance.setBudgetLimit({
+        category,
+        monthlyLimit,
+        periodKey,
+      });
+
+      const existsIdx = working.budgets.findIndex((b) => b.id === saved.id);
+      if (existsIdx >= 0) {
+        working.budgets = working.budgets.map((b) => (b.id === saved.id ? saved : b));
+      } else {
+        working.budgets = [...working.budgets, saved];
+      }
+
+      const statusList = computeBudgetStatusList(
+        [saved],
+        working.transactions,
+        periodKey
+      );
+
+      return {
+        response: {
+          ok: true,
+          budget: saved,
+          status: statusList[0],
+        },
+        badge: `Batas anggaran: ${saved.category} · ${formatMoney(saved.monthlyLimit)}/bln`,
+      };
+    }
+
+    case 'delete_budget_limit': {
+      const rawCat = String(args.category || '').trim();
+      if (!rawCat) {
+        return { response: { ok: false, error: 'Kategori anggaran wajib diisi.' } };
+      }
+      let targetKey = rawCat;
+      const lower = rawCat.toLowerCase();
+      const matched = working.budgets.find(
+        (b) =>
+          b.category.toLowerCase().trim() === lower ||
+          b.category.toLowerCase().includes(lower) ||
+          lower.includes(b.category.toLowerCase())
+      );
+      if (matched) targetKey = matched.id;
+
+      const deleted = finance.deleteBudgetLimit(targetKey);
+      if (!deleted) {
+        return {
+          response: {
+            ok: false,
+            error: `Batas anggaran untuk "${rawCat}" tidak ditemukan.`,
+          },
+        };
+      }
+      working.budgets = working.budgets.filter((b) => b.id !== targetKey && b.category.toLowerCase() !== lower);
+      return {
+        response: { ok: true, deletedCategory: matched?.category || rawCat },
+        badge: `Batas anggaran dihapus: ${matched?.category || rawCat}`,
+      };
+    }
+
+    case 'query_financial_summary':
     case 'get_financial_summary': {
       const period = typeof args.period === 'string' && args.period.trim() ? args.period.trim() : 'all';
       const filtered = filterTransactionsByPeriod(working.transactions, period);
@@ -842,6 +1479,22 @@ function executeFinanceToolCall(
         .map(([category, total]) => ({ category, total }))
         .sort((a, b) => b.total - a.total);
 
+      const monthlyNetSavingsEstimate = Math.max(0, periodKpi.balance);
+      const savingsGoalsWithEta = working.goalsProgress.map((g) => {
+        const remaining = Math.max(0, g.targetAmount - g.collectedAmount);
+        const estimatedMonths =
+          remaining === 0
+            ? 0
+            : monthlyNetSavingsEstimate > 0
+              ? Math.ceil(remaining / monthlyNetSavingsEstimate)
+              : null;
+        return {
+          ...g,
+          remaining,
+          estimatedMonthsToComplete: estimatedMonths,
+        };
+      });
+
       return {
         response: {
           ok: true,
@@ -857,7 +1510,8 @@ function executeFinanceToolCall(
             balance: a.currentBalance,
           })),
           expenseBreakdown: breakdown,
-          savingsGoals: working.goalsProgress,
+          budgets: computeBudgetStatusList(working.budgets, working.transactions, period),
+          savingsGoals: savingsGoalsWithEta,
           recentTransactions: txWithBal.slice(-12).reverse(),
         },
       };
@@ -870,378 +1524,6 @@ function executeFinanceToolCall(
   }
 }
 
-const MONTH_PATTERN =
-  /\b(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|mar|apr|jun|jul|agu|ags|sep|sept|okt|oct|nov|des|dec)\b/i;
-
-function extractGoalAmountFromText(text: string): number | undefined {
-  // Match amounts with currency/suffixes or >= 3 digits (avoid matching 4-digit year like 2026 unless preceded by Rp/jadi/ke)
-  const candidates = Array.from(
-    text.matchAll(/(?:rp\.?\s*)?(\d+(?:[.,]\d+)*)\s*(juta|jt|ribu|rb|k)?\b/gi)
-  );
-  for (const m of candidates) {
-    const rawNum = m[1];
-    const unit = (m[2] || '').toLowerCase();
-    const numeric = parseInt(rawNum.replace(/\D/g, ''), 10);
-    if (!unit && numeric >= 2020 && numeric <= 2035 && !rawNum.includes('.')) {
-      continue; // likely a year like 2026
-    }
-    const parsed = parseIndonesianAmount(m[0]);
-    if (parsed > 0) return parsed;
-  }
-  return undefined;
-}
-
-function runClientSideFallback(
-  userMessage: string,
-  finance: FinanceAssistantHandle,
-  working: WorkingState
-): { reply: string; actions: string[] } {
-  const lower = userMessage.trim().toLowerCase();
-  const actions: string[] = [];
-
-  // Strict guardrail: never mutate on questions/analysis/advice queries
-  const hasExplicitCommandVerb =
-    /\b(ubah|ganti|hapus|remove|delete|catat|tambah|input|masukkan|buat|bikin|transfer|pindah|kirim|sesuaikan|jadikan|set|perbarui|update|edit)\b/i.test(
-      lower
-    );
-  const isPureQuestionOrAnalysis =
-    !hasExplicitCommandVerb ||
-    /^(apa|apakah|bagaimana|gimana|berapa|kenapa|mengapa|analisis|analisa|evaluasi|ringkas|ringkasan|cek|lihat|tampilkan|saran|rekomendasi|halo|hai|hi|selamat)\b/i.test(
-      lower
-    );
-
-  const strongCommandStart =
-    /^(ubah|ganti|hapus|catat|tambah|buat|bikin|transfer|pindahkan|pindah|kirim|sesuaikan|jadikan|set|perbarui|edit)\b/i.test(
-      lower
-    );
-
-  if (isPureQuestionOrAnalysis && !strongCommandStart) {
-    const totalSaldo = working.accountsWithBalance.reduce((s, a) => s + a.currentBalance, 0);
-    const accSummary = working.accountsWithBalance
-      .map((a) => `• ${a.name}: ${formatMoney(a.currentBalance)}`)
-      .join('\n');
-    const topCats = finance.categoryExpenseData
-      .slice(0, 3)
-      .map((c, idx) => `${idx + 1}. ${c.kategori} (${formatMoney(c.total)})`)
-      .join('\n');
-    const goalLines =
-      working.goalsProgress.length > 0
-        ? working.goalsProgress
-            .map(
-              (g) =>
-                `• ${g.name}: ${formatMoney(g.collectedAmount)} / ${formatMoney(g.targetAmount)} (${g.percentage}%${g.targetDate ? `, tenggat ${g.targetDate}` : ', tanpa batas waktu'})`
-            )
-            .join('\n')
-        : 'Belum ada target tabungan aktif.';
-
-    if (/tabung|target|goal|hemat|dana darurat/i.test(lower)) {
-      return {
-        reply: `Ringkasan Target Tabungan Anda saat ini:\n${goalLines}\n\nTotal tabungan aktual tercatat: ${formatMoney(finance.kpi.savingsFromTransactions)}.`,
-        actions,
-      };
-    }
-
-    return {
-      reply: `Berikut ringkasan keuangan Anda saat ini:\n• Pemasukan: ${formatMoney(finance.kpi.totalIncome)}\n• Pengeluaran konsumsi: ${formatMoney(finance.kpi.consumptionExpense)}\n• Arus kas bersih: ${formatMoney(finance.kpi.balance)}\n• Total saldo semua akun: ${formatMoney(totalSaldo)}\n\nPosisi Saldo Akun:\n${accSummary || '• Cash: Rp0'}\n\n${topCats ? `Pos Pengeluaran Terbesar:\n${topCats}\n\n` : ''}Target Tabungan:\n${goalLines}`,
-      actions,
-    };
-  }
-
-  // 1A. Create savings goal: "buat target dana darurat 5jt"
-  const createGoalMatch = userMessage.match(
-    /(?:buat|tambah|bikin)\s+(?:target\s*(?:tabungan)?|goal)\s+([a-z0-9\s&-]+?)(?:\s+(?:sebesar|nominal|target|senilai|jadi|rp\.?)?\s*([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))))/i
-  );
-  if (createGoalMatch) {
-    const goalName = createGoalMatch[1].trim();
-    const targetAmount = parseIndonesianAmount(createGoalMatch[2]);
-    const removeDeadline = /tanpa\s*batas|fleksibel/i.test(lower);
-    const deadlineMatch = userMessage.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-    if (goalName && targetAmount > 0) {
-      const res = executeFinanceToolCall(
-        'manage_savings_goal',
-        {
-          action: 'create',
-          goalName,
-          targetAmount,
-          removeDeadline,
-          ...(deadlineMatch ? { deadline: deadlineMatch[1] } : {}),
-        },
-        finance,
-        working
-      );
-      if (res.badge) actions.push(res.badge);
-      if (res.response.ok) {
-        return {
-          reply: `Target tabungan "${goalName}" sebesar ${formatMoney(targetAmount)} berhasil dibuat.`,
-          actions,
-        };
-      }
-      if (typeof res.response.error === 'string') {
-        return { reply: res.response.error, actions };
-      }
-    }
-  }
-
-  // 1B. Delete savings goal: "hapus target september"
-  const deleteGoalMatch = userMessage.match(/(?:hapus|delete)\s+(?:target\s*(?:tabungan)?|goal)\s+(.+)/i);
-  if (deleteGoalMatch) {
-    const query = deleteGoalMatch[1].trim();
-    const res = executeFinanceToolCall(
-      'manage_savings_goal',
-      { action: 'delete', goalName: query },
-      finance,
-      working
-    );
-    if (res.badge) actions.push(res.badge);
-    if (res.response.ok) {
-      return {
-        reply: `Target tabungan "${res.response.deletedGoalName}" telah dihapus.`,
-        actions,
-      };
-    }
-  }
-
-  // 1C. Update savings goal (nominal / deadline / tanpa batas / fuzzy month match):
-  // Handles "ubah nominal oktober jadi 200k", "ubah target tabungan oktober 200rb dan tanpa batas",
-  // "jadikan semua target tanpa batas waktu", etc.
-  const hasSavingsContext =
-    /tabung|target|goal|batas\s*waktu|tenggat|deadline|fleksibel|tanpa\s*batas|hapus\s*batas/i.test(
-      lower
-    ) ||
-    (MONTH_PATTERN.test(lower) && !/saldo\s+(cash|bca|bri|bni|mandiri|seabank|gopay|shopeepay|ovo|dana)/i.test(lower));
-
-  if (
-    hasSavingsContext &&
-    !/\b(catat|nabung|setor\s*tabungan|transfer|pindah|kirim)\b/i.test(lower)
-  ) {
-    if (working.goalsProgress.length === 0) {
-      return {
-        reply: 'Saat ini belum ada target tabungan yang tersimpan untuk diperbarui.',
-        actions,
-      };
-    }
-
-    const explicitAmount = extractGoalAmountFromText(userMessage);
-    const removeDeadline = /tanpa\s*batas|hapus\s*batas|fleksibel|hilangkan\s*batas/i.test(lower);
-    const deadlineMatch = userMessage.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-    const applyAll = /\bsemua\b/i.test(lower);
-
-    let targets: SavingsGoalProgress[] = [];
-    if (applyAll) {
-      targets = [...working.goalsProgress];
-    } else {
-      const monthMatch = lower.match(MONTH_PATTERN);
-      const goalHint = monthMatch ? monthMatch[1] : userMessage;
-      const matchedGoal =
-        fuzzyMatchGoal(goalHint, working.goalsProgress) ||
-        fuzzyMatchGoal(userMessage, working.goalsProgress) ||
-        (working.goalsProgress.length === 1 ? working.goalsProgress[0] : null);
-      if (matchedGoal) targets = [matchedGoal];
-    }
-
-    if (targets.length === 0) {
-      return {
-        reply: `Target tabungan tidak ditemukan. Target yang tersedia: ${working.goalsProgress.map((g) => g.name).join(', ')}.`,
-        actions,
-      };
-    }
-
-    if (explicitAmount !== undefined || removeDeadline || deadlineMatch) {
-      const updatedNames: string[] = [];
-      for (const goal of targets) {
-        const res = executeFinanceToolCall(
-          'manage_savings_goal',
-          {
-            action: 'update',
-            goalName: goal.name,
-            ...(removeDeadline ? { removeDeadline: true } : {}),
-            ...(deadlineMatch ? { deadline: deadlineMatch[1] } : {}),
-            ...(explicitAmount && explicitAmount > 0 ? { targetAmount: explicitAmount } : {}),
-          },
-          finance,
-          working
-        );
-        if (res.badge) actions.push(res.badge);
-        if (res.response.ok) updatedNames.push(goal.name);
-      }
-
-      if (updatedNames.length > 0) {
-        const parts: string[] = [];
-        if (explicitAmount) parts.push(`target ${formatMoney(explicitAmount)}`);
-        if (removeDeadline) parts.push('tanpa batas waktu');
-        if (deadlineMatch) parts.push(`tenggat ${deadlineMatch[1]}`);
-        return {
-          reply: `Siap, target tabungan ${updatedNames.join(', ')} berhasil diperbarui (${parts.join(', ')}).`,
-          actions,
-        };
-      }
-    }
-  }
-
-  // 2. Transfer between accounts: "transfer 100rb dari Cash ke SeaBank"
-  const transferMatch = userMessage.match(
-    /(?:transfer|pindah(?:kan)?|kirim)\s+(?:dana\s+)?(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)\s+dari\s+([a-z0-9\s&-]+?)\s+ke\s+([a-z0-9\s&-]+)/i
-  );
-  if (transferMatch) {
-    const amount = parseIndonesianAmount(transferMatch[1]);
-    const fromAccount = transferMatch[2].trim();
-    const toAccount = transferMatch[3].trim();
-    const res = executeFinanceToolCall(
-      'transfer_between_accounts',
-      { fromAccount, toAccount, amount },
-      finance,
-      working
-    );
-    if (res.badge) actions.push(res.badge);
-    if (res.response.ok) {
-      return {
-        reply: `Transfer sebesar ${formatMoney(amount)} dari ${res.response.fromAccount} ke ${res.response.toAccount} berhasil dicatat sebagai mutasi berimbang.`,
-        actions,
-      };
-    }
-  }
-
-  // 3A. Create account: "buat akun OVO saldo 100rb"
-  const createAccMatch = userMessage.match(
-    /(?:buat|tambah)\s+akun\s+([a-z0-9\s&-]+?)(?:\s+(?:saldo|dengan\s+saldo)\s*(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?))?$/i
-  );
-  if (createAccMatch) {
-    const accountName = createAccMatch[1].trim();
-    const balance = createAccMatch[2] ? parseIndonesianAmount(createAccMatch[2]) : 0;
-    const res = executeFinanceToolCall(
-      'manage_account',
-      { action: 'create', accountName, balance },
-      finance,
-      working
-    );
-    if (res.badge) actions.push(res.badge);
-    if (res.response.ok) {
-      return {
-        reply: `Akun ${accountName} berhasil disiapkan dengan saldo ${formatMoney(balance)}.`,
-        actions,
-      };
-    }
-  }
-
-  // 3B. Update account balance: "ubah saldo Cash jadi 500rb"
-  const accBalanceMatch = userMessage.match(
-    /(?:ubah|ganti|sesuaikan|set|perbarui)\s+saldo\s+(?:akun\s+)?([a-z0-9\s&-]+?)\s+(?:jadi|menjadi|ke|=)\s*(?:rp\.?\s*)?([\d.,]+(?:\s*(?:rb|k|ribu|jt|juta))?)/i
-  );
-  if (accBalanceMatch) {
-    const accountName = accBalanceMatch[1].trim();
-    const balance = parseIndonesianAmount(accBalanceMatch[2]);
-    const res = executeFinanceToolCall(
-      'manage_account',
-      { action: 'update_balance', accountName, balance },
-      finance,
-      working
-    );
-    if (res.badge) actions.push(res.badge);
-    if (res.response.ok) {
-      return {
-        reply: `Saldo akun ${accountName} telah disesuaikan menjadi ${formatMoney(balance)}.`,
-        actions,
-      };
-    }
-  }
-
-  // 4. Delete transaction
-  const deleteMatch = userMessage.match(/(?:hapus|delete)\s+(?:transaksi\s+)?(.+)/i);
-  if (deleteMatch) {
-    const query = deleteMatch[1].trim();
-    const res = executeFinanceToolCall(
-      'update_or_delete_transaction',
-      { action: 'delete', searchQuery: query },
-      finance,
-      working
-    );
-    if (res.badge) actions.push(res.badge);
-    if (res.response.ok) {
-      return {
-        reply: `Transaksi yang cocok dengan "${query}" berhasil dihapus.`,
-        actions,
-      };
-    }
-    if (res.response.needsConfirmation && Array.isArray(res.response.candidates)) {
-      const list = (res.response.candidates as Array<Record<string, unknown>>)
-        .map(
-          (c, i) =>
-            `${i + 1}. ${c.tanggal} — ${c.keterangan} (${formatMoney(Number(c.nominal) || 0)}, ${c.akun})`
-        )
-        .join('\n');
-      return {
-        reply: `Ditemukan beberapa transaksi yang cocok dengan "${query}". Sebutkan lebih spesifik mana yang ingin dihapus:\n${list}`,
-        actions,
-      };
-    }
-    if (typeof res.response.error === 'string') {
-      return { reply: res.response.error, actions };
-    }
-  }
-
-  // 5. Add transaction fallback: e.g. "Catat beli kopi 25rb pakai Cash" / "Catat nabung 300rb ke SeaBank"
-  const txAmountMatch = userMessage.match(
-    /(?:rp\.?\s*)?(\d+(?:[.,]\d+)*(?:\s*(?:rb|k|ribu|jt|juta))?)/i
-  );
-  if (
-    txAmountMatch &&
-    /catat|tambah|beli|bayar|makan|kopi|gaji|masuk|keluar|setor|tabung|nabung/i.test(lower)
-  ) {
-    const amount = parseIndonesianAmount(txAmountMatch[1]);
-    if (amount > 0) {
-      const isIncome = /\b(pemasukan|gaji|bonus|uang saku|dapat|terima|honor)\b/i.test(lower);
-      const isSavings = /\b(setor\s*tabungan|tabungan|nabung|tabung)\b/i.test(lower);
-      const accMatch = userMessage.match(/\b(?:pakai|via|dari|ke|akun)\s+([a-z0-9\s&-]+)/i);
-      const accRaw = accMatch
-        ? accMatch[1].trim().split(/\s+(?:kategori|tanggal|sebesar)/i)[0].trim()
-        : isSavings
-          ? 'SeaBank'
-          : 'Cash';
-      const cleanedDesc = userMessage
-        .replace(
-          /^(?:catat|tambah|input|masukkan)\s+(?:transaksi\s+)?(?:pengeluaran|pemasukan|setoran\s+tabungan)?\s*/i,
-          ''
-        )
-        .replace(txAmountMatch[0], '')
-        .replace(/\b(?:pakai|via|dari|ke|akun)\s+[a-z0-9\s&-]+/i, '')
-        .trim();
-
-      const finalDesc =
-        cleanedDesc ||
-        (isIncome
-          ? 'Pemasukan Baru'
-          : isSavings
-            ? `Setor Tabungan ${accRaw}`
-            : 'Pengeluaran Baru');
-
-      const res = executeFinanceToolCall(
-        'add_transaction',
-        {
-          description: finalDesc,
-          type: isIncome ? 'Pemasukan' : isSavings ? 'Tabungan' : 'Kebutuhan',
-          account: accRaw || 'Cash',
-          amount,
-        },
-        finance,
-        working
-      );
-      if (res.badge) actions.push(res.badge);
-      if (res.response.ok) {
-        return {
-          reply: `Transaksi "${finalDesc}" sebesar ${formatMoney(amount)} berhasil dicatat ke akun ${accRaw || 'Cash'}.`,
-          actions,
-        };
-      }
-    }
-  }
-
-  return {
-    reply:
-      'Saya dapat membantu menganalisis ringkasan saldo/pengeluaran, mencatat transaksi (mis. "Catat beli kopi 20rb pakai Cash"), transfer antar akun ("Transfer 100rb dari Cash ke SeaBank"), atau mengubah target tabungan ("Ubah target Oktober jadi 200rb dan tanpa batas").',
-    actions,
-  };
-}
-
 export async function sendFinanceAssistantMessage(params: {
   userMessage: string;
   history: GeminiContent[];
@@ -1249,7 +1531,7 @@ export async function sendFinanceAssistantMessage(params: {
 }): Promise<{
   reply: string;
   actions: string[];
-  mode: 'gemini' | 'fallback';
+  mode: 'gemini';
   updatedHistory: GeminiContent[];
 }> {
   const { userMessage, history, finance } = params;
@@ -1263,6 +1545,7 @@ export async function sendFinanceAssistantMessage(params: {
     savingsGoals: [...finance.savingsGoals],
     goalsProgress: [...finance.goalsProgress],
     savingsGoalAccounts: { ...finance.savingsGoalAccounts },
+    budgets: [...finance.budgets],
   };
 
   const workingHistory: GeminiContent[] = [
@@ -1272,132 +1555,104 @@ export async function sendFinanceAssistantMessage(params: {
 
   const actionBadges: string[] = [];
 
-  try {
-    for (let round = 0; round < 3; round += 1) {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: workingHistory,
-          financialContext: buildFinancialContextSnapshot(finance),
-          todayIso,
-        }),
-      });
+  for (let round = 0; round < 4; round += 1) {
+    const response = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: workingHistory,
+        financialContext: buildFinancialContextSnapshot(finance),
+        todayIso,
+      }),
+    });
 
-      if (!response.ok) {
-        let errJson: { code?: string; error?: string; fallbackAvailable?: boolean } = {};
-        try {
-          errJson = (await response.json()) as typeof errJson;
-        } catch {
-          // ignore
+    if (!response.ok) {
+      let errMessage = `HTTP ${response.status}`;
+      try {
+        const errJson = (await response.json()) as {
+          error?: string;
+          code?: string;
+          status?: number;
+        };
+        if (errJson.error) {
+          errMessage = `[HTTP ${errJson.status || response.status}] ${errJson.error}`;
         }
-
-        if (
-          response.status === 503 ||
-          response.status === 404 ||
-          errJson.code === 'NO_API_KEY' ||
-          errJson.fallbackAvailable
-        ) {
-          const fallback = runClientSideFallback(trimmed, finance, working);
-          const nextHistory: GeminiContent[] = [
-            ...workingHistory,
-            { role: 'model', parts: [{ text: fallback.reply }] },
-          ];
-          return {
-            reply: fallback.reply,
-            actions: [...actionBadges, ...fallback.actions],
-            mode: 'fallback',
-            updatedHistory: nextHistory,
-          };
-        }
-
-        throw new Error(errJson.error || `HTTP ${response.status}`);
+      } catch {
+        const textBody = await response.text().catch(() => '');
+        if (textBody) errMessage = `[HTTP ${response.status}] ${textBody.slice(0, 240)}`;
       }
-
-      const data = (await response.json()) as {
-        type: 'tool_calls' | 'text';
-        functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
-        modelContent?: GeminiContent | null;
-        reply?: string;
-      };
-
-      if (data.type === 'tool_calls' && Array.isArray(data.functionCalls) && data.functionCalls.length > 0) {
-        if (data.modelContent) {
-          workingHistory.push(data.modelContent);
-        } else {
-          workingHistory.push({
-            role: 'model',
-            parts: data.functionCalls.map((fc) => ({
-              functionCall: { id: fc.id, name: fc.name, args: fc.args },
-            })),
-          });
-        }
-
-        const functionResponseParts: GeminiContentPart[] = data.functionCalls.map((fc) => {
-          const result = executeFinanceToolCall(fc.name, fc.args || {}, finance, working);
-          if (result.badge) {
-            actionBadges.push(result.badge);
-          }
-          return {
-            functionResponse: {
-              ...(fc.id ? { id: fc.id } : {}),
-              name: fc.name,
-              response: result.response,
-            },
-          };
-        });
-
-        workingHistory.push({
-          role: 'user',
-          parts: functionResponseParts,
-        });
-        continue;
-      }
-
-      const replyText =
-        (data.reply || '').trim() ||
-        (actionBadges.length > 0
-          ? 'Perubahan data keuangan telah berhasil diterapkan.'
-          : 'Saya siap membantu mengelola keuangan Anda.');
-
-      workingHistory.push(
-        data.modelContent || { role: 'model', parts: [{ text: replyText }] }
-      );
-
-      return {
-        reply: replyText,
-        actions: actionBadges,
-        mode: 'gemini',
-        updatedHistory: workingHistory,
-      };
+      throw new Error(errMessage);
     }
 
+    const data = (await response.json()) as {
+      type: 'tool_calls' | 'text';
+      functionCalls?: Array<{ id?: string; name: string; args: Record<string, unknown> }>;
+      modelContent?: GeminiContent | null;
+      reply?: string;
+    };
+
+    if (
+      data.type === 'tool_calls' &&
+      Array.isArray(data.functionCalls) &&
+      data.functionCalls.length > 0
+    ) {
+      if (data.modelContent) {
+        workingHistory.push(data.modelContent);
+      } else {
+        workingHistory.push({
+          role: 'model',
+          parts: data.functionCalls.map((fc) => ({
+            functionCall: { id: fc.id, name: fc.name, args: fc.args },
+          })),
+        });
+      }
+
+      const functionResponseParts: GeminiContentPart[] = data.functionCalls.map((fc) => {
+        const result = executeFinanceToolCall(fc.name, fc.args || {}, finance, working);
+        if (result.badge) {
+          actionBadges.push(result.badge);
+        }
+        return {
+          functionResponse: {
+            ...(fc.id ? { id: fc.id } : {}),
+            name: fc.name,
+            response: result.response,
+          },
+        };
+      });
+
+      workingHistory.push({
+        role: 'user',
+        parts: functionResponseParts,
+      });
+      continue;
+    }
+
+    const replyText =
+      (data.reply || '').trim() ||
+      (actionBadges.length > 0
+        ? 'Perubahan data keuangan telah berhasil diterapkan.'
+        : 'Saya siap membantu mengelola keuangan Anda.');
+
+    workingHistory.push(
+      data.modelContent || { role: 'model', parts: [{ text: replyText }] }
+    );
+
     return {
-      reply:
-        actionBadges.length > 0
-          ? 'Perubahan yang Anda minta telah berhasil diproses.'
-          : 'Maaf, permintaan membutuhkan terlalu banyak langkah. Silakan coba sederhanakan perintah Anda.',
+      reply: replyText,
       actions: actionBadges,
       mode: 'gemini',
       updatedHistory: workingHistory,
     };
-  } catch (err) {
-    // Network / unexpected server fallback safety
-    const fallback = runClientSideFallback(trimmed, finance, working);
-    const errMsg = err instanceof Error ? err.message : '';
-    const reply =
-      fallback.actions.length > 0 || !errMsg
-        ? fallback.reply
-        : `${fallback.reply}`;
-
-    return {
-      reply,
-      actions: [...actionBadges, ...fallback.actions],
-      mode: 'fallback',
-      updatedHistory: [
-        ...workingHistory,
-        { role: 'model', parts: [{ text: reply }] },
-      ],
-    };
   }
+
+  return {
+    reply:
+      actionBadges.length > 0
+        ? 'Semua perubahan data keuangan Anda telah berhasil diproses.'
+        : 'Permintaan membutuhkan terlalu banyak langkah. Silakan coba sederhanakan instruksi Anda.',
+    actions: actionBadges,
+    mode: 'gemini',
+    updatedHistory: workingHistory,
+  };
 }

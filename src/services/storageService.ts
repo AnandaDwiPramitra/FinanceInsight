@@ -4,7 +4,7 @@ import {
   DEFAULT_SAVINGS_GOALS,
   INITIAL_TRANSACTIONS,
 } from '../data/initialData';
-import { Account, ImportSummary, SavingsGoal, Transaction, User } from '../types/finance';
+import { Account, BudgetLimit, ImportSummary, SavingsGoal, Transaction, User } from '../types/finance';
 
 const KEYS = {
   USERS: 'fi_users',
@@ -12,6 +12,7 @@ const KEYS = {
   TRANSACTIONS_BY_USER: 'fi_transactions_by_user',
   ACCOUNTS_BY_USER: 'fi_accounts_by_user',
   SAVINGS_BY_USER: 'fi_savings_goals_by_user',
+  BUDGETS_BY_USER: 'fi_budgets_by_user',
   CATEGORIES_BY_USER: 'fi_categories_by_user',
   IMPORT_SUMMARY_BY_USER: 'fi_import_summary_by_user',
   GEMINI_API_KEY: 'fi_gemini_api_key',
@@ -179,6 +180,17 @@ export function saveUserSavingsGoals(userId: string, goals: SavingsGoal[]): void
   const map = readJson<Record<string, SavingsGoal[]>>(KEYS.SAVINGS_BY_USER, {});
   map[userId] = goals;
   writeJson(KEYS.SAVINGS_BY_USER, map);
+}
+
+export function getUserBudgets(userId: string): BudgetLimit[] {
+  const map = readJson<Record<string, BudgetLimit[]>>(KEYS.BUDGETS_BY_USER, {});
+  return map[userId] || [];
+}
+
+export function saveUserBudgets(userId: string, budgets: BudgetLimit[]): void {
+  const map = readJson<Record<string, BudgetLimit[]>>(KEYS.BUDGETS_BY_USER, {});
+  map[userId] = budgets;
+  writeJson(KEYS.BUDGETS_BY_USER, map);
 }
 
 export function getUserCategories(userId: string): string[] {

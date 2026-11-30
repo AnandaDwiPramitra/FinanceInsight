@@ -23,11 +23,14 @@ import {
   saveUserAccountsToSupabase,
   fetchUserSavingsGoalsFromSupabase,
   saveUserSavingsGoalsToSupabase,
+  fetchUserBudgetsFromSupabase,
+  saveUserBudgetsToSupabase,
 } from '../services/supabaseService';
 import {
   Account,
   AccountType,
   AccountWithBalance,
+  BudgetLimit,
   DatasetValidationReport,
   HealthScoreResult,
   ImportSummary,
@@ -517,6 +520,7 @@ interface FinanceContextValue {
   savingsGoals: SavingsGoal[];
   savingsGoalAccounts: Record<string, string>;
   goalsProgress: SavingsGoalProgress[];
+  budgets: BudgetLimit[];
   activeSavingsTarget: number;
   activeSavingsCollected: number;
   activeSavingsPercentage: number;
@@ -564,6 +568,12 @@ interface FinanceContextValue {
     storageAccount?: string
   ) => { ok: boolean; error?: string };
   deleteSavingsGoal: (id: string) => void;
+  setBudgetLimit: (params: {
+    category: string;
+    monthlyLimit: number;
+    periodKey?: string;
+  }) => BudgetLimit;
+  deleteBudgetLimit: (categoryOrId: string) => boolean;
   linkGoalDeposit: (goalId: string, tx: Omit<Transaction, 'id'>) => Transaction;
   linkTransactionToGoal: (goalId: string, txId: number) => void;
   addTransferPair: (params: {
@@ -583,6 +593,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>([]);
+  const [budgets, setBudgets] = useState<BudgetLimit[]>([]);
   const [savingsGoalAccounts, setSavingsGoalAccounts] = useState<Record<string, string>>({});
   const [savingsGoalTxMap, setSavingsGoalTxMap] = useState<Record<string, number[]>>({});
   const [expenseCategories, setExpenseCategories] = useState<string[]>([
@@ -617,6 +628,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const transactionsRef = useRef<Transaction[]>(transactions);
   const accountsRef = useRef<Account[]>(accounts);
   const savingsGoalsRef = useRef<SavingsGoal[]>(savingsGoals);
+  const budgetsRef = useRef<BudgetLimit[]>(budgets);
   const savingsGoalAccountsRef = useRef<Record<string, string>>(savingsGoalAccounts);
   const savingsGoalTxMapRef = useRef<Record<string, number[]>>(savingsGoalTxMap);
   const expenseCategoriesRef = useRef<string[]>(expenseCategories);
@@ -633,6 +645,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       transactionsRef.current = [];
       accountsRef.current = [];
       savingsGoalsRef.current = [];
+      budgetsRef.current = [];
       savingsGoalAccountsRef.current = {};
       savingsGoalTxMapRef.current = {};
       expenseCategoriesRef.current = [...STANDARD_EXPENSE_CATEGORIES];
@@ -640,6 +653,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setTransactions([]);
       setAccounts([]);
       setSavingsGoals([]);
+      setBudgets([]);
       setSavingsGoalAccounts({});
       setSavingsGoalTxMap({});
       setExpenseCategories([...STANDARD_EXPENSE_CATEGORIES]);
@@ -667,6 +681,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       const userGoals = await fetchUserSavingsGoalsFromSupabase(user.id);
+      const userBudgets = await fetchUserBudgetsFromSupabase(user.id);
+      if (!mounted) return;
       const sortedGoals = [...userGoals].sort((a, b) =>
         getGoalChronologicalSortKey(a, userTx).localeCompare(
           getGoalChronologicalSortKey(b, userTx)
@@ -719,6 +735,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       transactionsRef.current = userTx;
       accountsRef.current = userAcc;
       savingsGoalsRef.current = sortedGoals;
+      budgetsRef.current = userBudgets;
       savingsGoalAccountsRef.current = goalAccountsMap;
       savingsGoalTxMapRef.current = goalTxMap;
       expenseCategoriesRef.current = nextExp;
@@ -727,6 +744,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setTransactions(userTx);
       setAccounts(userAcc);
       setSavingsGoals(sortedGoals);
+      setBudgets(userBudgets);
       setSavingsGoalAccounts(goalAccountsMap);
       setSavingsGoalTxMap(goalTxMap);
       setExpenseCategories(nextExp);
@@ -767,6 +785,15 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       savingsGoalsRef.current = next;
       setSavingsGoals(next);
       if (user) saveUserSavingsGoalsToSupabase(user.id, next);
+    },
+    [user]
+  );
+
+  const persistBudgets = useCallback(
+    (next: BudgetLimit[]) => {
+      budgetsRef.current = next;
+      setBudgets(next);
+      if (user) saveUserBudgetsToSupabase(user.id, next);
     },
     [user]
   );
@@ -1452,6 +1479,48 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [persistSavingsGoals, persistSavingsGoalAccounts, persistSavingsGoalTxMap]
   );
 
+  const setBudgetLimit = useCallback(
+    (params: { category: string; monthlyLimit: number; periodKey?: string }): BudgetLimit => {
+      const cleanCategory = formatCategoryLabel(params.category.trim() || 'Keseluruhan') || 'Keseluruhan';
+      const periodKey = params.periodKey?.trim() || 'all';
+      const limit = Math.max(0, Math.round(Number(params.monthlyLimit) || 0));
+      const current = budgetsRef.current;
+      const existing = current.find(
+        (b) =>
+          b.category.toLowerCase().trim() === cleanCategory.toLowerCase() &&
+          (b.periodKey || 'all') === periodKey
+      );
+      const updatedItem: BudgetLimit = {
+        id: existing?.id || `budget-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        category: cleanCategory,
+        monthlyLimit: limit,
+        periodKey,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = existing
+        ? current.map((b) => (b.id === existing.id ? updatedItem : b))
+        : [...current, updatedItem];
+      persistBudgets(next);
+      return updatedItem;
+    },
+    [persistBudgets]
+  );
+
+  const deleteBudgetLimit = useCallback(
+    (categoryOrId: string): boolean => {
+      const q = categoryOrId.trim().toLowerCase();
+      if (!q) return false;
+      const current = budgetsRef.current;
+      const next = current.filter(
+        (b) => b.id.toLowerCase() !== q && b.category.toLowerCase().trim() !== q
+      );
+      if (next.length === current.length) return false;
+      persistBudgets(next);
+      return true;
+    },
+    [persistBudgets]
+  );
+
   const resetDemoData = useCallback(() => {
     if (!user) return;
     const restored = resetUserDemoData(user.id);
@@ -1761,6 +1830,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     savingsGoals,
     savingsGoalAccounts,
     goalsProgress: savingsSummary.goalsProgress,
+    budgets,
     activeSavingsTarget: savingsSummary.activeTargetAmount,
     activeSavingsCollected: savingsSummary.activeCollectedAmount,
     activeSavingsPercentage: savingsSummary.activePercentage,
@@ -1794,6 +1864,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addSavingsGoal,
     updateSavingsGoal,
     deleteSavingsGoal,
+    setBudgetLimit,
+    deleteBudgetLimit,
     linkGoalDeposit,
     linkTransactionToGoal,
     addTransferPair,

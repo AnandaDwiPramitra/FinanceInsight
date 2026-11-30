@@ -74,6 +74,14 @@ export interface SavingsGoalProgress extends SavingsGoal {
   status: 'Tercapai' | 'Berjalan' | 'Belum Dimulai';
 }
 
+export interface BudgetLimit {
+  id: string;
+  category: string;
+  monthlyLimit: number;
+  periodKey?: string; // 'all' or 'YYYY-MM'
+  updatedAt: string;
+}
+
 export interface PeriodOption {
   value: string; // 'all' or 'YYYY-MM'
   label: string;
