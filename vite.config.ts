@@ -26,6 +26,12 @@ export default defineConfig(() => {
         },
       },
     ],
+    // Konfigurasi build untuk mencegah warning chunk size & memastikan direktori aman
+    build: {
+      outDir: 'dist',
+      chunkSizeWarningLimit: 1600,
+      sourcemap: false,
+    },
     resolve: {
       alias: {
         '@': path.resolve(rootDir, '.'),
