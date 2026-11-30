@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AiModal } from './components/AiModal';
 import { Layout } from './components/Layout';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider } from './context/FinanceContext';
@@ -29,16 +28,23 @@ const ProtectedShell: React.FC<{
   const { user, loading, isPasswordRecovery } = useAuth();
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [latestAiAnalysis, setLatestAiAnalysis] = useState<AiAnalysisResult | null>(null);
+  
+  // Pelindung agar tidak infinite loading jika auth nyangkut
+  const [forceReady, setForceReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setForceReady(true), 3000);
+    return () => clearTimeout(timer);
+  }, []);
 
-  if (loading) {
+  if (loading && !forceReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-[#09090B] text-sm text-zinc-600 dark:text-zinc-400">
+      <div className="min-h-screen flex items-center justify-center bg-[#09090B] text-zinc-100 text-sm">
         Memuat aplikasi...
       </div>
     );
   }
 
-  if (isPasswordRecovery || !user) {
+  if (isPasswordRecovery) {
     return <Navigate to="/login" replace />;
   }
 
@@ -53,9 +59,9 @@ const ProtectedShell: React.FC<{
 };
 
 const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading, isPasswordRecovery } = useAuth();
+  const { user, loading } = useAuth();
   if (loading) return null;
-  if (user && !isPasswordRecovery) return <Navigate to="/dashboard" replace />;
+  if (user) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
 
