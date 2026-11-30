@@ -1,11 +1,11 @@
-import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
+import { FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const FALLBACK_MODELS = [
-  'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen',
 ] as const;
 
-const RETRY_DELAY_MS = 400;
+const RETRY_DELAY_MS = 250;
 const MODELS_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedDiscoveredModels: { models: string[]; fetchedAt: number } | null = null;
 let lastWorkingModel: string | null = null;
@@ -106,9 +106,9 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
     }
 
     const scoreModel = (name: string) => {
-      if (/hydrogen/i.test(name)) return 0;
-      if (/flash/i.test(name) && !/lite/i.test(name)) return 1;
-      if (/flash|lite/i.test(name)) return 2;
+      if (/3\.1-flash-lite|flash-lite/i.test(name)) return 0;
+      if (/hydrogen/i.test(name)) return 1;
+      if (/flash/i.test(name)) return 2;
       return 3;
     };
 
@@ -125,12 +125,31 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
 }
 
 function buildModelSpecificConfig(
-  baseConfig: Parameters<GoogleGenAI['models']['generateContent']>[0]['config']
+  baseConfig: Parameters<GoogleGenAI['models']['generateContent']>[0]['config'],
+  model: string,
+  disableThinkingOverride = false
 ) {
-  return {
+  const nextConfig: NonNullable<
+    Parameters<GoogleGenAI['models']['generateContent']>[0]['config']
+  > = {
     ...baseConfig,
-    maxOutputTokens: baseConfig?.maxOutputTokens ?? 512,
+    maxOutputTokens: baseConfig?.maxOutputTokens ?? 768,
   };
+
+  if (disableThinkingOverride) {
+    delete nextConfig.thinkingConfig;
+    return nextConfig;
+  }
+
+  if (!nextConfig.thinkingConfig) {
+    if (/flash-lite/i.test(model) && /gemini-3|gemini-4/i.test(model)) {
+      nextConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+    } else if (/gemini-4/i.test(model)) {
+      nextConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+    }
+  }
+
+  return nextConfig;
 }
 
 interface SanitizedPart {
@@ -246,6 +265,27 @@ async function generateContentWithFallback(
   let lastError: unknown;
   const tried = new Set<string>();
 
+  const runForModel = async (model: string) => {
+    const built = buildModelSpecificConfig(request.config, model);
+    try {
+      return await ai.models.generateContent({
+        ...request,
+        model,
+        config: built,
+      });
+    } catch (err) {
+      const details = extractGeminiErrorDetails(err);
+      if (details.httpStatus === 400 && built.thinkingConfig && !request.config?.thinkingConfig) {
+        return await ai.models.generateContent({
+          ...request,
+          model,
+          config: buildModelSpecificConfig(request.config, model, true),
+        });
+      }
+      throw err;
+    }
+  };
+
   const primaryCandidates = [
     ...(lastWorkingModel ? [lastWorkingModel] : []),
     ...FALLBACK_MODELS,
@@ -255,11 +295,7 @@ async function generateContentWithFallback(
     const model = primaryCandidates[i];
     tried.add(model);
     try {
-      const response = await ai.models.generateContent({
-        ...request,
-        model,
-        config: buildModelSpecificConfig(request.config),
-      });
+      const response = await runForModel(model);
       lastWorkingModel = model;
       return response;
     } catch (err) {
@@ -279,22 +315,254 @@ async function generateContentWithFallback(
     }
   }
 
-  // Fallback via ai.models.list() discovery if primary models hit 404/503/429
   const discovered = (await discoverFallbackModels(ai)).filter(
     (model) => !tried.has(model) && !unsupportedModels.has(model)
   );
   for (let i = 0; i < discovered.length; i += 1) {
     const model = discovered[i];
     try {
-      const response = await ai.models.generateContent({
-        ...request,
-        model,
-        config: buildModelSpecificConfig(request.config),
-      });
+      const response = await runForModel(model);
       lastWorkingModel = model;
       return response;
     } catch (err) {
       lastError = err;
+      const details = extractGeminiErrorDetails(err);
+      if (details.isModelNotFound) {
+        unsupportedModels.add(model);
+        continue;
+      }
+      if (!details.isRetryable) {
+        throw err;
+      }
+      if (i < discovered.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      }
+    }
+  }
+
+  throw lastError ?? new Error('No supported Gemini text model is available for this API key.');
+}
+
+const FIRST_BYTE_TIMEOUT_MS = 2500;
+let warmUpInFlight: Promise<void> | null = null;
+
+async function warmUpFastestModel(ai: GoogleGenAI): Promise<void> {
+  if (lastWorkingModel) return;
+  if (warmUpInFlight) return warmUpInFlight;
+
+  warmUpInFlight = (async () => {
+    try {
+      const discovered = await discoverFallbackModels(ai);
+      if (lastWorkingModel) return;
+      const candidates = [...FALLBACK_MODELS, ...discovered].filter(
+        (m, idx, arr) => arr.indexOf(m) === idx && !unsupportedModels.has(m)
+      );
+      if (candidates.length === 0) return;
+
+      const probes = candidates.slice(0, 5).map(async (model) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error('WARMUP_TIMEOUT')), 2500);
+        const built = buildModelSpecificConfig({ maxOutputTokens: 1 }, model);
+        try {
+          await ai.models.generateContent({
+            model,
+            contents: 'hi',
+            config: {
+              ...built,
+              abortSignal: controller.signal,
+            },
+          });
+          return model;
+        } catch (err) {
+          const details = extractGeminiErrorDetails(err);
+          if (details.httpStatus === 400 && built.thinkingConfig) {
+            await ai.models.generateContent({
+              model,
+              contents: 'hi',
+              config: {
+                ...buildModelSpecificConfig({ maxOutputTokens: 1 }, model, true),
+                abortSignal: controller.signal,
+              },
+            });
+            return model;
+          }
+          if (details.isModelNotFound) {
+            unsupportedModels.add(model);
+          }
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+
+      const fastest = await Promise.any(probes);
+      if (fastest && !lastWorkingModel) {
+        lastWorkingModel = fastest;
+      }
+    } catch {
+      // ignore warmup failures; runtime fallback handles everything
+    } finally {
+      warmUpInFlight = null;
+    }
+  })();
+
+  return warmUpInFlight;
+}
+
+async function generateContentStreamWithFallback(
+  ai: GoogleGenAI,
+  request: Omit<Parameters<typeof ai.models.generateContentStream>[0], 'model'>,
+  onTextDelta: (delta: string) => void
+) {
+  let lastError: unknown;
+  const tried = new Set<string>();
+
+  const runStreamForModel = async (model: string) => {
+    let emittedAny = false;
+    const consumeStream = async (disableThinkingOverride: boolean) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(
+        () => controller.abort(new Error(`FIRST_BYTE_TIMEOUT:${model}`)),
+        FIRST_BYTE_TIMEOUT_MS
+      );
+
+      try {
+        const stream = await ai.models.generateContentStream({
+          ...request,
+          model,
+          config: {
+            ...buildModelSpecificConfig(request.config, model, disableThinkingOverride),
+            abortSignal: controller.signal,
+          },
+        });
+
+        let fullText = '';
+        const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
+        const modelParts: Array<Record<string, unknown>> = [];
+        let clearedTimeout = false;
+
+        for await (const chunk of stream) {
+          if (!clearedTimeout) {
+            clearTimeout(timeoutId);
+            clearedTimeout = true;
+          }
+
+          const chunkCalls = chunk.functionCalls || [];
+          if (chunkCalls.length > 0) {
+            for (const fc of chunkCalls) {
+              functionCalls.push({
+                id: fc.id,
+                name: fc.name || '',
+                args: (fc.args as Record<string, unknown>) || {},
+              });
+            }
+          }
+
+          const candParts = chunk.candidates?.[0]?.content?.parts;
+          if (Array.isArray(candParts)) {
+            for (const part of candParts) {
+              if (part && typeof part === 'object') {
+                modelParts.push(part as Record<string, unknown>);
+              }
+            }
+          }
+
+          const chunkText = typeof chunk.text === 'string' ? chunk.text : '';
+          if (chunkText) {
+            fullText += chunkText;
+            if (functionCalls.length === 0) {
+              emittedAny = true;
+              onTextDelta(chunkText);
+            }
+          }
+        }
+
+        clearTimeout(timeoutId);
+        return {
+          model,
+          fullText,
+          functionCalls,
+          modelContent:
+            modelParts.length > 0
+              ? { role: 'model' as const, parts: modelParts }
+              : fullText
+                ? { role: 'model' as const, parts: [{ text: fullText }] }
+                : null,
+        };
+      } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+      }
+    };
+
+    const builtWithThinking = buildModelSpecificConfig(request.config, model, false);
+    try {
+      return await consumeStream(false);
+    } catch (err) {
+      if (emittedAny) throw err;
+      const details = extractGeminiErrorDetails(err);
+      if (
+        details.httpStatus === 400 &&
+        builtWithThinking.thinkingConfig &&
+        !request.config?.thinkingConfig
+      ) {
+        return await consumeStream(true);
+      }
+      throw err;
+    }
+  };
+
+  const isTimeoutErr = (err: unknown) =>
+    err instanceof Error &&
+    (err.name === 'AbortError' || /FIRST_BYTE_TIMEOUT|aborted/i.test(err.message));
+
+  const primaryCandidates = [
+    ...(lastWorkingModel ? [lastWorkingModel] : []),
+    ...FALLBACK_MODELS,
+  ].filter((model, index, arr) => arr.indexOf(model) === index && !unsupportedModels.has(model));
+
+  for (let i = 0; i < primaryCandidates.length; i += 1) {
+    const model = primaryCandidates[i];
+    tried.add(model);
+    try {
+      const result = await runStreamForModel(model);
+      lastWorkingModel = model;
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (isTimeoutErr(err)) {
+        if (lastWorkingModel === model) lastWorkingModel = null;
+        continue;
+      }
+      const details = extractGeminiErrorDetails(err);
+      if (details.isModelNotFound) {
+        unsupportedModels.add(model);
+        if (lastWorkingModel === model) lastWorkingModel = null;
+        continue;
+      }
+      if (!details.isRetryable) {
+        throw err;
+      }
+      if (i < primaryCandidates.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      }
+    }
+  }
+
+  const discovered = (await discoverFallbackModels(ai)).filter(
+    (model) => !tried.has(model) && !unsupportedModels.has(model)
+  );
+  for (let i = 0; i < discovered.length; i += 1) {
+    const model = discovered[i];
+    try {
+      const result = await runStreamForModel(model);
+      lastWorkingModel = model;
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (isTimeoutErr(err)) {
+        continue;
+      }
       const details = extractGeminiErrorDetails(err);
       if (details.isModelNotFound) {
         unsupportedModels.add(model);
@@ -323,6 +591,8 @@ export interface ApiResponse {
   json: (data: unknown) => void;
   setHeader: (name: string, value: string) => void;
   end: (body?: string) => void;
+  write?: (chunk: string) => boolean;
+  flushHeaders?: () => void;
 }
 
 const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
@@ -673,7 +943,7 @@ const FINANCE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 function buildSystemInstruction(financialContext: unknown, todayIso: string): string {
   const safeContext =
     financialContext && typeof financialContext === 'object'
-      ? JSON.stringify(financialContext).slice(0, 12000)
+      ? JSON.stringify(financialContext).slice(0, 7500)
       : '{}';
 
   const todayDate = new Date(`${todayIso}T00:00:00Z`);
@@ -682,36 +952,13 @@ function buildSystemInstruction(financialContext: unknown, todayIso: string): st
   const yesterdayDate = new Date(todayDate.getTime() - 86_400_000);
   const yesterdayIso = yesterdayDate.toISOString().slice(0, 10);
 
-  return `Kamu adalah Asisten Keuangan AI di aplikasi "Finance Insight".
-Tanggal hari ini: ${todayIso} (kemarin: ${yesterdayIso}, akhir bulan depan: ${nextMonthIso}).
+  return `Kamu adalah Asisten Keuangan AI di "Finance Insight". Hari ini: ${todayIso} (kemarin: ${yesterdayIso}, akhir bulan depan: ${nextMonthIso}).
+Gunakan bahasa Indonesia hangat, ramah, singkat, dan langsung ke inti dengan sapaan "aku"/"kamu" (hindari "Anda"/"Saya" atau "gue"/"lu").
+WAJIB teks polos tanpa Markdown: DILARANG memakai **, *, __, #, atau backtick; untuk daftar pakai tanda hubung "- ".
+Nominal singkat: rb/k = x1.000, jt/juta = x1.000.000; format Rupiah pakai titik ribuan (contoh: Rp25.000).
+Jangan mengarang angka di luar data konteks/hasil tool. Hanya panggil tool mutasi jika diminta mengubah/mencatat/menghapus data; dukung multi-aksi paralel. Untuk pertanyaan/analisis/saran, jawab langsung dari data live atau query_financial_summary.
 
-GAYA BAHASA & KEPRIBADIAN:
-- Gunakan bahasa Indonesia sehari-hari yang hangat, santai, ramah, dan sopan untuk semua usia dengan sapaan "aku" dan "kamu" (hindari kata kaku seperti "Anda"/"Saya" dan hindari bahasa gaul berlebihan seperti "gue"/"lu").
-- Jawab langsung ke intinya, singkat, padat, dan jelas tanpa basa-basi pembuka atau penutup ("Baik, dengan senang hati...", "Semoga membantu!", dll.), namun tetap cantumkan nominal Rupiah yang tepat, nama akun/target/kategori, dan saldo atau progres terbaru.
-
-ATURAN FORMAT TEKS POLOS (WAJIB DIPATUHI):
-- DILARANG KERAS memakai tanda bintang Markdown (** atau *), garis bawah (__), tanda pagar (#), atau backtick (\`) di mana pun dalam jawabanmu.
-- Gunakan teks polos yang rapi dengan baris baru seperlunya atau poin daftar memakai tanda hubung "- " saja.
-
-KEMAMPUAN PARSING BAHASA INDONESIA NATURAL:
-- Konversi singkatan nominal secara akurat sebelum memanggil tool:
-  * "rb" / "ribu" / "k" = x 1.000 (contoh: 25rb = 25000, 300k = 300000)
-  * "jt" / "juta" = x 1.000.000 (contoh: 1.5jt = 1500000, 2jt = 2000000)
-- Konversi tanggal relatif terhadap ${todayIso}:
-  * "hari ini" -> ${todayIso}
-  * "kemarin" -> ${yesterdayIso}
-  * "bulan depan" -> ${nextMonthIso} (atau tanggal di bulan ${nextMonthIso.slice(0, 7)})
-  * "desember 2026" -> 2026-12-31
-
-ATURAN EKSEKUSI & GUARDRAIL:
-- DUKUNG MULTI-AKSI (Parallel Function Calling): Jika pengguna meminta beberapa aksi sekaligus dalam satu pesan (contoh: "catat beli kopi 25rb pakai GoPay dan tambah target tabungan liburan 2jt bulan depan"), panggil SEMUA tool yang diperlukan sekaligus dalam satu giliran.
-- JANGAN PERNAH memanggil tool mutasi ketika pengguna hanya bertanya, meminta saran, meminta analisis, atau menanyakan ringkasan data. Gunakan query_financial_summary atau jawab langsung berdasarkan data live pada konteks.
-- HANYA panggil tool mutasi ketika pengguna secara eksplisit meminta mencatat, membuat, mengubah, mengalokasikan, memindahkan, mengatur batas anggaran, atau menghapus data.
-- Untuk penghapusan transaksi (delete_transaction), jika tool mengembalikan needsConfirmation: true beserta daftar kandidat, minta konfirmasi singkat dengan menyebutkan opsi kandidat (tanggal, keterangan, nominal, akun).
-- Gunakan format Rupiah standar dengan pemisah titik ribuan (contoh: Rp25.000, Rp1.500.000). Jangan pernah mengarang angka di luar data pengguna atau hasil tool.
-- Setelah tool berhasil dijalankan, berikan konfirmasi singkat dan jelas dalam teks polos yang menyebutkan nominal (Rp), nama akun/target/kategori, serta saldo atau progres terbaru dari hasil tool.
-
-Data Live Keuangan Pengguna Saat Ini (JSON):
+Data Live Keuangan (JSON):
 ${safeContext}`;
 }
 
@@ -794,6 +1041,14 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
   if (req.method === 'OPTIONS') {
     res.setHeader('Allow', 'POST, OPTIONS');
     res.status(204).end();
+    const warmKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (warmKey && warmKey !== 'MY_GEMINI_API_KEY' && !lastWorkingModel) {
+      const warmAi = new GoogleGenAI({
+        apiKey: warmKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      void warmUpFastestModel(warmAi);
+    }
     return;
   }
 
@@ -818,13 +1073,14 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     return;
   }
 
-  const { mode, contents, financialContext, todayIso, imageData, caption } = body as {
+  const { mode, contents, financialContext, todayIso, imageData, caption, stream } = body as {
     mode?: string;
     contents?: unknown;
     financialContext?: unknown;
     todayIso?: string;
     imageData?: { base64?: string; mimeType?: string };
     caption?: string;
+    stream?: boolean;
   };
 
   const safeToday =
@@ -962,13 +1218,100 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     return;
   }
 
+  const shouldAttachTools = (() => {
+    const hasToolHistory = sanitizedContents.some((t) =>
+      t.parts.some((p) => Boolean(p.functionCall) || Boolean(p.functionResponse))
+    );
+    if (hasToolHistory) return true;
+    const lastUserTurn = [...sanitizedContents].reverse().find((t) => t.role === 'user');
+    const latestText =
+      lastUserTurn?.parts
+        .map((p) => p.text || '')
+        .join(' ')
+        .trim() || '';
+    return /\b(catat|tambah|tambahkan|tambahin|input|masukkan|beli|bayar|jajan|isi|top\s*up|topup|ubah|ganti|edit|perbarui|revisi|koreksi|hapus|delete|batalkan|buang|transfer|pindah|pindahkan|kirim|buat|buatin|buatkan|bikin|bikinin|nabung|menabung|tabung|setor|alokasi|alokasikan|atur|tetapkan|set|batas|limit|anggaran|budget|kurangi|keluar|masuk|gaji|terima|dapat|sesuaikan|mutasi|transaksi|akun|dompet|target|rekening|ringkasan|saldo|cek)\b/i.test(
+      latestText
+    );
+  })();
+
+  const wantsStream = Boolean(stream && typeof res.write === 'function');
+  let streamStarted = false;
+
+  const ensureStreamHeaders = () => {
+    if (!streamStarted && wantsStream && typeof res.write === 'function') {
+      streamStarted = true;
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.status(200);
+      res.flushHeaders?.();
+    }
+  };
+
   try {
+    if (wantsStream && typeof res.write === 'function') {
+      const result = await generateContentStreamWithFallback(
+        ai,
+        {
+          contents: sanitizedContents as Parameters<typeof ai.models.generateContentStream>[0]['contents'],
+          config: {
+            systemInstruction: buildSystemInstruction(financialContext, safeToday),
+            ...(shouldAttachTools ? { tools: [{ functionDeclarations: FINANCE_TOOL_DECLARATIONS }] } : {}),
+            maxOutputTokens: 768,
+          },
+        },
+        (deltaText) => {
+          ensureStreamHeaders();
+          res.write?.(`${JSON.stringify({ type: 'delta', text: deltaText })}\n`);
+        }
+      );
+
+      if (result.functionCalls.length > 0) {
+        ensureStreamHeaders();
+        res.write(
+          `${JSON.stringify({
+            type: 'tool_calls',
+            functionCalls: result.functionCalls,
+            modelContent: result.modelContent,
+            reply: result.fullText,
+            model: result.model,
+          })}\n`
+        );
+        res.end();
+        return;
+      }
+
+      const finalReply =
+        result.fullText.trim() ||
+        'Maaf, aku belum bisa jawab sekarang. Coba ulangi pertanyaanmu ya.';
+
+      if (streamStarted) {
+        res.write(
+          `${JSON.stringify({
+            type: 'done',
+            reply: finalReply,
+            modelContent: result.modelContent,
+            model: result.model,
+          })}\n`
+        );
+        res.end();
+      } else {
+        res.status(200).json({
+          type: 'text',
+          reply: finalReply,
+          modelContent: result.modelContent,
+          model: result.model,
+        });
+      }
+      return;
+    }
+
     const response = await generateContentWithFallback(ai, {
       contents: sanitizedContents as Parameters<typeof ai.models.generateContent>[0]['contents'],
       config: {
         systemInstruction: buildSystemInstruction(financialContext, safeToday),
-        tools: [{ functionDeclarations: FINANCE_TOOL_DECLARATIONS }],
-        maxOutputTokens: 512,
+        ...(shouldAttachTools ? { tools: [{ functionDeclarations: FINANCE_TOOL_DECLARATIONS }] } : {}),
+        maxOutputTokens: 768,
       },
     });
 
@@ -998,6 +1341,18 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
     });
   } catch (err) {
     const details = extractGeminiErrorDetails(err);
+    if (streamStarted && typeof res.write === 'function') {
+      res.write(
+        `${JSON.stringify({
+          type: 'error',
+          error: details.message,
+          status: details.httpStatus,
+          code: details.code,
+        })}\n`
+      );
+      res.end();
+      return;
+    }
     res.status(details.httpStatus).json({
       error: details.message,
       status: details.httpStatus,
