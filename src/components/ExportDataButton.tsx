@@ -56,7 +56,7 @@ export const ExportDataButton: React.FC<ExportDataButtonProps> = ({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+        className={`h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           fullWidth ? 'w-full' : ''
         }`}
       >
@@ -68,7 +68,7 @@ export const ExportDataButton: React.FC<ExportDataButtonProps> = ({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-30 mt-2 w-48 rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-1.5 shadow-xl"
+          className="absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-48 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-1.5 shadow-xl"
         >
           <button
             type="button"
