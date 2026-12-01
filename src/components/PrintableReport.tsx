@@ -5,7 +5,6 @@ import { useToast } from '../context/ToastContext';
 import { HealthScoreResult } from '../types/finance';
 import { getMonthLabel } from '../utils/formatMoney';
 import { generatePdfReport } from '../utils/generatePdfReport';
-import { captureDashboardChartImages, DashboardChartImages } from '../utils/captureChartImages';
 
 interface PrintableReportProps {
   healthMode?: 'manual' | 'ai';
@@ -41,26 +40,20 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
     paymentMethodData,
     periodComparison,
     insights,
+    trendData,
+    moneyActivityData,
+    needsVsWantsData,
     healthScore: contextHealthScore,
   } = useFinance();
   const { showToast } = useToast();
   const [isDownloading, setIsDownloading] = useState(false);
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = () => {
     if (isDownloading) return;
     setIsDownloading(true);
     try {
-      // Tangkap dulu grafik-grafik yang sedang tampil di layar menjadi gambar,
-      // supaya PDF ikut berisi grafik (bukan hanya teks dan tabel). Kalau
-      // penangkapan gagal (mis. grafik tidak tampil di layar), PDF tetap
-      // dibuat lengkap dengan tabel — grafik itu saja yang dilewati.
-      let chartImages: DashboardChartImages | undefined;
-      try {
-        chartImages = await captureDashboardChartImages();
-      } catch {
-        chartImages = undefined;
-      }
-
+      // Grafik digambar langsung dari data di dalam PDF (vektor native),
+      // tanpa penangkapan layar.
       generatePdfReport({
         selectedPeriod,
         availablePeriods,
@@ -80,11 +73,13 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
         paymentMethodData,
         periodComparison,
         insights,
+        trendData,
+        moneyActivityData,
+        needsVsWantsData,
         healthMode,
         activeHealthScore: activeHealthScore || contextHealthScore,
         manualMaxWants,
         manualMinSavings,
-        chartImages,
       });
 
       const periodLabel = getMonthLabel(selectedPeriod);
