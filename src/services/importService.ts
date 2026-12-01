@@ -440,6 +440,17 @@ function parseSemicolonCsvFallback(text: string): unknown[][] {
   });
 }
 
+/**
+ * Tanda pengenal satu baris transaksi untuk dedup (hindari import ganda).
+ *
+ * SENGAJA TIDAK memakai kategori & sifat pengeluaran (jenisPengeluaran):
+ * keduanya adalah hasil normalisasi yang bisa berubah kalau aturan
+ * pemetaan kategori diperbaiki. Kalau keduanya ikut dalam tanda ini,
+ * import ulang file yang sama setelah perbaikan pemetaan akan dianggap
+ * transaksi baru (tanda lamanya beda dengan tanda barunya) dan masuk
+ * dua kali. Kombinasi tanggal + tipe + metode + akun + nominal +
+ * keterangan sudah cukup spesifik untuk membedakan transaksi asli.
+ */
 function buildRowSignature(row: {
   tanggal: string;
   tipe: TransactionType;
@@ -451,11 +462,11 @@ function buildRowSignature(row: {
   keluar: number;
   keterangan: string;
 }): string {
+  void row.kategori;
+  void row.jenisPengeluaran;
   return [
     row.tanggal,
     row.tipe,
-    row.kategori.toLowerCase().trim(),
-    String(row.jenisPengeluaran || '').toLowerCase().trim(),
     row.metode.toLowerCase().trim(),
     row.akun.toLowerCase().trim(),
     Number(row.masuk) || 0,
@@ -518,7 +529,142 @@ export function formatCategoryLabel(raw: string): string {
 }
 
 /**
+ * Kategori dari aplikasi pencatat keuangan (mis. Cashew) yang terlalu
+ * umum sehingga tidak memberi tahu apa-apa tentang transaksinya.
+ * "Tagihan & Biaya" adalah contoh paling sering: itu kategori tangkapan
+ * Cashew untuk SEMUA pengeluaran yang tidak dikelompokkan pengguna —
+ * di dalamnya bisa ada bensin, gym, fotokopi, sampai bayar kuliah.
+ * Kategori seperti ini JANGAN dipetakan langsung ke 'Tagihan & Internet';
+ * perlakukan sebagai "tidak diketahui" dan tebak dari Judul, atau
+ * kembalikan 'Lainnya' bila Judul juga tidak memberi petunjuk.
+ */
+const GENERIC_SOURCE_CATEGORIES = new Set([
+  '',
+  'lainnya',
+  'lain-lain',
+  'umum',
+  'random',
+  'sementara',
+  '-',
+  'misc',
+  'uncategorized',
+  'tidak ada kategori',
+  'other',
+  'tagihan & biaya',
+  'tagihan dan biaya',
+  'biaya',
+  'pemasukan',
+  'pengeluaran',
+  'income',
+  'expense',
+]);
+
+/** Kata kunci yang menandakan pembayaran/pemberian utang (bukan belanja). */
+const DEBT_KEYWORDS = /utang|hutang|minjem|pinjam/i;
+
+/**
+ * Tebak kategori dari Judul/keterangan transaksi (bukan dari kategori
+ * bawaan file). Dipakai kalau kategori bawaan file terlalu umum
+ * (lihat GENERIC_SOURCE_CATEGORIES). Urutan penting: aturan yang lebih
+ * spesifik dicek dulu — mis. "Makanan kucing" harus jadi Kebutuhan
+ * Harian (pakan hewan), bukan Makanan & Minuman.
+ */
+function inferCategoryFromDescription(lowerKet: string): string {
+  // Transportasi (termasuk isi bensin & kendaraan umum)
+  if (
+    /bensin|bbm|pertalite|pertamax|solar|parkir|\btol\b|toll|ojek|ojol|grab|gojek|kapal|feri|pesawat|kereta|\bbus\b|angkot|taksi|bahan bakar/i.test(
+      lowerKet
+    )
+  ) {
+    return 'Transportasi';
+  }
+  // Pakan & keperluan hewan peliharaan adalah kebutuhan rumah tangga,
+  // bukan makanan/minuman untuk dimakan manusia.
+  if (/kucing|anjing|hewan|pakan|petshop/i.test(lowerKet)) {
+    return 'Kebutuhan Harian';
+  }
+  // Makanan & Minuman (termasuk bahan makanan & jajanan)
+  if (
+    /makan|sarapan|nasi|warteg|resto|bakso|\bmie\b|kopi|kafe|cafe|jajan|snack|ayam|daging|ikan|telur|sayur|buah|beras|sembako|cilor|cilok|kebab|geprek|ketoprak|goreng|roti|aqua|pocari|minum/i.test(
+      lowerKet
+    )
+  ) {
+    return 'Makanan & Minuman';
+  }
+  // Kesehatan (termasuk gym & olahraga)
+  if (
+    /gym|fitness|olahraga|yoga|kesehatan|dokter|obat|apotek|klinik|puskesmas|rumah sakit|periksa|vitamin/i.test(
+      lowerKet
+    )
+  ) {
+    return 'Kesehatan';
+  }
+  // Pendidikan (termasuk bayar kuliah & sekolah)
+  if (/kuliah|sekolah|spp|pendidikan|\bles\b|kursus|bimbel|ujian/i.test(lowerKet)) {
+    return 'Pendidikan';
+  }
+  // Tagihan & Internet (termasuk paket data)
+  if (
+    /paket data|kuota|internet|pulsa|wifi|indihome|listrik|pln|pdam|tagihan|langganan|biznet/i.test(
+      lowerKet
+    )
+  ) {
+    return 'Tagihan & Internet';
+  }
+  // Perbaikan & servis (mis. servis laptop)
+  if (/servis|service|reparasi|perbaikan|bengkel/i.test(lowerKet)) {
+    return 'Perbaikan';
+  }
+  // Cetak/print — ikut 'Belanja', sama seperti kebiasaan pengguna
+  // sendiri yang mencatat "Fotokopi" di bawah kategori Belanja.
+  if (/print|fotokopi|fotocopy|cetak|ngeprint/i.test(lowerKet)) {
+    return 'Belanja';
+  }
+  // Hiburan
+  if (/game|steam|bioskop|netflix|spotify|hiburan|biliar|nonton|karaoke/i.test(lowerKet)) {
+    return 'Hiburan';
+  }
+  // Belanja
+  if (/belanja|baju|pakaian|sepatu|tas|aksesoris|elektronik/i.test(lowerKet)) {
+    return 'Belanja';
+  }
+  // Kebutuhan Harian
+  if (/skincare|sabun|sampo|odol|laundry/i.test(lowerKet)) {
+    return 'Kebutuhan Harian';
+  }
+  // Tabungan
+  if (/tabungan|seabank|nabung/i.test(lowerKet)) {
+    return 'Tabungan';
+  }
+  // Transfer
+  if (/top up|topup|transfer/i.test(lowerKet)) {
+    return 'Transfer';
+  }
+  // Gaji / Uang Saku
+  if (/gaji|salary|uang saku|upah/i.test(lowerKet)) {
+    return 'Gaji / Uang Saku';
+  }
+  // Bonus / Hadiah
+  if (/bonus|hadiah/i.test(lowerKet)) {
+    return 'Bonus / Hadiah';
+  }
+  // Penjualan / Usaha
+  if (/penjualan|usaha|omset/i.test(lowerKet)) {
+    return 'Penjualan / Usaha';
+  }
+  return 'Lainnya';
+}
+
+/**
  * Normalisasi variasi nama kategori menjadi standar rapi aplikasi.
+ *
+ * Urutan penentuan (berdasarkan DATA file, bukan nama file):
+ * 1. Judul yang jelas-jelas soal utang selalu jadi 'Lainnya' — bayar
+ *    utang bukan belanja, apa pun kategori bawaannya.
+ * 2. Kategori bawaan yang terlalu umum (mis. "Tagihan & Biaya") tidak
+ *    dipetakan langsung — kategorinya ditebak dari Judul.
+ * 3. Kategori bawaan yang spesifik dipetakan langsung.
+ * 4. Selain itu, label aslinya dipertahankan (dirapikan tulisannya).
  */
 export function normalizeImportedCategory(
   rawCat: string,
@@ -529,20 +675,43 @@ export function normalizeImportedCategory(
   const lowerCat = catTrim.toLowerCase();
   const lowerKet = (rawKet || '').toLowerCase();
 
-  // 1. Pemetaan kategori langsung
+  // 0. Utang bukan belanja — selalu 'Lainnya'.
+  if (DEBT_KEYWORDS.test(lowerKet)) {
+    return 'Lainnya';
+  }
+
+  // 1. Kategori bawaan terlalu umum: tebak dari Judul.
+  if (GENERIC_SOURCE_CATEGORIES.has(lowerCat)) {
+    return inferCategoryFromDescription(lowerKet);
+  }
+
+  // 2. Pemetaan kategori langsung (kategori bawaan yang spesifik).
   if (
-    /^(bensin|uang\s*bensin|bbm|pertalite|pertamax|solar|parkir|ongkir|transport|tranport|transportasi|ojol|grab|gojek|toll|tol)/i.test(
+    /^(bensin|uang\s*bensin|bbm|pertalite|pertamax|solar|parkir|ongkir|transport|tranport|transportasi|ojol|grab|gojek|toll|tol|bepergian|travel|perjalanan)/i.test(
       lowerCat
     )
   ) {
     return 'Transportasi';
   }
   if (
-    /^(makanan|makan|minuman|minum|kuliner|konsumsi|food|beverage|makanan\s*(dan|&)\s*minuman)/i.test(
+    /^(bahan makanan|sembako|groceries|jajan|snack|camilan|makanan|makan|minuman|minum|kuliner|konsumsi|food|beverage|makanan\s*(dan|&)\s*minuman)/i.test(
       lowerCat
     )
   ) {
     return 'Makanan & Minuman';
+  }
+  if (
+    /^(kesehatan|gym|fitness|olahraga|dokter|obat|apotek|klinik|puskesmas|rumah sakit)/i.test(
+      lowerCat
+    )
+  ) {
+    return 'Kesehatan';
+  }
+  if (/^(pendidikan|kuliah|sekolah|spp|les|kursus|bimbel|ujian)/i.test(lowerCat)) {
+    return 'Pendidikan';
+  }
+  if (/^(servis|service|reparasi|perbaikan|bengkel)/i.test(lowerCat)) {
+    return 'Perbaikan';
   }
   if (
     /^(internet|kuota|kuota\s*internet|paket\s*data|pulsa|wifi|indihome|biznet|pln|listrik|pdam|air|tagihan|utilitas|langganan|subscription)/i.test(
@@ -589,51 +758,8 @@ export function normalizeImportedCategory(
   if (/^(penjualan|usaha|omset|penjualan\s*\/\s*usaha)/i.test(lowerCat)) {
     return 'Penjualan / Usaha';
   }
-  if (/^(pemasukan|income|honor|freelance)/i.test(lowerCat)) {
+  if (/^(honor|freelance)/i.test(lowerCat)) {
     return formatCategoryLabel(catTrim);
-  }
-
-  // 2. Jika kategori kosong atau "Lainnya", infer dari keterangan
-  if (!catTrim || lowerCat === 'lainnya' || lowerCat === 'umum' || lowerCat === '-') {
-    if (
-      /bensin|bbm|pertalite|pertamax|parkir|toll|tol|ojol|grab|gojek/i.test(lowerKet)
-    ) {
-      return 'Transportasi';
-    }
-    if (
-      /makan|sarapan|siang|malam|nasi|warteg|resto|bakso|mie|kopi|kafe|cafe|jajan|snack/i.test(
-        lowerKet
-      )
-    ) {
-      return 'Makanan & Minuman';
-    }
-    if (
-      /internet|kuota|pulsa|wifi|indihome|listrik|pln|pdam|tagihan/i.test(lowerKet)
-    ) {
-      return 'Tagihan & Internet';
-    }
-    if (/skincare|sabun|sampo|odol|laundry/i.test(lowerKet)) {
-      return 'Kebutuhan Harian';
-    }
-    if (/game|steam|bioskop|netflix|spotify|hiburan/i.test(lowerKet)) {
-      return 'Hiburan';
-    }
-    if (/tabungan|seabank|nabung/i.test(lowerKet)) {
-      return 'Tabungan';
-    }
-    if (/top up|topup|transfer/i.test(lowerKet)) {
-      return 'Transfer';
-    }
-    if (/gaji|salary|uang saku/i.test(lowerKet)) {
-      return 'Gaji / Uang Saku';
-    }
-    if (/bonus|hadiah/i.test(lowerKet)) {
-      return 'Bonus / Hadiah';
-    }
-    if (/penjualan|usaha|omset/i.test(lowerKet)) {
-      return 'Penjualan / Usaha';
-    }
-    return 'Lainnya';
   }
 
   return formatCategoryLabel(catTrim);
