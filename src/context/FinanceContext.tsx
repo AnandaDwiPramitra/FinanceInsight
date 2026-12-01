@@ -3,7 +3,6 @@ import { DEFAULT_CASH_ACCOUNT } from '../data/initialData';
 import {
   applyAutoBalancingToAccounts,
   buildAccountsFromTransactions,
-  computeTypicalMonthlyDepositTarget,
   detectDominantSavingsAccount,
   formatCategoryLabel,
   isMatchedSavingsRow,
@@ -1301,10 +1300,6 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const depositRows = monthRows.filter(isWorkbookSavingsDepositTransaction);
         depositTotalsByMonth.set(mKey, computeSavingsRowsTotal(depositRows));
       });
-      const typicalMonthlyTarget = computeTypicalMonthlyDepositTarget(
-        Array.from(depositTotalsByMonth.values())
-      );
-
       const currentGoals = replaceExisting ? [] : [...savingsGoalsRef.current];
       const nextGoalAccounts = replaceExisting ? {} : { ...savingsGoalAccountsRef.current };
       const nextGoalTxMap = replaceExisting ? {} : { ...savingsGoalTxMapRef.current };
@@ -1334,9 +1329,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
               ? explicitMonthlyTarget
               : monthDeposit > 0
                 ? monthDeposit
-                : typicalMonthlyTarget > 0
-                  ? typicalMonthlyTarget
-                  : monthCollected;
+                : monthCollected;
           const targetDate = getLastDayOfMonthISO(monthKey);
           const detectedAcc = resolveAccountForRows(matchedMonthTxs);
           const txIds = matchedMonthTxs.map((t) => t.id);
