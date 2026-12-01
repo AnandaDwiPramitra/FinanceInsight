@@ -5,6 +5,7 @@ import {
   normalizePaymentMethod,
   rebalanceLiquidBalances,
 } from '../services/importService';
+import { buildFallbackAiAnalysis } from '../services/aiService';
 import {
   AccountWithBalance,
   HealthScoreResult,
@@ -27,7 +28,8 @@ import {
 } from './formatMoney';
 import { PeriodComparison } from './insights';
 import { computeLinearProgrammingOptimization } from './linearProgrammingOptimization';
-import { computeLinearRegressionPrediction } from './prediction';
+import { computeOptimization } from './optimization';
+import { computeMovingAveragePrediction, computeLinearRegressionPrediction } from './prediction';
 
 export interface PdfReportInput {
   selectedPeriod: string;
@@ -198,8 +200,10 @@ export function generatePdfReport(input: PdfReportInput): void {
   };
 
   const drawSectionHeading = (title: string) => {
-    // Penjaga pindah halaman agar judul bagian tidak pernah terpisah di bagian bawah halaman
-    ensureSpace(34);
+    // Cadangan ruang dijaga kecil (16mm) supaya judul tidak selalu
+    // melompat ke halaman baru dan menyisakan ruang kosong besar,
+    // tapi judul tetap tidak pernah tertinggal sendirian di bawah halaman.
+    ensureSpace(16);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
@@ -222,13 +226,75 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   const getLastY = (fallback: number) => (doc.lastAutoTable?.finalY ?? fallback) + 6;
 
+  /** Penjelasan metode singkat di bawah judul analisis (Bahasa Indonesia sederhana). */
+  const drawMethodNote = (text: string) => {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    const wrapped = doc.splitTextToSize(sanitizePdfText(text), contentWidth);
+    ensureSpace(wrapped.length * 4 + 3);
+    doc.text(wrapped, marginX, y);
+    y += wrapped.length * 3.8 + 2.5;
+  };
+
+  /** Sub-judul di dalam sebuah bagian (mis. tiap kartu analisis). */
+  const drawSubHeading = (title: string) => {
+    ensureSpace(10);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sanitizePdfText(title), marginX, y);
+    y += 5;
+  };
+
+  /** Paragraf isi yang mengalir (otomatis pindah halaman bila perlu). */
+  const drawBodyText = (text: string, bold = false) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(51, 65, 85);
+    const wrapped = doc.splitTextToSize(sanitizePdfText(text), contentWidth);
+    ensureSpace(wrapped.length * 4 + 2);
+    doc.text(wrapped, marginX, y);
+    y += wrapped.length * 3.8 + 2;
+  };
+
+  /** Daftar berpoin (dipakai Risiko & Rekomendasi pada Ringkasan Pintar). */
+  const drawBulletList = (items: string[]) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(51, 65, 85);
+    items.forEach((item) => {
+      const wrapped = doc.splitTextToSize(sanitizePdfText(item), contentWidth - 5);
+      ensureSpace(wrapped.length * 4 + 2);
+      wrapped.forEach((line, i) => {
+        if (i === 0) doc.text('-', marginX, y);
+        doc.text(line, marginX + 4, y);
+        y += 3.8;
+      });
+      y += 1.2;
+    });
+  };
+
+  /** Satu baris label - nilai (dipakai kartu Prediksi & Optimasi). */
+  const drawKeyValueLine = (label: string, value: string, valueBold = true) => {
+    ensureSpace(6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(sanitizePdfText(label), marginX, y);
+    doc.setFont('helvetica', valueBold ? 'bold' : 'normal');
+    doc.setTextColor(15, 23, 42);
+    doc.text(sanitizePdfText(value), pageWidth - marginX, y, { align: 'right' });
+    y += 5;
+  };
+
   // =========================================================
   // GRAFIK NATIVE (vektor, digambar langsung dari data)
   // Semua grafik digambar dengan primitif jsPDF (garis, persegi,
   // irisan lingkaran, teks) dari data yang sama dengan dashboard —
   // tajam di semua zoom, tanpa tangkapan layar, tanpa tombol
   // zoom/slider. Ukuran dibuat ringkas dan seimbang dengan tabel
-  // di sekitarnya: bar horizontal 6mm, donat diameter 42mm,
+  // di sekitarnya: bar horizontal 6mm, donat diameter 34mm,
   // line chart ~58mm, sehingga tiap halaman memuat 2 grafik
   // (atau lebih) dan tidak ada grafik yang mendominasi satu
   // halaman sendirian. Setiap grafik memanggil ensureSpace dulu,
@@ -479,7 +545,10 @@ export function generatePdfReport(input: PdfReportInput): void {
     );
   };
 
-  /** Donat (dipakai grafik metode pembayaran & kebutuhan-keinginan). */
+  /** Donat (dipakai grafik metode pembayaran & kebutuhan-keinginan).
+      Dibuat lebih ringkas dari sebelumnya (diameter 34mm, bukan 42mm)
+      supaya tidak mendominasi satu halaman sendirian dan halaman
+      berikutnya bisa terisi. */
   const drawDonutChart = (
     title: string,
     slices: { name: string; value: number; percentage: number; color: string }[]
@@ -487,14 +556,14 @@ export function generatePdfReport(input: PdfReportInput): void {
     const total = slices.reduce((s, x) => s + x.value, 0);
     const shown = slices.filter((s) => s.value > 0);
     if (shown.length === 0 || total <= 0) return;
-    const R_OUT = 21;
-    const R_IN = 13;
-    const legendH = 5 + shown.length * 6.5 + 3;
-    const BLOCK_H = Math.max(48, legendH);
+    const R_OUT = 17;
+    const R_IN = 10.5;
+    const legendH = 5 + shown.length * 6 + 3;
+    const BLOCK_H = Math.max(40, legendH);
     ensureSpace(5.5 + BLOCK_H + 2);
     drawChartTitle(title);
 
-    const cx = marginX + 26;
+    const cx = marginX + 22;
     const cy = y + BLOCK_H / 2;
     const GAP = (2.5 * Math.PI) / 180;
     const STEP = (3 * Math.PI) / 180;
@@ -530,7 +599,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     const totalText = formatMoney(total);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    if (doc.getTextWidth(totalText) > 24) doc.setFontSize(7);
+    if (doc.getTextWidth(totalText) > 20) doc.setFontSize(7);
     doc.setTextColor(15, 23, 42);
     doc.text(totalText, cx, cy - 0.5, { align: 'center' });
     doc.setFont('helvetica', 'normal');
@@ -539,10 +608,10 @@ export function generatePdfReport(input: PdfReportInput): void {
     doc.text('Total', cx, cy + 3.5, { align: 'center' });
 
     // Legenda di kanan: titik warna + nama (persen) + nominal
-    const lx = marginX + 58;
+    const lx = marginX + 46;
     const valueX = pageWidth - marginX;
     shown.forEach((s, i) => {
-      const rowY = y + 5 + i * 6.5;
+      const rowY = y + 5 + i * 6;
       const [r, g, b] = hexToRgb(s.color);
       doc.setFillColor(r, g, b);
       doc.circle(lx + 1.6, rowY - 1, 1.6, 'F');
@@ -685,7 +754,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     const wrappedNote = doc.splitTextToSize(sanitizePdfText(healthSummaryNote), contentWidth - 7);
     const healthBoxHeight = Math.max(22, 14.5 + wrappedNote.length * 3.8 + 2.5);
 
-    ensureSpace(healthBoxHeight + 34);
+    ensureSpace(healthBoxHeight + 12);
 
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
@@ -825,7 +894,7 @@ export function generatePdfReport(input: PdfReportInput): void {
 
     // Proporsi Metode Pembayaran
     if (unifiedPaymentMethods.length > 0) {
-      ensureSpace(26);
+      ensureSpace(12);
       const totalMethodVal = unifiedPaymentMethods.reduce((s, m) => s + m.value, 0);
       const methodCountMap = new Map<string, number>();
       filteredTransactions.forEach((t) => {
@@ -876,7 +945,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     }
 
     // Target Tabungan Overall + Goals
-    ensureSpace(28);
+    ensureSpace(14);
     const shortfallOverall = Math.max(0, activeSavingsTarget - activeSavingsCollected);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -950,7 +1019,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     drawMoneyActivityChart();
 
     // Kebutuhan vs Keinginan visual box
-    ensureSpace(24);
+    ensureSpace(12);
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(marginX, y, contentWidth, 16, 2, 2, 'FD');
@@ -992,7 +1061,7 @@ export function generatePdfReport(input: PdfReportInput): void {
 
     // Pengeluaran per Kategori (Terbesar ke Terkecil) with crisp horizontal proportion bars
     if (unifiedCategoryExpenses.length > 0) {
-      ensureSpace(26);
+      ensureSpace(12);
       const totalCatExpense = unifiedCategoryExpenses.reduce((s, c) => s + c.total, 0);
       const maxCatExpense = unifiedCategoryExpenses[0]?.total || 1;
       const barColumnIndex = 3;
@@ -1055,7 +1124,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     }
 
     // Perbandingan Bulan Lalu + 3 Rekomendasi Praktis
-    ensureSpace(28);
+    ensureSpace(14);
     const compText =
       periodComparison.hasPrevious &&
       (periodComparison.expenseChangePct !== null || periodComparison.incomeChangePct !== null)
@@ -1082,7 +1151,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     y += 6;
 
     if (insights.length > 0) {
-      ensureSpace(18);
+      ensureSpace(10);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
@@ -1107,6 +1176,9 @@ export function generatePdfReport(input: PdfReportInput): void {
   // 4. PREDIKSI KEUANGAN BULAN DEPAN
   // =========================================================
   drawSectionHeading('4. Prediksi Keuangan Bulan Depan');
+  drawMethodNote(
+    'Penjelasan metode - Regresi Linear: aplikasi menarik garis tren dari pemasukan dan pengeluaran bulan-bulan sebelumnya, lalu garis itu dilanjutkan ke bulan depan. Angka Akurasi (R2) menunjukkan seberapa rapi tren tersebut mengikuti data lama - makin dekat 100%, makin bisa diandalkan.'
+  );
 
   const regPrediction = computeLinearRegressionPrediction(transactions);
   if (!regPrediction.available) {
@@ -1148,7 +1220,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     y = getLastY(y);
 
     if (regPrediction.categoryTrends.length > 0) {
-      ensureSpace(26);
+      ensureSpace(12);
       autoTable(doc, {
         startY: y,
         margin: { left: marginX, right: marginX },
@@ -1184,6 +1256,12 @@ export function generatePdfReport(input: PdfReportInput): void {
   // 5. REKOMENDASI OPTIMASI & KONTROL HARIAN ADAPTIF
   // =========================================================
   drawSectionHeading('5. Rekomendasi Optimasi & Kontrol Harian Adaptif');
+  drawMethodNote(
+    'Penjelasan metode - Optimasi Linear (Linear Programming): aplikasi membagi anggaran ke tiap kategori dengan aturan: kebutuhan pokok (Wajib) hanya boleh dihemat sedikit (5%), sedangkan pos fleksibel boleh dipangkas sampai setengahnya. Tujuannya: target tabungan tercapai dengan penghematan sekecil mungkin.'
+  );
+  drawMethodNote(
+    'Penjelasan metode - Kontrol Adaptif (MPC / Model Predictive Control): aplikasi menghitung rata-rata belanja harian Anda lalu membandingkannya dengan batas aman harian. Kalau rata-rata belanja sudah lebih besar dari batas aman, kuota tiap kategori otomatis dipangkas sedikit - kategori Wajib turun 2%, kategori Fleksibel turun 5% - supaya target tabungan tetap bisa tercapai.'
+  );
 
   const nonAllPeriods = availablePeriods.filter((p) => p.value !== 'all');
   const latestMonthKey =
@@ -1196,17 +1274,46 @@ export function generatePdfReport(input: PdfReportInput): void {
     return effectiveAdaptivePeriod === 'all' || mk === effectiveAdaptivePeriod;
   });
 
-  const optimization = computeLinearProgrammingOptimization({
-    transactions: adaptiveMonthTransactions.length > 0 ? adaptiveMonthTransactions : transactions,
+  // Sumber data adaptif: potongan bulan terbaru dulu (sama seperti halaman
+  // Kontrol Harian Adaptif). Kalau potongan itu tidak menghasilkan alokasi
+  // sama sekali - misalnya bulan terbaru hanya berisi pemasukan tanpa
+  // pengeluaran - pakai seluruh transaksi periode terpilih, supaya bagian
+  // ini tetap terisi seperti kartu Optimasi di dashboard. Batas harian
+  // adaptif dihitung dari kumpulan data yang sama, jadi tetap masuk akal.
+  let adaptiveSourceTransactions =
+    adaptiveMonthTransactions.length > 0 ? adaptiveMonthTransactions : transactions;
+  let optimization = computeLinearProgrammingOptimization({
+    transactions: adaptiveSourceTransactions,
     allTransactions: transactions,
     selectedPeriod: effectiveAdaptivePeriod,
     savingsTarget: activeSavingsTarget || 300000,
   });
+  let adaptiveUsedFallback = false;
+  if (
+    optimization.allocations.length === 0 &&
+    filteredTransactions.length > 0 &&
+    adaptiveSourceTransactions !== filteredTransactions
+  ) {
+    adaptiveSourceTransactions = filteredTransactions;
+    adaptiveUsedFallback = true;
+    optimization = computeLinearProgrammingOptimization({
+      transactions: filteredTransactions,
+      allTransactions: transactions,
+      selectedPeriod: effectiveAdaptivePeriod,
+      savingsTarget: activeSavingsTarget || 300000,
+    });
+  }
 
   if (optimization.allocations.length === 0) {
     drawEmptyNote();
   } else {
-    const adaptiveActualExpense = adaptiveMonthTransactions
+    if (adaptiveUsedFallback) {
+      drawBodyText(
+        `Catatan: pada ${getMonthLabel(latestMonthKey)} belum ada pengeluaran, jadi perhitungan di bagian ini memakai seluruh data periode terpilih (${periodLabel}).`
+      );
+    }
+
+    const adaptiveActualExpense = adaptiveSourceTransactions
       .filter((t) => {
         const katLower = t.kategori.toLowerCase();
         return (
@@ -1218,11 +1325,27 @@ export function generatePdfReport(input: PdfReportInput): void {
       })
       .reduce((s, t) => s + t.keluar, 0);
 
+    // Titik pantau tengah bulan (sama seperti halaman Kontrol Harian Adaptif).
     const totalDays = 30;
     const elapsedDays = 18;
     const remainingDays = Math.max(1, totalDays - elapsedDays);
     const remainingBudget = Math.max(0, optimization.totalOptimalAllocation - adaptiveActualExpense);
     const adaptiveDailyLimit = Math.round(remainingBudget / remainingDays);
+
+    // Kontrol adaptif (MPC): bandingkan kecepatan belanja nyata dengan
+    // batas aman harian. Kalau belanja berjalan terlalu cepat, kuota
+    // kategori dipangkas (Wajib -2%, Fleksibel -5%). Tanpa simulasi
+    // tambahan belanja, faktor pengurang fleksibel bernilai 1.
+    const burnRate = Math.round(adaptiveActualExpense / Math.max(1, elapsedDays));
+    const isHealthyPacing = burnRate <= adaptiveDailyLimit;
+    const flexReductionRatio = 1;
+    const mpcQuotaFor = (item: { isEssential: boolean; optimalAllocation: number }) =>
+      item.isEssential
+        ? Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.98))
+        : Math.max(
+            0,
+            Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.95) * flexReductionRatio)
+          );
 
     autoTable(doc, {
       startY: y,
@@ -1262,7 +1385,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     });
     y = getLastY(y);
 
-    ensureSpace(26);
+    ensureSpace(12);
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -1275,25 +1398,183 @@ export function generatePdfReport(input: PdfReportInput): void {
         cellPadding: 3,
       },
       bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
-      head: [['Kategori', 'Sifat Pos', 'Pengeluaran Utama', 'Alokasi Optimal', 'Potensi Hemat']],
+      head: [['Kategori', 'Sifat Pos', 'Pengeluaran Utama', 'Alokasi Optimal', 'Kuota Disesuaikan', 'Potensi Hemat']],
       body: optimization.allocations.map((item) => [
         sanitizePdfText(formatCategoryLabel(item.category)),
         item.isEssential ? 'Wajib' : 'Fleksibel',
         formatMoney(item.baselineExpense),
         formatMoney(item.optimalAllocation),
+        formatMoney(mpcQuotaFor(item)),
         formatMoney(item.potentialSaving),
       ]),
       columnStyles: {
-        0: { fontStyle: 'bold', cellWidth: 50 },
-        1: { cellWidth: 24 },
-        2: { cellWidth: 38 },
-        3: { fontStyle: 'bold', cellWidth: 36 },
-        4: { cellWidth: 34 },
+        0: { fontStyle: 'bold', cellWidth: 44 },
+        1: { cellWidth: 20 },
+        2: { cellWidth: 34 },
+        3: { fontStyle: 'bold', cellWidth: 30 },
+        4: { fontStyle: 'bold', cellWidth: 30 },
+        5: { cellWidth: 24 },
       },
-      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right']),
+      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right', 'right']),
     });
     y = getLastY(y);
+
+    // Status pacing: kecepatan belanja nyata vs batas aman harian.
+    drawBodyText(
+      isHealthyPacing
+        ? `Kecepatan belanja aman: rata-rata belanja ${formatMoney(burnRate)} per hari, masih di bawah batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Kuota tiap kategori tetap memakai alokasi optimal.`
+        : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Supaya target tabungan tetap tercapai, kuota kategori Wajib dikurangi 2% dan kategori Fleksibel dikurangi 5% dari alokasi optimal (lihat kolom Kuota Disesuaikan).`
+    );
   }
+
+  // =========================================================
+  // 6. RINGKASAN ANALISIS: PREDIKSI, OPTIMASI & ADAPTIF
+  // (Tiga kartu yang sama dengan dashboard: Prediksi MA,
+  // Optimasi Keuangan, dan Adaptive Financial Insights.
+  // Angkanya dihitung ulang dari utils yang sama, jadi sama
+  // persis dengan yang tampil di dashboard.)
+  // =========================================================
+  drawSectionHeading('6. Ringkasan Analisis: Prediksi, Optimasi & Adaptif');
+
+  // Prediksi Moving Average memakai seluruh transaksi (seperti context),
+  // dengan saldo akun mentah (sebelum balancing) untuk penyangga.
+  const maPrediction = computeMovingAveragePrediction(transactions, {
+    cash: rawCashBalance,
+    shopeePay: rawDigitalBalance,
+    seaBank: rawSeaBankBalance,
+    digital: rawDigitalBalance,
+    total: rawCashBalance + rawDigitalBalance + rawSeaBankBalance,
+  });
+  // Optimasi Keuangan memakai transaksi periode terpilih (seperti context).
+  const dashOptimization = computeOptimization({
+    transactions: filteredTransactions,
+    selectedPeriod,
+    savingsTarget: activeSavingsTarget || 300000,
+  });
+
+  // 6a. Prediksi (Moving Average)
+  drawSubHeading(
+    `Prediksi (Moving Average ${Math.max(1, Math.min(3, maPrediction.monthsCount))} Bulan)`
+  );
+  drawMethodNote(
+    'Penjelasan metode - Moving Average (Rata-rata Bergerak): prediksi bulan depan diambil dari rata-rata pemasukan dan pengeluaran beberapa bulan terakhir. Bedanya dengan Regresi di Bagian 4: regresi mengikuti arah tren (naik atau turun), sedangkan rata-rata bergerak hanya mengambil nilai tengah dari bulan-bulan lalu.'
+  );
+  if (maPrediction.available) {
+    drawKeyValueLine('Prediksi Pemasukan', formatMoney(maPrediction.predictedIncome));
+    drawKeyValueLine('Prediksi Pengeluaran', formatMoney(maPrediction.predictedExpense));
+    drawKeyValueLine('Proyeksi Saldo', formatMoney(maPrediction.predictedBalance));
+    drawBodyText(maPrediction.note);
+  } else {
+    drawBodyText(
+      maPrediction.note || 'Prediksi belum tersedia. Catat transaksi minimal 1 bulan dulu.'
+    );
+  }
+  y += 2;
+
+  // 6b. Optimasi Keuangan
+  drawSubHeading('Optimasi Keuangan');
+  drawMethodNote(
+    'Penjelasan metode - Batas Belanja: batas belanja dihitung dari pemasukan periode ini dikurangi target tabungan. Kalau pengeluaran sudah melewati batas itu, aplikasi memberi peringatan dan menyarankan batas belanja harian supaya sisa hari masih aman.'
+  );
+  if (dashOptimization.isOverLimit) {
+    drawBodyText(
+      `Peringatan: pengeluaran telah melewati batas rekomendasi sebesar ${formatMoney(dashOptimization.overLimitAmount)}.`,
+      true
+    );
+  } else {
+    drawKeyValueLine('Batas Pengeluaran Tersisa', formatMoney(dashOptimization.remainingSpendingLimit));
+    drawBodyText(
+      `Batas harian disarankan: ${formatMoney(dashOptimization.dailySpendingLimit)} (${dashOptimization.remainingDays} hari tersisa).`
+    );
+  }
+  if (dashOptimization.recommendations[0]) {
+    drawBodyText(dashOptimization.recommendations[0].detail);
+  }
+  y += 2;
+
+  // 6c. Adaptive Financial Insights (3 catatan teratas, sama seperti dashboard)
+  drawSubHeading('Adaptive Financial Insights');
+  drawMethodNote(
+    'Catatan otomatis dari aplikasi berdasarkan pola pemasukan, pengeluaran, dan tabungan pada periode ini.'
+  );
+  if (insights.length === 0) {
+    drawEmptyNote();
+  } else {
+    insights.slice(0, 3).forEach((ins) => {
+      drawBodyText(`${ins.title}: ${ins.message}`);
+    });
+  }
+
+  // =========================================================
+  // 7. RINGKASAN & REKOMENDASI PINTAR
+  // (Isi yang sama dengan kartu di dashboard, disusun otomatis
+  // dari angka-angka laporan ini lewat fungsi lokal yang sama —
+  // tanpa panggilan AI baru dan tanpa mengirim data ke mana pun.)
+  // =========================================================
+  drawSectionHeading('7. Ringkasan & Rekomendasi Pintar');
+  drawMethodNote(
+    'Ringkasan ini disusun otomatis dari angka-angka laporan ini, memakai perhitungan yang sama dengan kartu Ringkasan & Rekomendasi Pintar di dashboard.'
+  );
+
+  const smartSummary = buildFallbackAiAnalysis({
+    summary: {
+      periode: periodLabel,
+      totalPemasukan: kpi.totalIncome,
+      totalPengeluaran: kpi.totalExpense,
+      saldo: liquidBalance + seaBankBalance,
+      saldoAkun: {
+        cash: cashBalance,
+        shopeePay: digitalBalance,
+        seaBank: seaBankBalance,
+        digital: digitalBalance,
+      },
+      kategoriPengeluaran: unifiedCategoryExpenses.slice(0, 8),
+      kebutuhanNominal: kpi.needsExpense,
+      keinginanNominal: kpi.wantsExpense,
+      perluDitinjauNominal: kpi.reviewExpense,
+      kebutuhanPersen: kpi.needsPercentage,
+      keinginanPersen: kpi.wantsPercentage,
+      perluDitinjauPersen: kpi.reviewPercentage,
+      targetTabungan: activeSavingsTarget,
+      pencapaianTabungan: activeSavingsCollected,
+      tingkatKeyakinanPrediksi: maPrediction.confidenceLevel,
+      asumsiPrediksi: maPrediction.assumptions,
+      rentangPrediksi: {
+        pemasukanMin: maPrediction.incomeRange.min,
+        pemasukanMax: maPrediction.incomeRange.max,
+        pengeluaranMin: maPrediction.expenseRange.min,
+        pengeluaranMax: maPrediction.expenseRange.max,
+        saldoMin: maPrediction.balanceRange.min,
+        saldoMax: maPrediction.balanceRange.max,
+      },
+      trenBulanan: maPrediction.history.map((h) => ({
+        periode: h.periodLabel,
+        pemasukan: h.income,
+        pengeluaran: h.expense,
+        saldo: h.balance,
+        parsial: h.isPartial,
+        tanggalTerakhir: h.latestDate,
+      })),
+    },
+    insights,
+    optimization: dashOptimization,
+    prediction: maPrediction,
+  });
+
+  drawSubHeading('Kondisi Keuangan');
+  drawBodyText(smartSummary.kondisiKeuangan);
+
+  drawSubHeading('Prediksi');
+  drawBodyText(smartSummary.prediksi);
+
+  drawSubHeading('Risiko & Peringatan');
+  drawBulletList(smartSummary.risiko);
+
+  drawSubHeading('Rekomendasi Tindakan');
+  drawBulletList(smartSummary.rekomendasi);
+
+  drawSubHeading('Target Tabungan');
+  drawBodyText(smartSummary.targetTabungan);
 
   // =========================================================
   // FOOTER ON EVERY PAGE (Halaman X dari Y)
