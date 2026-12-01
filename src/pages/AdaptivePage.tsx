@@ -17,6 +17,7 @@ export const AdaptivePage: React.FC = () => {
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
   const [showDasarInfo, setShowDasarInfo] = useState(false);
+  const [showKuotaInfo, setShowKuotaInfo] = useState(false);
   const [extraExpenseSim, setExtraExpenseSim] = useState<number>(0);
 
   // Default to latest active month if 'all' is selected so remaining days are > 0
@@ -68,6 +69,22 @@ export const AdaptivePage: React.FC = () => {
 
   const flexibleAllocations = optimization.allocations.filter((a) => !a.isEssential);
   const totalFlexibleOptimal = flexibleAllocations.reduce((sum, a) => sum + a.optimalAllocation, 0);
+
+  // Belanja per kategori bulan ini (dipakai untuk menghitung SISA kuota
+  // harian: kuota bulanan dikurangi yang sudah dibelanjakan, baru dibagi
+  // hari tersisa — supaya angka harian tidak melebih-lebihkan sisa uang).
+  const spentByCategory = new Map<string, number>();
+  monthTransactions.forEach((t) => {
+    const katLower = t.kategori.toLowerCase();
+    if (
+      t.tipe === 'Pengeluaran' &&
+      t.keluar > 0 &&
+      !katLower.includes('tabungan') &&
+      !katLower.includes('transfer')
+    ) {
+      spentByCategory.set(t.kategori, (spentByCategory.get(t.kategori) || 0) + t.keluar);
+    }
+  });
   const flexReductionRatio = totalFlexibleOptimal > 0
     ? Math.max(0.1, 1 - (extraExpenseSim / totalFlexibleOptimal))
     : 1;
@@ -231,12 +248,29 @@ export const AdaptivePage: React.FC = () => {
       {/* Re-balancing Quota Table */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
         <div>
-          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-            Penyesuaian Kuota Kategori Otomatis
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              Penyesuaian Kuota Kategori Otomatis
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowKuotaInfo(!showKuotaInfo)}
+              aria-label="Cara Kerja Kuota Harian"
+              className="h-6 w-6 rounded-full border border-zinc-700/50 hover:bg-zinc-800/40 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-zinc-700 dark:text-zinc-300"
+            >
+              ?
+            </button>
+          </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Penyesuaian kuota real-time untuk memastikan anggaran tidak bocor
+            Kuota harian per kategori untuk {remainingDays} hari tersisa.
           </p>
+          {showKuotaInfo && (
+            <div className="mt-2 rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
+              Angka harian = (kuota bulanan − yang sudah dibelanjakan bulan ini) ÷{' '}
+              {remainingDays} hari tersisa. Kuota bulanan berasal dari perkiraan dan alokasi
+              optimal bulan ini.
+            </div>
+          )}
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
@@ -245,9 +279,9 @@ export const AdaptivePage: React.FC = () => {
               <tr>
                 <th className="py-3 px-4 font-medium">Kategori</th>
                 <th className="py-3 px-4 font-medium">Sifat Pos</th>
-                <th className="py-3 px-4 font-medium text-right">Baseline Prediksi</th>
-                <th className="py-3 px-4 font-medium text-right">Target Optimal</th>
-                <th className="py-3 px-4 font-medium text-right">Kuota Disesuaikan</th>
+                <th className="py-3 px-4 font-medium text-right">Baseline / hari</th>
+                <th className="py-3 px-4 font-medium text-right">Target / hari</th>
+                <th className="py-3 px-4 font-medium text-right">Kuota / hari</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
@@ -262,6 +296,19 @@ export const AdaptivePage: React.FC = () => {
                   const mpcQuota = item.isEssential
                     ? Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.98))
                     : Math.max(0, Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.95) * flexReductionRatio));
+                  // Kuota harian: sisa kuota (bulanan − sudah dibelanjakan)
+                  // dibagi hari tersisa, supaya halaman kontrol harian ini
+                  // tidak lagi menampilkan angka bulanan.
+                  const spent = spentByCategory.get(item.category) || 0;
+                  const dailyBaseline = Math.max(
+                    0,
+                    Math.round((item.predictedForecast - spent) / remainingDays)
+                  );
+                  const dailyTarget = Math.max(
+                    0,
+                    Math.round((item.optimalAllocation - spent) / remainingDays)
+                  );
+                  const dailyQuota = Math.max(0, Math.round((mpcQuota - spent) / remainingDays));
                   return (
                     <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
                       <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
@@ -277,13 +324,13 @@ export const AdaptivePage: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700 dark:text-zinc-300">
-                        {formatMoney(item.predictedForecast)}
+                        {formatMoney(dailyBaseline)}
                       </td>
                       <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900 dark:text-[#FAFAFA]">
-                        {formatMoney(item.optimalAllocation)}
+                        {formatMoney(dailyTarget)}
                       </td>
                       <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-sky-600 dark:text-sky-400">
-                        {formatMoney(mpcQuota)}
+                        {formatMoney(dailyQuota)}
                       </td>
                     </tr>
                   );
