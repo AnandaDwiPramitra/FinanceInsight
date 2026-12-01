@@ -12,8 +12,19 @@ import {
   SavingsGoalProgress,
   Transaction,
 } from '../types/finance';
-import { isSavingsTransaction, isTransferTransaction, KpiSummary } from './calculations';
-import { formatDateShort, formatMoney, getMonthKey, getMonthLabel } from './formatMoney';
+import {
+  isSavingsTransaction,
+  isTransferTransaction,
+  KpiSummary,
+  TrendDataPoint,
+} from './calculations';
+import {
+  computeNiceAxisScale,
+  formatDateShort,
+  formatMoney,
+  getMonthKey,
+  getMonthLabel,
+} from './formatMoney';
 import { PeriodComparison } from './insights';
 import { computeLinearProgrammingOptimization } from './linearProgrammingOptimization';
 import { computeLinearRegressionPrediction } from './prediction';
@@ -41,22 +52,12 @@ export interface PdfReportInput {
   activeHealthScore: HealthScoreResult & { aiAnalysis?: string; isLimitedData?: boolean };
   manualMaxWants: number;
   manualMinSavings: number;
-  /**
-   * Gambar-gambar grafik dashboard yang ditangkap dari layar (data URL PNG).
-   * Opsional: kalau tidak diisi atau satu grafik bernilai null, PDF tetap
-   * dibuat lengkap dengan tabel — grafik itu saja yang dilewati.
-   */
-  chartImages?: ChartImages;
-}
-
-/** Gambar grafik (data URL PNG) per kartu dashboard; `null` = grafik dilewati. */
-export interface ChartImages {
-  trenKeuangan?: string | null;
-  aktivitasUang?: string | null;
-  pengeluaranKategori?: string | null;
-  proporsiMetodePembayaran?: string | null;
-  kebutuhanKeinginan?: string | null;
-  uangTunaiDigitalTabungan?: string | null;
+  /** Data deret waktu harian untuk grafik Tren Keuangan (rentang penuh). */
+  trendData: TrendDataPoint[];
+  /** Arus kas Masuk / Keluar / Sisa untuk grafik Aktivitas Uang. */
+  moneyActivityData: { name: string; nominal: number }[];
+  /** Alokasi Kebutuhan / Keinginan (bisa ada irisan 'Perlu Ditinjau'). */
+  needsVsWantsData: { name: string; value: number; percentage: number }[];
 }
 
 type JsPdfWithAutoTable = jsPDF & {
@@ -139,7 +140,9 @@ export function generatePdfReport(input: PdfReportInput): void {
     activeHealthScore,
     manualMaxWants,
     manualMinSavings,
-    chartImages,
+    trendData,
+    moneyActivityData,
+    needsVsWantsData,
   } = input;
 
   // Saldo Balancing: memastikan Uang Tunai dan Saldo Digital tidak negatif saat total arus kas positif
@@ -219,31 +222,369 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   const getLastY = (fallback: number) => (doc.lastAutoTable?.finalY ?? fallback) + 6;
 
-  /**
-   * Menyematkan satu gambar grafik (hasil tangkapan layar kartu dashboard)
-   * selebar konten (182mm) dengan tinggi proporsional, plus keterangan di
-   * bawahnya. Gambar tidak pernah terpotong halaman: kalau sisa ruang tidak
-   * cukup, gambar pindah ke halaman baru. Kalau gambar tidak ada (null) atau
-   * rusak, grafik dilewati diam-diam — PDF tetap dibuat.
-   */
-  const addChartImage = (image: string | null | undefined, caption: string) => {
-    if (!image) return;
-    try {
-      const props = doc.getImageProperties(image);
-      if (!props || props.width <= 0 || props.height <= 0) return;
-      const imgW = contentWidth;
-      const imgH = (props.height * imgW) / props.width;
-      ensureSpace(imgH + 10);
-      doc.addImage(image, 'PNG', marginX, y, imgW, imgH);
-      y += imgH + 2;
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(8);
-      doc.setTextColor(100, 116, 139);
-      doc.text(sanitizePdfText(caption), pageWidth / 2, y, { align: 'center' });
-      y += 6;
-    } catch {
-      // Gambar grafik gagal disematkan: lewati saja, jangan gagalkan PDF.
+  // =========================================================
+  // GRAFIK NATIVE (vektor, digambar langsung dari data)
+  // Semua grafik digambar dengan primitif jsPDF (garis, persegi,
+  // irisan lingkaran, teks) dari data yang sama dengan dashboard —
+  // tajam di semua zoom, tanpa tangkapan layar, tanpa tombol
+  // zoom/slider. Ukuran dibuat ringkas dan seimbang dengan tabel
+  // di sekitarnya: bar horizontal 6mm, donat diameter 42mm,
+  // line chart ~58mm, sehingga tiap halaman memuat 2 grafik
+  // (atau lebih) dan tidak ada grafik yang mendominasi satu
+  // halaman sendirian. Setiap grafik memanggil ensureSpace dulu,
+  // jadi tidak pernah terpotong halaman.
+  // =========================================================
+  const hexToRgb = (hex: string): [number, number, number] => {
+    const h = hex.replace('#', '');
+    const v = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+    const n = parseInt(v, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+
+  const PAYMENT_COLORS = ['#0369A1', '#0F766E', '#B45309', '#6D28D9', '#BE123C', '#4338CA'];
+
+  /** Judul grafik (bold 9pt). Menggeser y ke bawah judul. */
+  const drawChartTitle = (title: string) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sanitizePdfText(title), marginX, y + 3.5);
+    y += 5.5;
+  };
+
+  /** Potong teks dengan ellipsis supaya muat di lebar tertentu. */
+  const truncateText = (text: string, maxWidth: number, fontSize = 8) => {
+    doc.setFontSize(fontSize);
+    if (doc.getTextWidth(text) <= maxWidth) return text;
+    let t = text;
+    while (t.length > 1 && doc.getTextWidth(`${t}...`) > maxWidth) {
+      t = t.slice(0, -1);
     }
+    return `${t}...`;
+  };
+
+  /** Gridlines horizontal + label sumbu Y (dipakai grafik garis & bar vertikal). */
+  const drawYGrid = (
+    plotX: number,
+    plotW: number,
+    plotY: number,
+    plotH: number,
+    ticks: number[],
+    yAt: (v: number) => number
+  ) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.setLineDashPattern([1.2, 1.2], 0);
+    doc.setLineWidth(0.2);
+    ticks.forEach((t) => {
+      const ty = yAt(t);
+      doc.setDrawColor(226, 232, 240);
+      doc.line(plotX, ty, plotX + plotW, ty);
+      doc.text(formatMoney(t), plotX - 2, ty + 1.2, { align: 'right' });
+    });
+    doc.setLineDashPattern([], 0);
+    doc.setDrawColor(161, 161, 170);
+    doc.setLineWidth(0.3);
+    doc.line(plotX, plotY, plotX, plotY + plotH);
+    doc.line(plotX, plotY + plotH, plotX + plotW, plotY + plotH);
+  };
+
+  /** 1. Tren Keuangan — line chart 4 seri dari trendData (rentang penuh). */
+  const drawTrendChart = () => {
+    if (!trendData || trendData.length < 2) return;
+    const PLOT_H = 40;
+    ensureSpace(60);
+    drawChartTitle('Tren Keuangan');
+
+    const series: {
+      key: 'pemasukan' | 'pengeluaran' | 'uangTunai' | 'shopeePay';
+      name: string;
+      color: string;
+    }[] = [
+      { key: 'pemasukan', name: 'Pemasukan', color: '#10B981' },
+      { key: 'pengeluaran', name: 'Pengeluaran', color: '#F43F5E' },
+      { key: 'uangTunai', name: 'Uang Tunai', color: '#F59E0B' },
+      { key: 'shopeePay', name: 'ShopeePay', color: '#38BDF8' },
+    ];
+    const scale = computeNiceAxisScale(
+      trendData.flatMap((d) => [d.pemasukan, d.pengeluaran, d.uangTunai, d.shopeePay])
+    );
+    const [dMin, dMax] = scale.domain;
+    const plotX = marginX + 26;
+    const plotW = contentWidth - 28;
+    const plotY = y;
+    const xAt = (i: number) => plotX + (i * plotW) / (trendData.length - 1);
+    const yAt = (v: number) => plotY + PLOT_H - ((v - dMin) / (dMax - dMin)) * PLOT_H;
+
+    drawYGrid(plotX, plotW, plotY, PLOT_H, scale.ticks, yAt);
+
+    series.forEach((s) => {
+      const [r, g, b] = hexToRgb(s.color);
+      doc.setDrawColor(r, g, b);
+      doc.setLineWidth(0.6);
+      for (let i = 0; i < trendData.length - 1; i++) {
+        doc.line(xAt(i), yAt(trendData[i][s.key]), xAt(i + 1), yAt(trendData[i + 1][s.key]));
+      }
+    });
+
+    // Label sumbu X (maks. 8 titik, merata)
+    const n = trendData.length;
+    const tickCount = Math.min(8, n);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    for (let k = 0; k < tickCount; k++) {
+      const idx = tickCount === 1 ? 0 : Math.round((k * (n - 1)) / (tickCount - 1));
+      doc.text(trendData[idx].label, xAt(idx), plotY + PLOT_H + 3.8, { align: 'center' });
+    }
+
+    // Legenda
+    let lx = marginX;
+    const legendLineY = plotY + PLOT_H + 8.3;
+    doc.setFontSize(7.5);
+    series.forEach((s) => {
+      const [r, g, b] = hexToRgb(s.color);
+      doc.setDrawColor(r, g, b);
+      doc.setLineWidth(0.7);
+      doc.line(lx, legendLineY, lx + 5, legendLineY);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(63, 63, 70);
+      doc.text(s.name, lx + 6.5, legendLineY + 1.2);
+      lx += 6.5 + doc.getTextWidth(s.name) + 6;
+    });
+
+    y = plotY + PLOT_H + 4.5 + 5 + 3;
+  };
+
+  /** 2. Aktivitas Uang — bar vertikal Masuk / Keluar / Sisa. */
+  const drawMoneyActivityChart = () => {
+    if (!moneyActivityData || moneyActivityData.length === 0) return;
+    const PLOT_H = 34;
+    ensureSpace(5.5 + PLOT_H + 8 + 2);
+    drawChartTitle('Aktivitas Uang');
+
+    const maxVal = Math.max(0, ...moneyActivityData.map((d) => d.nominal));
+    const scale = computeNiceAxisScale([0, Math.round(maxVal * 1.18)]);
+    const [dMin, dMax] = scale.domain;
+    const span = Math.max(1, dMax - dMin);
+    const plotX = marginX + 26;
+    const plotW = contentWidth - 28;
+    const plotY = y;
+    const yAt = (v: number) => plotY + PLOT_H - ((v - dMin) / span) * PLOT_H;
+
+    drawYGrid(plotX, plotW, plotY, PLOT_H, scale.ticks, yAt);
+
+    const slotW = plotW / moneyActivityData.length;
+    const barW = Math.min(26, slotW * 0.45);
+    moneyActivityData.forEach((d, i) => {
+      const cx = plotX + slotW * (i + 0.5);
+      const color = d.name === 'Masuk' ? '#10B981' : d.name === 'Keluar' ? '#F43F5E' : '#0EA5E9';
+      const h = Math.max(0, ((d.nominal - dMin) / span) * PLOT_H);
+      const [r, g, b] = hexToRgb(color);
+      doc.setFillColor(r, g, b);
+      if (h > 0) {
+        doc.roundedRect(cx - barW / 2, plotY + PLOT_H - h, barW, h, 1.5, 1.5, 'F');
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(formatMoney(d.nominal), cx, plotY + PLOT_H - h - 2, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(63, 63, 70);
+      doc.text(d.name, cx, plotY + PLOT_H + 4, { align: 'center' });
+    });
+
+    y = plotY + PLOT_H + 8;
+  };
+
+  /** Bar horizontal ramping (dipakai grafik kategori & grafik saldo). */
+  interface HBarRow {
+    label: string;
+    value: number;
+    color: string;
+  }
+
+  const drawHorizontalBarChart = (title: string, rows: HBarRow[], labelWidth: number) => {
+    if (rows.length === 0) return;
+    const BAR_H = 6;
+    const GAP = 3;
+    const totalH = 5.5 + rows.length * (BAR_H + GAP) - GAP + 4;
+    ensureSpace(totalH + 2);
+    drawChartTitle(title);
+    const maxVal = Math.max(1, ...rows.map((r) => Math.max(0, r.value)));
+    const barX = marginX + labelWidth;
+    const barW = contentWidth - labelWidth - 28;
+    rows.forEach((row, i) => {
+      const rowY = y + i * (BAR_H + GAP);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(truncateText(row.label, labelWidth - 3), barX - 2, rowY + 4.3, { align: 'right' });
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(barX, rowY, barW, BAR_H, 1.2, 1.2, 'F');
+      const w = Math.max(1.8, (barW * Math.max(0, row.value)) / maxVal);
+      const [r, g, b] = hexToRgb(row.color);
+      doc.setFillColor(r, g, b);
+      doc.roundedRect(barX, rowY, w, BAR_H, 1.2, 1.2, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(formatMoney(row.value), barX + barW + 2, rowY + 4.3);
+    });
+    y += rows.length * (BAR_H + GAP) - GAP + 4;
+  };
+
+  /** 3. Pengeluaran per Kategori — bar horizontal, terbesar ke terkecil. */
+  const drawCategoryBarChart = () => {
+    const MAX_ROWS = 12;
+    const rows = unifiedCategoryExpenses.slice(0, MAX_ROWS);
+    drawHorizontalBarChart(
+      'Pengeluaran per Kategori' +
+        (unifiedCategoryExpenses.length > MAX_ROWS ? ' (12 Terbesar)' : ''),
+      rows.map((c) => ({ label: c.kategori, value: c.total, color: '#0F766E' })),
+      50
+    );
+  };
+
+  /** 6. Uang Tunai vs Digital & Tabungan — bar horizontal ramping. */
+  const drawAccountBarChart = () => {
+    // Bar Tabungan hanya muncul kalau akun tabungan itu benar-benar ada
+    // (logika yang sama dengan dashboard).
+    const savingsAccount = accountsWithBalance.find(
+      (a) => a.name.toLowerCase().replace(/\s+/g, '') === 'seabank'
+    );
+    const hasSavingsAccount = Boolean(
+      savingsAccount && (savingsAccount.transactionCount > 0 || savingsAccount.currentBalance !== 0)
+    );
+    const colorForAccount = (name: string) => {
+      const lower = name.toLowerCase();
+      if (lower.includes('tabungan') || lower.includes('seabank')) return '#F59E0B';
+      if (lower.includes('total')) return '#8B5CF6';
+      if (lower.includes('sisa') || lower.includes('likuid')) return '#0EA5E9';
+      if (lower.includes('digital') || lower.includes('shopee')) return '#6366F1';
+      return '#0D9488';
+    };
+    const rows = [
+      { label: 'Uang Tunai', value: cashBalance },
+      { label: 'Saldo Digital', value: digitalBalance },
+      { label: 'Sisa Kas Likuid', value: liquidBalance },
+      ...(hasSavingsAccount ? [{ label: 'Tabungan (SeaBank)', value: seaBankBalance }] : []),
+      { label: 'Total Aset', value: liquidBalance + seaBankBalance },
+    ];
+    drawHorizontalBarChart(
+      'Uang Tunai vs Digital & Tabungan',
+      rows.map((r) => ({ ...r, color: colorForAccount(r.label) })),
+      42
+    );
+  };
+
+  /** Donat (dipakai grafik metode pembayaran & kebutuhan-keinginan). */
+  const drawDonutChart = (
+    title: string,
+    slices: { name: string; value: number; percentage: number; color: string }[]
+  ) => {
+    const total = slices.reduce((s, x) => s + x.value, 0);
+    const shown = slices.filter((s) => s.value > 0);
+    if (shown.length === 0 || total <= 0) return;
+    const R_OUT = 21;
+    const R_IN = 13;
+    const legendH = 5 + shown.length * 6.5 + 3;
+    const BLOCK_H = Math.max(48, legendH);
+    ensureSpace(5.5 + BLOCK_H + 2);
+    drawChartTitle(title);
+
+    const cx = marginX + 26;
+    const cy = y + BLOCK_H / 2;
+    const GAP = (2.5 * Math.PI) / 180;
+    const STEP = (3 * Math.PI) / 180;
+    let angle = -Math.PI / 2;
+    shown.forEach((s) => {
+      const sweep = (s.value / total) * Math.PI * 2;
+      const a0 = angle + (shown.length > 1 ? GAP / 2 : 0);
+      const a1 = angle + sweep - (shown.length > 1 ? GAP / 2 : 0);
+      if (a1 > a0) {
+        const [r, g, b] = hexToRgb(s.color);
+        doc.setFillColor(r, g, b);
+        const pts: [number, number][] = [];
+        for (let a = a0; a < a1; a += STEP) {
+          pts.push([cx + R_OUT * Math.cos(a), cy + R_OUT * Math.sin(a)]);
+        }
+        pts.push([cx + R_OUT * Math.cos(a1), cy + R_OUT * Math.sin(a1)]);
+        const segs: [number, number][] = [];
+        let px = cx;
+        let py = cy;
+        for (const [qx, qy] of pts) {
+          segs.push([qx - px, qy - py]);
+          px = qx;
+          py = qy;
+        }
+        doc.lines(segs, cx, cy, [1, 1], 'F', true);
+      }
+      angle += sweep;
+    });
+
+    // Lubang tengah + total
+    doc.setFillColor(255, 255, 255);
+    doc.circle(cx, cy, R_IN, 'F');
+    const totalText = formatMoney(total);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    if (doc.getTextWidth(totalText) > 24) doc.setFontSize(7);
+    doc.setTextColor(15, 23, 42);
+    doc.text(totalText, cx, cy - 0.5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Total', cx, cy + 3.5, { align: 'center' });
+
+    // Legenda di kanan: titik warna + nama (persen) + nominal
+    const lx = marginX + 58;
+    const valueX = pageWidth - marginX;
+    shown.forEach((s, i) => {
+      const rowY = y + 5 + i * 6.5;
+      const [r, g, b] = hexToRgb(s.color);
+      doc.setFillColor(r, g, b);
+      doc.circle(lx + 1.6, rowY - 1, 1.6, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(sanitizePdfText(`${s.name} (${s.percentage.toFixed(1)}%)`), lx + 5, rowY);
+      doc.setFont('helvetica', 'bold');
+      doc.text(formatMoney(s.value), valueX, rowY, { align: 'right' });
+    });
+
+    y += BLOCK_H + 2;
+  };
+
+  /** 4. Proporsi Metode Pembayaran — donat. */
+  const drawPaymentDonut = () => {
+    if (unifiedPaymentMethods.length === 0) return;
+    const total = unifiedPaymentMethods.reduce((s, m) => s + m.value, 0);
+    drawDonutChart(
+      'Proporsi Metode Pembayaran',
+      unifiedPaymentMethods.map((m, i) => ({
+        name: m.name,
+        value: m.value,
+        percentage: total > 0 ? Math.round((m.value / total) * 1000) / 10 : 0,
+        color: PAYMENT_COLORS[i % PAYMENT_COLORS.length],
+      }))
+    );
+  };
+
+  /** 5. Kebutuhan vs Keinginan — donat (termasuk 'Perlu Ditinjau' bila ada). */
+  const drawNeedsWantsDonut = () => {
+    if (!needsVsWantsData || needsVsWantsData.length === 0) return;
+    const colorFor = (name: string) => {
+      const lower = name.toLowerCase();
+      if (lower.includes('kebutuhan')) return '#10B981';
+      if (lower.includes('keinginan')) return '#F59E0B';
+      return '#71717A';
+    };
+    drawDonutChart(
+      'Kebutuhan vs Keinginan',
+      needsVsWantsData.map((d) => ({ ...d, color: colorFor(d.name) }))
+    );
   };
 
   const periodLabel = getMonthLabel(selectedPeriod);
@@ -479,11 +820,8 @@ export function generatePdfReport(input: PdfReportInput): void {
     });
     y = getLastY(y);
 
-    // Grafik Uang Tunai vs Digital & Tabungan (tangkapan kartu dashboard)
-    addChartImage(
-      chartImages?.uangTunaiDigitalTabungan,
-      'Grafik Uang Tunai vs Digital & Tabungan'
-    );
+    // Grafik native: Uang Tunai vs Digital & Tabungan (bar horizontal ramping)
+    drawAccountBarChart();
 
     // Proporsi Metode Pembayaran
     if (unifiedPaymentMethods.length > 0) {
@@ -533,11 +871,8 @@ export function generatePdfReport(input: PdfReportInput): void {
       });
       y = getLastY(y);
 
-      // Grafik Proporsi Metode Pembayaran (tangkapan kartu dashboard)
-      addChartImage(
-        chartImages?.proporsiMetodePembayaran,
-        'Grafik Proporsi Metode Pembayaran'
-      );
+      // Grafik native: Proporsi Metode Pembayaran (donat)
+      drawPaymentDonut();
     }
 
     // Target Tabungan Overall + Goals
@@ -610,9 +945,9 @@ export function generatePdfReport(input: PdfReportInput): void {
   if (filteredTransactions.length === 0) {
     drawEmptyNote();
   } else {
-    // Grafik Tren Keuangan & Aktivitas Uang (tangkapan kartu dashboard)
-    addChartImage(chartImages?.trenKeuangan, 'Grafik Tren Keuangan');
-    addChartImage(chartImages?.aktivitasUang, 'Grafik Aktivitas Uang');
+    // Grafik native: Tren Keuangan (line chart) & Aktivitas Uang (bar)
+    drawTrendChart();
+    drawMoneyActivityChart();
 
     // Kebutuhan vs Keinginan visual box
     ensureSpace(24);
@@ -709,14 +1044,14 @@ export function generatePdfReport(input: PdfReportInput): void {
       y = getLastY(y);
     }
 
-    // Grafik Pengeluaran per Kategori (tangkapan kartu dashboard)
+    // Grafik native: Pengeluaran per Kategori (bar horizontal ramping)
     if (unifiedCategoryExpenses.length > 0) {
-      addChartImage(chartImages?.pengeluaranKategori, 'Grafik Pengeluaran per Kategori');
+      drawCategoryBarChart();
     }
 
-    // Grafik Kebutuhan vs Keinginan (tangkapan kartu dashboard)
+    // Grafik native: Kebutuhan vs Keinginan (donat)
     if (kpi.needsExpense > 0 || kpi.wantsExpense > 0) {
-      addChartImage(chartImages?.kebutuhanKeinginan, 'Grafik Kebutuhan vs Keinginan');
+      drawNeedsWantsDonut();
     }
 
     // Perbandingan Bulan Lalu + 3 Rekomendasi Praktis
