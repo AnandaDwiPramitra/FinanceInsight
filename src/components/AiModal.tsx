@@ -148,15 +148,35 @@ export const AiModal: React.FC<AiModalProps> = ({ isOpen, onClose, onResultReady
             </div>
           )}
 
-          {!loading && analysis && <AiResultCard analysis={analysis} />}
+          {!loading && analysis && <AiResultCard analysis={analysis} defaultExpanded />}
         </div>
       </div>
     </div>
   );
 };
 
-export const AiResultCard: React.FC<{ analysis: AiAnalysisResult }> = ({ analysis }) => {
+export const AiResultCard: React.FC<{ analysis: AiAnalysisResult; defaultExpanded?: boolean }> = ({
+  analysis,
+  defaultExpanded = false,
+}) => {
   const [showInfo, setShowInfo] = useState(false);
+  // Ringkas dulu (aturan dosen: web jangan kebanyakan teks) — teks lengkap
+  // tetap ada di balik tombol "Lihat selengkapnya".
+  const [showFull, setShowFull] = useState(defaultExpanded);
+
+  const firstSentences = (text: string, count: number) => {
+    const parts = text.split(/(?<=\.)\s+/);
+    return parts.slice(0, count).join(' ');
+  };
+  const kondisiShown = showFull ? analysis.kondisiKeuangan : firstSentences(analysis.kondisiKeuangan, 1);
+  const prediksiShown = showFull ? analysis.prediksi : firstSentences(analysis.prediksi, 2);
+  const risikoShown = showFull ? analysis.risiko : analysis.risiko.slice(0, 1);
+  const rekomendasiShown = showFull ? analysis.rekomendasi : analysis.rekomendasi.slice(0, 2);
+  const hasMore =
+    analysis.risiko.length > 1 ||
+    analysis.rekomendasi.length > 2 ||
+    firstSentences(analysis.kondisiKeuangan, 1) !== analysis.kondisiKeuangan ||
+    firstSentences(analysis.prediksi, 2) !== analysis.prediksi;
 
   return (
     <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
@@ -194,21 +214,21 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult }> = ({ analysi
             Kondisi Keuangan
           </h4>
           <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
-            {analysis.kondisiKeuangan}
+            {kondisiShown}
           </p>
         </div>
 
         <div className="space-y-1.5">
           <h4 className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">Prediksi</h4>
           <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
-            {analysis.prediksi}
+            {prediksiShown}
           </p>
         </div>
 
         <div className="space-y-1.5">
           <h4 className="text-xs font-semibold text-rose-700 dark:text-rose-400/90">Risiko & Peringatan</h4>
           <ul className="space-y-1 text-sm text-zinc-600 dark:text-zinc-300 list-disc pl-4">
-            {analysis.risiko.map((item, idx) => (
+            {risikoShown.map((item, idx) => (
               <li key={idx}>{item}</li>
             ))}
           </ul>
@@ -219,12 +239,22 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult }> = ({ analysi
             Rekomendasi Tindakan
           </h4>
           <ul className="space-y-1 text-sm text-zinc-600 dark:text-zinc-300 list-disc pl-4">
-            {analysis.rekomendasi.map((item, idx) => (
+            {rekomendasiShown.map((item, idx) => (
               <li key={idx}>{item}</li>
             ))}
           </ul>
         </div>
       </div>
+
+      {hasMore && (
+        <button
+          type="button"
+          onClick={() => setShowFull(!showFull)}
+          className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+        >
+          {showFull ? 'Tampilkan lebih sedikit' : 'Lihat selengkapnya'}
+        </button>
+      )}
 
       <div className="pt-3 border-t border-zinc-100 dark:border-white/[0.08] space-y-1">
         <h4 className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">Target Tabungan</h4>
