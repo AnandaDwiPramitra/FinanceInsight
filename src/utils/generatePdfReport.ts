@@ -1176,9 +1176,7 @@ export function generatePdfReport(input: PdfReportInput): void {
   // 4. PREDIKSI KEUANGAN BULAN DEPAN
   // =========================================================
   drawSectionHeading('4. Prediksi Keuangan Bulan Depan');
-  drawMethodNote(
-    'Penjelasan metode - Regresi Linear: aplikasi menarik garis tren dari pemasukan dan pengeluaran bulan-bulan sebelumnya, lalu garis itu dilanjutkan ke bulan depan. Angka Akurasi (R2) menunjukkan seberapa rapi tren tersebut mengikuti data lama - makin dekat 100%, makin bisa diandalkan.'
-  );
+  drawMethodNote('Prediksi (Regresi)');
 
   const regPrediction = computeLinearRegressionPrediction(transactions);
   if (!regPrediction.available) {
@@ -1256,12 +1254,8 @@ export function generatePdfReport(input: PdfReportInput): void {
   // 5. REKOMENDASI OPTIMASI & KONTROL HARIAN ADAPTIF
   // =========================================================
   drawSectionHeading('5. Rekomendasi Optimasi & Kontrol Harian Adaptif');
-  drawMethodNote(
-    'Penjelasan metode - Optimasi Linear (Linear Programming): aplikasi membagi anggaran ke tiap kategori dengan aturan: kebutuhan pokok (Wajib) hanya boleh dihemat sedikit (5%), sedangkan pos fleksibel boleh dipangkas sampai setengahnya. Tujuannya: target tabungan tercapai dengan penghematan sekecil mungkin.'
-  );
-  drawMethodNote(
-    'Penjelasan metode - Kontrol Adaptif (MPC / Model Predictive Control): aplikasi menghitung rata-rata belanja harian Anda lalu membandingkannya dengan batas aman harian. Kalau rata-rata belanja sudah lebih besar dari batas aman, kuota tiap kategori otomatis dipangkas sedikit - kategori Wajib turun 2%, kategori Fleksibel turun 5% - supaya target tabungan tetap bisa tercapai.'
-  );
+  drawMethodNote('Optimasi (Linear)');
+  drawMethodNote('Adaptif (Kontrol Prediktif / MPC)');
 
   const nonAllPeriods = availablePeriods.filter((p) => p.value !== 'all');
   const latestMonthKey =
@@ -1428,13 +1422,16 @@ export function generatePdfReport(input: PdfReportInput): void {
   }
 
   // =========================================================
-  // 6. RINGKASAN ANALISIS: PREDIKSI, OPTIMASI & ADAPTIF
-  // (Tiga kartu yang sama dengan dashboard: Prediksi MA,
-  // Optimasi Keuangan, dan Adaptive Financial Insights.
-  // Angkanya dihitung ulang dari utils yang sama, jadi sama
-  // persis dengan yang tampil di dashboard.)
+  // 6. RINGKASAN ANALISIS: PREDIKSI & OPTIMASI
+  // (Dua kartu yang sama dengan dashboard: Prediksi MA dan
+  // Optimasi Keuangan. Angkanya dihitung ulang dari utils yang sama,
+  // jadi sama persis dengan yang tampil di dashboard. Kartu ketiga
+  // dashboard, Adaptive Financial Insights, SENGAJA tidak ditulis
+  // di sini: isinya sama persis dengan "3 Rekomendasi Tindakan
+  // Praktis" di Bagian 3, dan tiap catatan hanya boleh muncul sekali
+  // di laporan ini.)
   // =========================================================
-  drawSectionHeading('6. Ringkasan Analisis: Prediksi, Optimasi & Adaptif');
+  drawSectionHeading('6. Ringkasan Analisis: Prediksi & Optimasi');
 
   // Prediksi Moving Average memakai seluruh transaksi (seperti context),
   // dengan saldo akun mentah (sebelum balancing) untuk penyangga.
@@ -1453,11 +1450,9 @@ export function generatePdfReport(input: PdfReportInput): void {
   });
 
   // 6a. Prediksi (Moving Average)
+  // (Tanpa catatan metode: judulnya sendiri sudah menyebut metodenya.)
   drawSubHeading(
     `Prediksi (Moving Average ${Math.max(1, Math.min(3, maPrediction.monthsCount))} Bulan)`
-  );
-  drawMethodNote(
-    'Penjelasan metode - Moving Average (Rata-rata Bergerak): prediksi bulan depan diambil dari rata-rata pemasukan dan pengeluaran beberapa bulan terakhir. Bedanya dengan Regresi di Bagian 4: regresi mengikuti arah tren (naik atau turun), sedangkan rata-rata bergerak hanya mengambil nilai tengah dari bulan-bulan lalu.'
   );
   if (maPrediction.available) {
     drawKeyValueLine('Prediksi Pemasukan', formatMoney(maPrediction.predictedIncome));
@@ -1473,9 +1468,7 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   // 6b. Optimasi Keuangan
   drawSubHeading('Optimasi Keuangan');
-  drawMethodNote(
-    'Penjelasan metode - Batas Belanja: batas belanja dihitung dari pemasukan periode ini dikurangi target tabungan. Kalau pengeluaran sudah melewati batas itu, aplikasi memberi peringatan dan menyarankan batas belanja harian supaya sisa hari masih aman.'
-  );
+  drawMethodNote('Batas Belanja: pemasukan dikurangi target tabungan.');
   if (dashOptimization.isOverLimit) {
     drawBodyText(
       `Peringatan: pengeluaran telah melewati batas rekomendasi sebesar ${formatMoney(dashOptimization.overLimitAmount)}.`,
@@ -1487,23 +1480,9 @@ export function generatePdfReport(input: PdfReportInput): void {
       `Batas harian disarankan: ${formatMoney(dashOptimization.dailySpendingLimit)} (${dashOptimization.remainingDays} hari tersisa).`
     );
   }
-  if (dashOptimization.recommendations[0]) {
-    drawBodyText(dashOptimization.recommendations[0].detail);
-  }
+  // (Rincian rekomendasi optimasi tidak ditulis di sini — seluruhnya
+  // sudah ada di "Rekomendasi Tindakan" Bagian 7.)
   y += 2;
-
-  // 6c. Adaptive Financial Insights (3 catatan teratas, sama seperti dashboard)
-  drawSubHeading('Adaptive Financial Insights');
-  drawMethodNote(
-    'Catatan otomatis dari aplikasi berdasarkan pola pemasukan, pengeluaran, dan tabungan pada periode ini.'
-  );
-  if (insights.length === 0) {
-    drawEmptyNote();
-  } else {
-    insights.slice(0, 3).forEach((ins) => {
-      drawBodyText(`${ins.title}: ${ins.message}`);
-    });
-  }
 
   // =========================================================
   // 7. RINGKASAN & REKOMENDASI PINTAR
@@ -1512,9 +1491,7 @@ export function generatePdfReport(input: PdfReportInput): void {
   // tanpa panggilan AI baru dan tanpa mengirim data ke mana pun.)
   // =========================================================
   drawSectionHeading('7. Ringkasan & Rekomendasi Pintar');
-  drawMethodNote(
-    'Ringkasan ini disusun otomatis dari angka-angka laporan ini, memakai perhitungan yang sama dengan kartu Ringkasan & Rekomendasi Pintar di dashboard.'
-  );
+  drawMethodNote('Disusun otomatis dari angka-angka laporan ini.');
 
   const smartSummary = buildFallbackAiAnalysis({
     summary: {
@@ -1564,17 +1541,51 @@ export function generatePdfReport(input: PdfReportInput): void {
   drawSubHeading('Kondisi Keuangan');
   drawBodyText(smartSummary.kondisiKeuangan);
 
+  // Prediksi: hanya info yang BELUM ada di Bagian 6a (rentang proyeksi
+  // & tingkat keyakinan). Angka prediksi titiknya tidak diulang —
+  // sudah ada lengkap di Bagian 6a. Penjelasan defisit (bila ada)
+  // tidak ditulis di sini karena sudah menjadi butir di "Risiko &
+  // Peringatan" di bawah.
   drawSubHeading('Prediksi');
-  drawBodyText(smartSummary.prediksi);
+  drawBodyText(
+    maPrediction.available
+      ? `Tingkat keyakinan ${maPrediction.confidenceLevel} (${maPrediction.fullMonthsCount} bulan penuh, ${maPrediction.monthsCount} total periode). Rentang proyeksi bulan depan: pemasukan ${formatMoney(maPrediction.incomeRange.min)}–${formatMoney(maPrediction.incomeRange.max)}, pengeluaran ${formatMoney(maPrediction.expenseRange.min)}–${formatMoney(maPrediction.expenseRange.max)}, saldo ${formatMoney(maPrediction.balanceRange.min)}–${formatMoney(maPrediction.balanceRange.max)}. ${maPrediction.confidenceReason}`
+      : `Prediksi belum tersedia karena baru terdapat ${maPrediction.monthsCount} periode data historis (${maPrediction.fullMonthsCount} bulan penuh).`
+  );
 
+  // Risiko: buang butir yang sudah muncul di bagian lain — peringatan
+  // lewat batas sudah ada di Bagian 6b, dan catatan peringatan yang
+  // sama dengan "3 Rekomendasi Tindakan Praktis" sudah ada di Bagian 3.
+  // Tiap risiko hanya boleh muncul sekali di laporan ini.
   drawSubHeading('Risiko & Peringatan');
-  drawBulletList(smartSummary.risiko);
+  const section3InsightTitles = new Set(insights.slice(0, 3).map((i) => i.title));
+  const uniqueRisiko = smartSummary.risiko.filter((r) => {
+    if (r.includes('melewati batas rekomendasi')) return false;
+    if ([...section3InsightTitles].some((t) => r.includes(t))) return false;
+    return true;
+  });
+  drawBulletList(
+    uniqueRisiko.length > 0
+      ? uniqueRisiko
+      : ['Tidak terdeteksi risiko defisit utama pada data periode saat ini.']
+  );
 
   drawSubHeading('Rekomendasi Tindakan');
   drawBulletList(smartSummary.rekomendasi);
 
+  // Target Tabungan: tanpa anak kalimat "jaga pengeluaran harian di
+  // bawah ..." — angka batas harian itu sudah ada di Bagian 6b.
   drawSubHeading('Target Tabungan');
-  drawBodyText(smartSummary.targetTabungan);
+  drawBodyText(
+    activeSavingsTarget <= 0
+      ? 'Belum ada target tabungan aktif untuk periode ini.'
+      : (() => {
+          const gap = Math.max(0, activeSavingsTarget - activeSavingsCollected);
+          return gap === 0
+            ? `Target tabungan sebesar ${formatMoney(activeSavingsTarget)} telah tercapai 100% dari transaksi tabungan aktual (${formatMoney(activeSavingsCollected)}).`
+            : `Terkumpul ${formatMoney(activeSavingsCollected)} dari target ${formatMoney(activeSavingsTarget)}. Masih dibutuhkan ${formatMoney(gap)} dari alokasi tabungan aktual.`;
+        })()
+  );
 
   // =========================================================
   // FOOTER ON EVERY PAGE (Halaman X dari Y)
