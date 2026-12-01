@@ -570,19 +570,6 @@ const DEBT_KEYWORDS = /utang|hutang|minjem|pinjam/i;
  * Harian (pakan hewan), bukan Makanan & Minuman.
  */
 function inferCategoryFromDescription(lowerKet: string): string {
-  // Pemasukan dari bunga tabungan/deposito adalah PEMASUKAN, bukan
-  // setoran tabungan — dicek SEBELUM aturan Tabungan di bawah, karena
-  // "Bunga Tabungan SeaBank" mengandung kata "tabungan". Sengaja
-  // memakai "bunga tabungan/deposito/bank" (bukan "bunga" saja) supaya
-  // "bunga pinjaman" tetap tidak ikut aturan ini.
-  if (/bunga tabungan|bunga deposito|bunga bank|bunga simpanan|bunga rekening|interest/i.test(lowerKet)) {
-    return 'Bunga Tabungan';
-  }
-  // Pemasukan rutin/harian (mis. "Pemasukan rutin") adalah pemasukan
-  // yang dikenali, bukan "Lainnya".
-  if (/pemasukan rutin|pemasukan harian|penghasilan rutin|pendapatan rutin|gaji harian|upah harian/i.test(lowerKet)) {
-    return 'Pemasukan Rutin';
-  }
   // Transportasi (termasuk isi bensin & kendaraan umum)
   if (
     /bensin|bbm|pertalite|pertamax|solar|parkir|\btol\b|toll|ojek|ojol|grab|gojek|kapal|feri|pesawat|kereta|\bbus\b|angkot|taksi|bahan bakar/i.test(
@@ -616,13 +603,18 @@ function inferCategoryFromDescription(lowerKet: string): string {
   if (/kuliah|sekolah|spp|pendidikan|\bles\b|kursus|bimbel|ujian/i.test(lowerKet)) {
     return 'Pendidikan';
   }
-  // Tagihan & Internet (termasuk paket data)
+  // Internet (kuota, paket data, wifi, pulsa) — dipisah dari tagihan
+  // utilitas, karena tagihan tiap orang beda-beda (listrik, air).
   if (
-    /paket data|kuota|internet|pulsa|wifi|indihome|listrik|pln|pdam|tagihan|langganan|biznet/i.test(
+    /paket data|kuota|internet|pulsa|wifi|indihome|biznet/i.test(
       lowerKet
     )
   ) {
-    return 'Tagihan & Internet';
+    return 'Internet';
+  }
+  // Tagihan utilitas (listrik, air) — bukan internet.
+  if (/listrik|pln|pdam|tagihan|langganan/i.test(lowerKet)) {
+    return 'Tagihan';
   }
   // Perbaikan & servis (mis. servis laptop)
   if (/servis|service|reparasi|perbaikan|bengkel/i.test(lowerKet)) {
@@ -641,8 +633,14 @@ function inferCategoryFromDescription(lowerKet: string): string {
   if (/belanja|baju|pakaian|sepatu|tas|aksesoris|elektronik/i.test(lowerKet)) {
     return 'Belanja';
   }
+  // Skincare (sunscreen, sabun cuci muka, moisturizer, serum, dsb.) —
+  // perawatan muka punya kategori sendiri, bukan kebutuhan harian
+  // rumah tangga.
+  if (/skincare|skin care|sunscreen|sunblock|tabir surya|cuci muka|facial|serum|toner|moist|pelembab/i.test(lowerKet)) {
+    return 'Skincare';
+  }
   // Kebutuhan Harian
-  if (/skincare|sabun|sampo|odol|laundry/i.test(lowerKet)) {
+  if (/sabun|sampo|odol|laundry/i.test(lowerKet)) {
     return 'Kebutuhan Harian';
   }
   // Tabungan
@@ -672,6 +670,11 @@ function inferCategoryFromDescription(lowerKet: string): string {
  * Normalisasi variasi nama kategori menjadi standar rapi aplikasi.
  *
  * Urutan penentuan (berdasarkan DATA file, bukan nama file):
+ * 0. Semua yang terkait pemasukan masuk kategori "Pemasukan" saja —
+ *    apa pun kategori bawaannya (gaji, bonus, bunga, pemasukan rutin,
+ *    penghasilan, ...). Pengecualian: setoran tabungan (tetap
+ *    "Tabungan") dan transfer (tetap "Transfer") — keduanya bukan
+ *    pemasukan, melainkan perpindahan uang.
  * 1. Judul yang jelas-jelas soal utang selalu jadi 'Lainnya' — bayar
  *    utang bukan belanja, apa pun kategori bawaannya.
  * 2. Kategori bawaan yang terlalu umum (mis. "Tagihan & Biaya") tidak
@@ -691,6 +694,23 @@ export function normalizeImportedCategory(
   // 0. Utang bukan belanja — selalu 'Lainnya'.
   if (DEBT_KEYWORDS.test(lowerKet)) {
     return 'Lainnya';
+  }
+
+  // 0b. Aturan umum Ananda: semua yang terkait pemasukan masuk kategori
+  // "Pemasukan" saja — apa pun kategori bawaannya. Pengecualian:
+  // setoran tabungan (tetap "Tabungan") dan transfer (tetap
+  // "Transfer") — keduanya bukan pemasukan, melainkan perpindahan uang.
+  if (tipe === 'Pemasukan') {
+    const isTransferRow =
+      /^(transfer|mutasi|pindah\s*dana|top\s*up)/i.test(lowerCat) ||
+      /top up|topup|transfer/i.test(lowerKet);
+    const isSavingsDepositRow =
+      /^(tabungan|saving|investasi|reksadana|deposito|seabank|tabung)/i.test(lowerCat) ||
+      (/tabungan|seabank|nabung/i.test(lowerKet) && !/bunga|cashback/i.test(lowerKet));
+    if (!isTransferRow && !isSavingsDepositRow) {
+      return 'Pemasukan';
+    }
+    // Setoran/transfer jatuh ke logika lama di bawah (Tabungan/Transfer).
   }
 
   // 1. Kategori bawaan terlalu umum: tebak dari Judul.
@@ -727,14 +747,24 @@ export function normalizeImportedCategory(
     return 'Perbaikan';
   }
   if (
-    /^(internet|kuota|kuota\s*internet|paket\s*data|pulsa|wifi|indihome|biznet|pln|listrik|pdam|air|tagihan|utilitas|langganan|subscription)/i.test(
+    /^(internet|kuota|kuota\s*internet|paket\s*data|pulsa|wifi|indihome|biznet)/i.test(
       lowerCat
     )
   ) {
-    return 'Tagihan & Internet';
+    return 'Internet';
   }
   if (
-    /^(skincare|skin\s*care|perawatan|sabun|sampo|odol|kebersihan|laundry|kebutuhan\s*(pribadi|harian)|personal\s*care)/i.test(
+    /^(pln|listrik|pdam|air|tagihan|utilitas|langganan|subscription)/i.test(
+      lowerCat
+    )
+  ) {
+    return 'Tagihan';
+  }
+  if (/^(skincare|skin\s*care)/i.test(lowerCat)) {
+    return 'Skincare';
+  }
+  if (
+    /^(perawatan|sabun|sampo|odol|kebersihan|laundry|kebutuhan\s*(pribadi|harian)|personal\s*care)/i.test(
       lowerCat
     )
   ) {
@@ -818,6 +848,9 @@ export function normalizeExpenseNatureFromImport(params: {
   if (
     katLower === 'transportasi' ||
     katLower === 'tagihan & internet' ||
+    katLower === 'internet' ||
+    katLower === 'tagihan' ||
+    katLower === 'skincare' ||
     katLower === 'kebutuhan pribadi' ||
     katLower === 'kebutuhan harian' ||
     katLower === 'kesehatan' ||
