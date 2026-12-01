@@ -688,7 +688,7 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   doc.setFontSize(13.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('LAPORAN EKSEKUTIF KEUANGAN & ANALISIS KINERJA', marginX + 4, y + 9);
+  doc.text('LAPORAN KEUANGAN & ANALISIS KINERJA', marginX + 4, y + 9);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -1466,10 +1466,10 @@ export function generatePdfReport(input: PdfReportInput): void {
   } else {
     // Dasar: alokasi optimal dari Bagian 5 (Optimasi) yang dihitung
     // dari perkiraan pengeluaran (Moving Average). Kuota di bawah ini
-    // adalah alokasi optimal yang disesuaikan mengikuti kecepatan
-    // belanja — jadi angka dasarnya dirujuk, bukan dihitung ulang.
+    // adalah alokasi optimal HARIAN yang disesuaikan mengikuti kecepatan
+    // belanja — sisa kuota dibagi hari tersisa, bukan angka bulanan.
     drawBodyText(
-      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Kuota di bawah ini adalah alokasi optimal yang disesuaikan mengikuti kecepatan belanja.`
+      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Kuota di bawah ini adalah alokasi optimal harian (sisa kuota dibagi 12 hari tersisa) yang disesuaikan mengikuti kecepatan belanja.`
     );
 
     const adaptiveActualExpense = adaptiveSourceTransactions
@@ -1507,6 +1507,24 @@ export function generatePdfReport(input: PdfReportInput): void {
           );
 
     ensureSpace(12);
+    // Belanja per kategori (dipakai untuk menghitung SISA kuota harian:
+    // kuota bulanan dikurangi yang sudah dibelanjakan, baru dibagi hari
+    // tersisa — sama seperti tabel di halaman Kontrol Harian Adaptif).
+    const adaptiveSpentByCategory = new Map<string, number>();
+    adaptiveSourceTransactions.forEach((t) => {
+      const katLower = t.kategori.toLowerCase();
+      if (
+        t.tipe === 'Pengeluaran' &&
+        t.keluar > 0 &&
+        !katLower.includes('tabungan') &&
+        !katLower.includes('transfer')
+      ) {
+        adaptiveSpentByCategory.set(
+          t.kategori,
+          (adaptiveSpentByCategory.get(t.kategori) || 0) + t.keluar
+        );
+      }
+    });
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -1519,15 +1537,18 @@ export function generatePdfReport(input: PdfReportInput): void {
         cellPadding: 3,
       },
       bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
-      head: [['Kategori', 'Sifat Pos', 'Alokasi Optimal', 'Kuota Disesuaikan', 'Penyesuaian']],
+      head: [['Kategori', 'Sifat Pos', 'Alokasi / hari', 'Kuota / hari', 'Penyesuaian / hari']],
       body: optimization.allocations.map((item) => {
         const adjusted = mpcQuotaFor(item);
+        const spent = adaptiveSpentByCategory.get(item.category) || 0;
+        const dailyOptimal = Math.max(0, Math.round((item.optimalAllocation - spent) / remainingDays));
+        const dailyAdjusted = Math.max(0, Math.round((adjusted - spent) / remainingDays));
         return [
           sanitizePdfText(formatCategoryLabel(item.category)),
           item.isEssential ? 'Wajib' : 'Fleksibel',
-          formatMoney(item.optimalAllocation),
-          formatMoney(adjusted),
-          formatMoney(adjusted - item.optimalAllocation),
+          formatMoney(dailyOptimal),
+          formatMoney(dailyAdjusted),
+          formatMoney(dailyAdjusted - dailyOptimal),
         ];
       }),
       columnStyles: {
@@ -1547,6 +1568,9 @@ export function generatePdfReport(input: PdfReportInput): void {
         ? `Kecepatan belanja aman: rata-rata belanja ${formatMoney(burnRate)} per hari, masih di bawah batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Kuota tiap kategori tetap memakai alokasi optimal.`
         : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Supaya target tabungan tetap tercapai, kuota kategori Wajib dikurangi 2% dan kategori Fleksibel dikurangi 5% dari alokasi optimal (lihat kolom Kuota Disesuaikan).`
     );
+    // Jarak ekstra sebelum judul Bagian 7 (sebelumnya judul menempel ke
+    // paragraf pacing di atasnya).
+    y += 4;
   }
 
   // =========================================================
