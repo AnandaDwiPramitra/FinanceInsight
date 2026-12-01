@@ -964,10 +964,16 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
   const hasSavingsAccount = Boolean(
     savingsAccount && (savingsAccount.transactionCount > 0 || savingsAccount.currentBalance !== 0)
   );
+  // Saldo Digital mentah sudah berisi SeaBank (semua akun non-tunai masuk
+  // ke digitalBalance). Pisahkan supaya batangnya tidak menghitung tabungan
+  // dua kali: digital di luar tabungan, kas likuid = tunai + digital di
+  // luar tabungan. Total Aset tetap totalAccountBalance (sudah benar).
+  const digitalExSavings = Math.max(0, digitalBalance - seaBankBalance);
+  const liquidExSavings = cashBalance + digitalExSavings;
   const cashDigitalChartData = [
     { name: 'Uang Tunai', saldo: cashBalance },
-    { name: 'Saldo Digital', saldo: digitalBalance },
-    { name: 'Sisa Kas Likuid', saldo: liquidBalance },
+    { name: 'Saldo Digital', saldo: digitalExSavings },
+    { name: 'Sisa Kas Likuid', saldo: liquidExSavings },
     ...(hasSavingsAccount
       ? [{ name: 'Tabungan (SeaBank)', saldo: seaBankBalance }]
       : []),
@@ -1241,13 +1247,13 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             <div>
               <span className="text-zinc-500 dark:text-zinc-400 block">Saldo Digital</span>
               <span className="font-mono-num tabular-nums font-semibold text-indigo-600 dark:text-indigo-400">
-                {formatMoney(digitalBalance)}
+                {formatMoney(digitalExSavings)}
               </span>
             </div>
             <div>
               <span className="text-zinc-500 dark:text-zinc-400 block">Sisa Kas Likuid</span>
               <span className="font-mono-num tabular-nums font-semibold text-sky-600 dark:text-sky-400">
-                {formatMoney(liquidBalance)}
+                {formatMoney(liquidExSavings)}
               </span>
             </div>
             {hasSavingsAccount && (
