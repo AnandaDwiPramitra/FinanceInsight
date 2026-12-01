@@ -1825,13 +1825,22 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const savingsSummary = useMemo(() => {
     const goalTxMap = savingsGoalTxMap;
+    // ID transaksi bisa berubah setelah sinkronisasi Supabase: tabel
+    // transactions dihapus lalu di-insert ulang TANPA kolom id, jadi
+    // Postgres memberi id baru — sementara peta goal->transaksi di
+    // localStorage masih memakai id lama dari waktu import. Kalau tidak
+    // satu pun id tertaut yang masih ada, JANGAN diam-diam 0%: pakai
+    // pencocokan periode yang sama dengan yang dipakai import untuk
+    // mendeteksi goal ini. Ini berlaku universal untuk semua file xlsx.
+    const liveTxIds = new Set(transactions.map((t) => t.id));
     const rawCalculated: SavingsGoalProgress[] = savingsGoals.map((goal) => {
       const hasMapEntry = Object.prototype.hasOwnProperty.call(goalTxMap, goal.id);
       const linkedTxIds = goalTxMap[goal.id] || [];
+      const hasValidLink = linkedTxIds.some((id) => liveTxIds.has(id));
       const hasExplicitPeriodMonth = Boolean(goal.periodKey && /^\d{4}-\d{2}$/.test(goal.periodKey));
 
       const txInPeriod = transactions.filter((t) => {
-        if (linkedTxIds.length > 0) {
+        if (linkedTxIds.length > 0 && hasValidLink) {
           return linkedTxIds.includes(t.id);
         }
         if (hasExplicitPeriodMonth) {
