@@ -1250,12 +1250,44 @@ export function generatePdfReport(input: PdfReportInput): void {
     }
   }
 
+  // Prediksi Moving Average memakai seluruh transaksi (seperti context),
+  // dengan saldo akun mentah (sebelum balancing) untuk penyangga.
+  // Diletakkan di Bagian Prediksi agar rantai Prediksi -> Optimasi ->
+  // Adaptif berurutan: optimasi dan adaptif memakai angka prediksi ini.
+  const maPrediction = computeMovingAveragePrediction(transactions, {
+    cash: rawCashBalance,
+    shopeePay: rawDigitalBalance,
+    seaBank: rawSeaBankBalance,
+    digital: rawDigitalBalance,
+    total: rawCashBalance + rawDigitalBalance + rawSeaBankBalance,
+  });
+
+  // Prediksi (Moving Average)
+  // (Tanpa catatan metode: judulnya sendiri sudah menyebut metodenya.)
+  drawSubHeading(
+    `Prediksi (Moving Average ${Math.max(1, Math.min(3, maPrediction.monthsCount))} Bulan)`
+  );
+  if (maPrediction.available) {
+    drawKeyValueLine('Prediksi Pemasukan', formatMoney(maPrediction.predictedIncome));
+    drawKeyValueLine('Prediksi Pengeluaran', formatMoney(maPrediction.predictedExpense));
+    drawKeyValueLine('Proyeksi Saldo', formatMoney(maPrediction.predictedBalance));
+    drawBodyText(maPrediction.note);
+  } else {
+    drawBodyText(
+      maPrediction.note || 'Prediksi belum tersedia. Catat transaksi minimal 1 bulan dulu.'
+    );
+  }
+  y += 2;
+
   // =========================================================
-  // 5. REKOMENDASI OPTIMASI & KONTROL HARIAN ADAPTIF
+  // 5. OPTIMASI KEUANGAN
+  // (Alokasi anggaran optimal per kategori dengan Optimasi Linear.
+  // Isinya hanya optimasi: tanpa konten adaptif/MPC — itu ada di
+  // Bagian 6. Angka prediksi yang dipakai LP sebagai dasarnya ada
+  // di tabel ringkasan di bawah.)
   // =========================================================
-  drawSectionHeading('5. Rekomendasi Optimasi & Kontrol Harian Adaptif');
+  drawSectionHeading('5. Optimasi Keuangan');
   drawMethodNote('Optimasi (Linear)');
-  drawMethodNote('Adaptif (Kontrol Prediktif / MPC)');
 
   const nonAllPeriods = availablePeriods.filter((p) => p.value !== 'all');
   const latestMonthKey =
@@ -1268,12 +1300,12 @@ export function generatePdfReport(input: PdfReportInput): void {
     return effectiveAdaptivePeriod === 'all' || mk === effectiveAdaptivePeriod;
   });
 
-  // Sumber data adaptif: potongan bulan terbaru dulu (sama seperti halaman
+  // Sumber data: potongan bulan terbaru dulu (sama seperti halaman
   // Kontrol Harian Adaptif). Kalau potongan itu tidak menghasilkan alokasi
   // sama sekali - misalnya bulan terbaru hanya berisi pemasukan tanpa
   // pengeluaran - pakai seluruh transaksi periode terpilih, supaya bagian
-  // ini tetap terisi seperti kartu Optimasi di dashboard. Batas harian
-  // adaptif dihitung dari kumpulan data yang sama, jadi tetap masuk akal.
+  // ini (dan Bagian 6 Adaptif yang memakai alokasi yang sama) tetap
+  // terisi seperti kartu Optimasi di dashboard.
   let adaptiveSourceTransactions =
     adaptiveMonthTransactions.length > 0 ? adaptiveMonthTransactions : transactions;
   let optimization = computeLinearProgrammingOptimization({
@@ -1306,6 +1338,132 @@ export function generatePdfReport(input: PdfReportInput): void {
         `Catatan: pada ${getMonthLabel(latestMonthKey)} belum ada pengeluaran, jadi perhitungan di bagian ini memakai seluruh data periode terpilih (${periodLabel}).`
       );
     }
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: marginX, right: marginX },
+      theme: 'grid',
+      headStyles: {
+        fillColor: [241, 245, 249],
+        textColor: [15, 23, 42],
+        fontStyle: 'bold',
+        fontSize: 8,
+        cellPadding: 3,
+      },
+      bodyStyles: { fontSize: 8, textColor: [30, 41, 59], cellPadding: 3 },
+      head: [
+        [
+          'Perkiraan Pengeluaran (Dasar)',
+          'Target Tabungan Optimal',
+          'Total Alokasi Belanja',
+          'Potensi Penghematan',
+        ],
+      ],
+      body: [
+        [
+          formatMoney(optimization.totalForecastedExpense),
+          formatMoney(optimization.savingsTarget),
+          formatMoney(optimization.totalOptimalAllocation),
+          formatMoney(optimization.totalPotentialSavings),
+        ],
+      ],
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 44 },
+        1: { fontStyle: 'bold', cellWidth: 44 },
+        2: { fontStyle: 'bold', cellWidth: 44 },
+        3: { fontStyle: 'bold', cellWidth: 50 },
+      },
+      didParseCell: buildAlignedParseCellHook(['right', 'right', 'right', 'right']),
+    });
+    y = getLastY(y);
+
+    // Angka dasar: perkiraan pengeluaran pada tabel di atas
+    // (Moving Average) dipakai untuk membagi alokasi tiap kategori.
+    drawBodyText(
+      'Perkiraan pengeluaran di atas dipakai sebagai dasar pembagian alokasi tiap kategori.'
+    );
+
+    ensureSpace(12);
+    autoTable(doc, {
+      startY: y,
+      margin: { left: marginX, right: marginX },
+      theme: 'striped',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 8,
+        cellPadding: 3,
+      },
+      bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
+      head: [['Kategori', 'Sifat Pos', 'Pengeluaran Utama', 'Alokasi Optimal', 'Potensi Hemat']],
+      body: optimization.allocations.map((item) => [
+        sanitizePdfText(formatCategoryLabel(item.category)),
+        item.isEssential ? 'Wajib' : 'Fleksibel',
+        formatMoney(item.baselineExpense),
+        formatMoney(item.optimalAllocation),
+        formatMoney(item.potentialSaving),
+      ]),
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 54 },
+        1: { cellWidth: 24 },
+        2: { cellWidth: 40 },
+        3: { fontStyle: 'bold', cellWidth: 34 },
+        4: { cellWidth: 30 },
+      },
+      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right']),
+    });
+    y = getLastY(y);
+
+  }
+
+  // Batas Belanja (kartu Optimasi Keuangan dari dashboard, kini
+  // dilipat ke Bagian Optimasi agar rantai tetap berurutan).
+  // Optimasi Keuangan memakai transaksi periode terpilih (seperti context).
+  const dashOptimization = computeOptimization({
+    transactions: filteredTransactions,
+    selectedPeriod,
+    savingsTarget: activeSavingsTarget || 300000,
+  });
+
+  drawSubHeading('Batas Belanja');
+  drawMethodNote('Pemasukan dikurangi target tabungan.');
+  if (dashOptimization.isOverLimit) {
+    drawBodyText(
+      `Peringatan: pengeluaran telah melewati batas rekomendasi sebesar ${formatMoney(dashOptimization.overLimitAmount)}.`,
+      true
+    );
+  } else {
+    drawKeyValueLine('Batas Pengeluaran Tersisa', formatMoney(dashOptimization.remainingSpendingLimit));
+    drawBodyText(
+      `Batas harian disarankan: ${formatMoney(dashOptimization.dailySpendingLimit)} (${dashOptimization.remainingDays} hari tersisa).`
+    );
+  }
+  // (Rincian rekomendasi optimasi tidak ditulis di sini — seluruhnya
+  // sudah ada di "Rekomendasi Tindakan" Bagian 7.)
+  y += 2;
+
+  // =========================================================
+  // 6. KONTROL HARIAN ADAPTIF
+  // (Penyesuaian kuota kategori mengikuti kecepatan belanja nyata
+  // dengan Kontrol Prediktif / MPC. Isinya hanya adaptif: prediksi
+  // dan optimasi yang menjadi dasarnya dirujuk singkat di bawah,
+  // tanpa mengulang tabel alokasi Bagian 5. Rantai: Prediksi
+  // (Bagian 4) -> Optimasi (Bagian 5) -> Adaptif (bagian ini).)
+  // =========================================================
+  drawSectionHeading('6. Kontrol Harian Adaptif');
+  drawMethodNote('Adaptif (Kontrol Prediktif / MPC)');
+
+  if (optimization.allocations.length === 0) {
+    drawEmptyNote();
+  } else {
+    // Dasar: alokasi optimal dari Bagian 5 (Optimasi) yang dihitung
+    // dari perkiraan pengeluaran (Moving Average). Kuota di bawah ini
+    // adalah alokasi optimal yang disesuaikan mengikuti kecepatan
+    // belanja — jadi angka dasarnya dirujuk, bukan dihitung ulang.
+    drawBodyText(
+      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Kuota di bawah ini adalah alokasi optimal yang disesuaikan mengikuti kecepatan belanja.`
+    );
 
     const adaptiveActualExpense = adaptiveSourceTransactions
       .filter((t) => {
@@ -1341,44 +1499,6 @@ export function generatePdfReport(input: PdfReportInput): void {
             Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.95) * flexReductionRatio)
           );
 
-    autoTable(doc, {
-      startY: y,
-      margin: { left: marginX, right: marginX },
-      theme: 'grid',
-      headStyles: {
-        fillColor: [241, 245, 249],
-        textColor: [15, 23, 42],
-        fontStyle: 'bold',
-        fontSize: 8,
-        cellPadding: 3,
-      },
-      bodyStyles: { fontSize: 8, textColor: [30, 41, 59], cellPadding: 3 },
-      head: [
-        [
-          'Target Tabungan Optimal',
-          'Total Alokasi Belanja',
-          'Potensi Penghematan',
-          `Batas Aman Harian (${remainingDays} hari)`,
-        ],
-      ],
-      body: [
-        [
-          formatMoney(optimization.savingsTarget),
-          formatMoney(optimization.totalOptimalAllocation),
-          formatMoney(optimization.totalPotentialSavings),
-          `${formatMoney(adaptiveDailyLimit)} / hari`,
-        ],
-      ],
-      columnStyles: {
-        0: { fontStyle: 'bold', cellWidth: 44 },
-        1: { fontStyle: 'bold', cellWidth: 44 },
-        2: { fontStyle: 'bold', cellWidth: 44 },
-        3: { fontStyle: 'bold', cellWidth: 50 },
-      },
-      didParseCell: buildAlignedParseCellHook(['right', 'right', 'right', 'right']),
-    });
-    y = getLastY(y);
-
     ensureSpace(12);
     autoTable(doc, {
       startY: y,
@@ -1392,24 +1512,25 @@ export function generatePdfReport(input: PdfReportInput): void {
         cellPadding: 3,
       },
       bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
-      head: [['Kategori', 'Sifat Pos', 'Pengeluaran Utama', 'Alokasi Optimal', 'Kuota Disesuaikan', 'Potensi Hemat']],
-      body: optimization.allocations.map((item) => [
-        sanitizePdfText(formatCategoryLabel(item.category)),
-        item.isEssential ? 'Wajib' : 'Fleksibel',
-        formatMoney(item.baselineExpense),
-        formatMoney(item.optimalAllocation),
-        formatMoney(mpcQuotaFor(item)),
-        formatMoney(item.potentialSaving),
-      ]),
+      head: [['Kategori', 'Sifat Pos', 'Alokasi Optimal', 'Kuota Disesuaikan', 'Penyesuaian']],
+      body: optimization.allocations.map((item) => {
+        const adjusted = mpcQuotaFor(item);
+        return [
+          sanitizePdfText(formatCategoryLabel(item.category)),
+          item.isEssential ? 'Wajib' : 'Fleksibel',
+          formatMoney(item.optimalAllocation),
+          formatMoney(adjusted),
+          formatMoney(adjusted - item.optimalAllocation),
+        ];
+      }),
       columnStyles: {
-        0: { fontStyle: 'bold', cellWidth: 44 },
-        1: { cellWidth: 20 },
-        2: { cellWidth: 34 },
-        3: { fontStyle: 'bold', cellWidth: 30 },
-        4: { fontStyle: 'bold', cellWidth: 30 },
-        5: { cellWidth: 24 },
+        0: { fontStyle: 'bold', cellWidth: 54 },
+        1: { cellWidth: 24 },
+        2: { cellWidth: 36 },
+        3: { fontStyle: 'bold', cellWidth: 36 },
+        4: { cellWidth: 32 },
       },
-      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right', 'right']),
+      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right']),
     });
     y = getLastY(y);
 
@@ -1420,69 +1541,6 @@ export function generatePdfReport(input: PdfReportInput): void {
         : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Supaya target tabungan tetap tercapai, kuota kategori Wajib dikurangi 2% dan kategori Fleksibel dikurangi 5% dari alokasi optimal (lihat kolom Kuota Disesuaikan).`
     );
   }
-
-  // =========================================================
-  // 6. RINGKASAN ANALISIS: PREDIKSI & OPTIMASI
-  // (Dua kartu yang sama dengan dashboard: Prediksi MA dan
-  // Optimasi Keuangan. Angkanya dihitung ulang dari utils yang sama,
-  // jadi sama persis dengan yang tampil di dashboard. Kartu ketiga
-  // dashboard, Adaptive Financial Insights, SENGAJA tidak ditulis
-  // di sini: isinya sama persis dengan "3 Rekomendasi Tindakan
-  // Praktis" di Bagian 3, dan tiap catatan hanya boleh muncul sekali
-  // di laporan ini.)
-  // =========================================================
-  drawSectionHeading('6. Ringkasan Analisis: Prediksi & Optimasi');
-
-  // Prediksi Moving Average memakai seluruh transaksi (seperti context),
-  // dengan saldo akun mentah (sebelum balancing) untuk penyangga.
-  const maPrediction = computeMovingAveragePrediction(transactions, {
-    cash: rawCashBalance,
-    shopeePay: rawDigitalBalance,
-    seaBank: rawSeaBankBalance,
-    digital: rawDigitalBalance,
-    total: rawCashBalance + rawDigitalBalance + rawSeaBankBalance,
-  });
-  // Optimasi Keuangan memakai transaksi periode terpilih (seperti context).
-  const dashOptimization = computeOptimization({
-    transactions: filteredTransactions,
-    selectedPeriod,
-    savingsTarget: activeSavingsTarget || 300000,
-  });
-
-  // 6a. Prediksi (Moving Average)
-  // (Tanpa catatan metode: judulnya sendiri sudah menyebut metodenya.)
-  drawSubHeading(
-    `Prediksi (Moving Average ${Math.max(1, Math.min(3, maPrediction.monthsCount))} Bulan)`
-  );
-  if (maPrediction.available) {
-    drawKeyValueLine('Prediksi Pemasukan', formatMoney(maPrediction.predictedIncome));
-    drawKeyValueLine('Prediksi Pengeluaran', formatMoney(maPrediction.predictedExpense));
-    drawKeyValueLine('Proyeksi Saldo', formatMoney(maPrediction.predictedBalance));
-    drawBodyText(maPrediction.note);
-  } else {
-    drawBodyText(
-      maPrediction.note || 'Prediksi belum tersedia. Catat transaksi minimal 1 bulan dulu.'
-    );
-  }
-  y += 2;
-
-  // 6b. Optimasi Keuangan
-  drawSubHeading('Optimasi Keuangan');
-  drawMethodNote('Batas Belanja: pemasukan dikurangi target tabungan.');
-  if (dashOptimization.isOverLimit) {
-    drawBodyText(
-      `Peringatan: pengeluaran telah melewati batas rekomendasi sebesar ${formatMoney(dashOptimization.overLimitAmount)}.`,
-      true
-    );
-  } else {
-    drawKeyValueLine('Batas Pengeluaran Tersisa', formatMoney(dashOptimization.remainingSpendingLimit));
-    drawBodyText(
-      `Batas harian disarankan: ${formatMoney(dashOptimization.dailySpendingLimit)} (${dashOptimization.remainingDays} hari tersisa).`
-    );
-  }
-  // (Rincian rekomendasi optimasi tidak ditulis di sini — seluruhnya
-  // sudah ada di "Rekomendasi Tindakan" Bagian 7.)
-  y += 2;
 
   // =========================================================
   // 7. RINGKASAN & REKOMENDASI PINTAR
@@ -1541,9 +1599,9 @@ export function generatePdfReport(input: PdfReportInput): void {
   drawSubHeading('Kondisi Keuangan');
   drawBodyText(smartSummary.kondisiKeuangan);
 
-  // Prediksi: hanya info yang BELUM ada di Bagian 6a (rentang proyeksi
+  // Prediksi: hanya info yang BELUM ada di Bagian 4 (rentang proyeksi
   // & tingkat keyakinan). Angka prediksi titiknya tidak diulang —
-  // sudah ada lengkap di Bagian 6a. Penjelasan defisit (bila ada)
+  // sudah ada lengkap di Bagian 4. Penjelasan defisit (bila ada)
   // tidak ditulis di sini karena sudah menjadi butir di "Risiko &
   // Peringatan" di bawah.
   drawSubHeading('Prediksi');
@@ -1554,7 +1612,7 @@ export function generatePdfReport(input: PdfReportInput): void {
   );
 
   // Risiko: buang butir yang sudah muncul di bagian lain — peringatan
-  // lewat batas sudah ada di Bagian 6b, dan catatan peringatan yang
+  // lewat batas sudah ada di Bagian 5 (Optimasi), dan catatan peringatan yang
   // sama dengan "3 Rekomendasi Tindakan Praktis" sudah ada di Bagian 3.
   // Tiap risiko hanya boleh muncul sekali di laporan ini.
   drawSubHeading('Risiko & Peringatan');
@@ -1574,7 +1632,7 @@ export function generatePdfReport(input: PdfReportInput): void {
   drawBulletList(smartSummary.rekomendasi);
 
   // Target Tabungan: tanpa anak kalimat "jaga pengeluaran harian di
-  // bawah ..." — angka batas harian itu sudah ada di Bagian 6b.
+  // bawah ..." — angka batas harian itu sudah ada di Bagian 5 (Optimasi).
   drawSubHeading('Target Tabungan');
   drawBodyText(
     activeSavingsTarget <= 0
