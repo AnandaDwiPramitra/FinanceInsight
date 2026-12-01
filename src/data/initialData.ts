@@ -184,7 +184,9 @@ export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
   'Makanan & Minuman',
   'Transportasi',
   'Kebutuhan Harian',
-  'Tagihan & Internet',
+  'Skincare',
+  'Internet',
+  'Tagihan',
   'Hiburan',
   'Lainnya',
 ];
