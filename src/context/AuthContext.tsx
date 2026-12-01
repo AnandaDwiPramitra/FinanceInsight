@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ensureDemoUserExists,
   getCurrentUser,
@@ -22,11 +22,26 @@ import {
   translateSupabaseAuthError,
 } from '../services/supabaseService';
 import { User } from '../types/finance';
+import { useToast } from './ToastContext';
 
 function detectInitialRecoveryUrl(): boolean {
   if (typeof window === 'undefined') return false;
   const combined = `${window.location.search}${window.location.hash}`;
   return /[?&#]type=recovery(?:&|$)/i.test(combined);
+}
+
+// Tab konfirmasi ganti email: Supabase mengarahkan kembali ke Site URL
+// dengan hash berisi type=email_change (aliran implicit, tanpa flowType
+// khusus di supabaseClient). Dibaca SEKALI saat pertama render — sebelum
+// listener auth sempat membersihkan token dari URL — supaya sinyalnya
+// tidak hilang. Link kedaluwarsa/gagal datang dengan parameter error;
+// itu BUKAN sukses, biarkan alur error yang sudah ada menanganinya.
+function detectInitialEmailChangeUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const combined = `${window.location.search}${window.location.hash}`;
+  if (!/[?&#]type=email_change(?:&|$)/i.test(combined)) return false;
+  if (/[?&#](error_description|error)(=|&|$)/i.test(combined)) return false;
+  return true;
 }
 
 function detectOAuthCallbackInUrl(): boolean {
@@ -55,6 +70,8 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   isPasswordRecovery: boolean;
+  isEmailChangeSuccess: boolean;
+  dismissEmailChangeSuccess: () => void;
   authRedirectError: string;
   clearAuthRedirectError: () => void;
   theme: 'light' | 'dark';
@@ -98,15 +115,41 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { showToast } = useToast();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() =>
     detectInitialRecoveryUrl()
   );
+  // Layar sukses ganti email di tab konfirmasi. Dibaca sekali di awal
+  // (lihat detectInitialEmailChangeUrl) supaya tetap tampil walau token
+  // di URL sudah dibersihkan listener sesudahnya.
+  const [isEmailChangeSuccess, setIsEmailChangeSuccess] = useState<boolean>(() =>
+    detectInitialEmailChangeUrl()
+  );
+  // Email terakhir yang tampil di tab ini. Dipakai untuk mengenali
+  // perubahan email dari tab lain (bukan sekadar login/refresh biasa).
+  const lastKnownEmailRef = useRef<string | null>(null);
   const [authRedirectError, setAuthRedirectError] = useState<string>(() =>
     detectInitialAuthErrorFromUrl()
   );
   const [theme, setTheme] = useState<'light' | 'dark'>(() => getStoredTheme());
+
+  // Tutup layar sukses ganti email: bersihkan token dari URL lalu pindah
+  // ke halaman utama DI TAB YANG SAMA. Tab tidak ditutup (browser tidak
+  // mengizinkan website menutup tab yang dibuka pengguna sendiri).
+  const dismissEmailChangeSuccess = useCallback(() => {
+    setIsEmailChangeSuccess(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `${window.location.pathname}#/dashboard`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.email) {
+      lastKnownEmailRef.current = user.email.toLowerCase();
+    }
+  }, [user?.email]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -205,8 +248,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (session?.user) {
           void syncSupabaseAuthUser(session.user).then((synced) => {
             if (!mounted) return;
+            const prevEmail = lastKnownEmailRef.current;
+            const nextEmail = (synced.email || '').toLowerCase();
             seedUserFinanceData(synced.id, Boolean(synced.isDemo));
             setUser(synced);
+            // Email berubah — mis. dikonfirmasi dari tab lain. Beri tahu
+            // user di tab ini (tab lama) tanpa reload dan tanpa pindah tab.
+            // Di tab konfirmasi sendiri prevEmail masih kosong, jadi toast
+            // tidak muncul dua kali (di sana sudah ada layar sukses).
+            if (prevEmail && nextEmail && prevEmail !== nextEmail) {
+              showToast({
+                type: 'success',
+                title: `Email berhasil diubah menjadi ${nextEmail}`,
+              });
+            }
             if (window.location.hash.includes('access_token')) {
               window.history.replaceState(null, '', `${window.location.pathname}#/dashboard`);
             }
@@ -219,6 +274,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (event === 'SIGNED_OUT') {
+        lastKnownEmailRef.current = null;
         setCurrentUser(null);
         setUser(null);
         setIsPasswordRecovery(false);
@@ -430,6 +486,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         loading,
         isPasswordRecovery,
+        isEmailChangeSuccess,
+        dismissEmailChangeSuccess,
         authRedirectError,
         clearAuthRedirectError,
         theme,
