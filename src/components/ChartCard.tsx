@@ -6,6 +6,8 @@ interface ChartCardProps {
   action?: React.ReactNode;
   isEmpty?: boolean;
   emptyMessage?: string;
+  /** Id stabil untuk penangkapan gambar kartu (dipakai saat mengunduh laporan PDF). */
+  chartId?: string;
   children: React.ReactNode;
 }
 
@@ -15,11 +17,14 @@ export const ChartCard: React.FC<ChartCardProps> = ({
   action,
   isEmpty = false,
   emptyMessage = 'Belum ada data transaksi untuk ditampilkan pada grafik ini.',
+  chartId,
   children,
 }) => {
   return (
-    <section className="h-full rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col gap-4 min-w-0">
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+    <section
+      data-chart-id={chartId}
+      className="h-full rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col gap-4 min-w-0"
+    >      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-base font-semibold text-zinc-900 dark:text-[#FAFAFA] truncate">
             {title}
