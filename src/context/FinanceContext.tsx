@@ -12,9 +12,14 @@ import {
 import {
   clearAllUserTransactionData,
   getLastImportSummary,
+  getStoredSavingsGoals,
+  getUserAccounts,
+  getUserBudgets,
+  getUserTransactions,
   resetUserDemoData,
   saveLastImportSummary,
   saveUserAccounts,
+  saveUserBudgets,
   saveUserCategories,
   saveUserSavingsGoals,
   saveUserTransactions,
@@ -78,6 +83,9 @@ export const STANDARD_EXPENSE_CATEGORIES: string[] = [
   'Transportasi',
   'Kebutuhan Harian',
   'Tagihan & Internet',
+  'Kesehatan',
+  'Pendidikan',
+  'Perbaikan',
   'Hiburan',
   'Lainnya',
 ];
@@ -520,6 +528,10 @@ interface FinanceContextValue {
   digitalBalance: number;
   liquidBalance: number;
   totalAccountBalance: number;
+  /** True sampai data awal selesai dimuat dari server. Selama true dan
+   * belum ada data sama sekali, halaman menampilkan layar loading —
+   * bukan angka 0 palsu. */
+  isDataLoading: boolean;
   autoBalanceEnabled: boolean;
   setAutoBalanceEnabled: (enabled: boolean) => void;
   savingsGoals: SavingsGoal[];
@@ -600,6 +612,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>([]);
   const [budgets, setBudgets] = useState<BudgetLimit[]>([]);
+  // Mulai true supaya dasbor tidak sempat menampilkan angka 0 sebelum
+  // data pertama tiba (dari cache lokal atau server).
+  const [isDataLoading, setIsDataLoading] = useState<boolean>(true);
   const [savingsGoalAccounts, setSavingsGoalAccounts] = useState<Record<string, string>>({});
   const [savingsGoalTxMap, setSavingsGoalTxMap] = useState<Record<string, number[]>>({});
   const [expenseCategories, setExpenseCategories] = useState<string[]>([
@@ -646,6 +661,52 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [expenseCategories, incomeCategories]
   );
 
+  // Turunan daftar kategori dari transaksi (dipakai jalur cache lokal
+  // maupun jalur server — isinya harus sama persis di kedua jalur).
+  const deriveTypedCategories = (tx: Transaction[], userId: string) => {
+    const typedMap = readTypedCategoriesMap();
+    const storedTyped = typedMap[userId];
+
+    let nextExp = [...STANDARD_EXPENSE_CATEGORIES];
+    let nextInc = [...STANDARD_INCOME_CATEGORIES];
+
+    const hasLegacyOrDisallowed =
+      storedTyped &&
+      (storedTyped.expense.some((c) => {
+        const l = c.toLowerCase();
+        return l === 'uang kuliah' || l === 'makanan kucing' || l === 'tabungan';
+      }) ||
+        storedTyped.income.some((c) => {
+          const l = c.toLowerCase();
+          return l === 'uang harian' || l === 'jatah';
+        }));
+
+    if (tx.length === 0 && (!storedTyped || hasLegacyOrDisallowed)) {
+      wipeCustomCategoryKeysInStorage(userId);
+    } else {
+      const txExpenseCats = tx
+        .filter((t) => t.tipe === 'Pengeluaran')
+        .map((t) => t.kategori);
+      const txIncomeCats = tx
+        .filter((t) => t.tipe === 'Pemasukan')
+        .map((t) => t.kategori);
+
+      nextExp = dedupeTypedCategories(
+        STANDARD_EXPENSE_CATEGORIES,
+        [...(storedTyped?.expense || []), ...txExpenseCats],
+        INCOME_ONLY_LOWER
+      );
+      nextInc = dedupeTypedCategories(
+        STANDARD_INCOME_CATEGORIES,
+        [...(storedTyped?.income || []), ...txIncomeCats],
+        EXPENSE_ONLY_LOWER
+      );
+      writeTypedCategoriesForUser(userId, nextExp, nextInc);
+    }
+
+    return { nextExp, nextInc };
+  };
+
   useEffect(() => {
     let mounted = true;
     if (!user) {
@@ -667,105 +728,144 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setIncomeCategories([...STANDARD_INCOME_CATEGORIES]);
       setLastImportSummary(null);
       setSelectedPeriod('all');
+      setIsDataLoading(false);
       return;
     }
 
-    (async () => {
-      const rawTx = await fetchUserTransactionsFromSupabase(user.id);
-      if (!mounted) return;
+    setIsDataLoading(true);
 
-      const userTx = rawTx.map((t) => {
+    // Pengaman: jangan biarkan layar loading menggantung kalau jaringan macet.
+    const loadingFallbackTimer = window.setTimeout(() => {
+      if (mounted) setIsDataLoading(false);
+    }, 8000);
+
+    // 1) Tampilkan dulu data dari cache lokal (sinkron, tanpa tunggu
+    // jaringan). Setiap penyimpanan ke Supabase juga menulis salinan
+    // lokal yang sama persis, jadi cache ini sama dengan data terakhir
+    // yang tampil — bukan angka 0.
+    const cachedTx = getUserTransactions(user.id);
+    const cachedAcc = getUserAccounts(user.id);
+    const cachedGoals = getStoredSavingsGoals(user.id);
+    const cachedBudgets = getUserBudgets(user.id);
+    if (
+      cachedTx.length > 0 ||
+      cachedAcc.length > 0 ||
+      (cachedGoals && cachedGoals.length > 0) ||
+      cachedBudgets.length > 0
+    ) {
+      const cachedUserTx = cachedTx.map((t) => {
         if (t.tipe === 'Pemasukan' && String(t.jenisPengeluaran || '').toLowerCase().trim() === 'tidak berlaku') {
           return { ...t, jenisPengeluaran: 'Pemasukan' as const };
         }
         return t;
       });
-
-      const rawUserAcc = await fetchUserAccountsFromSupabase(user.id);
-      const userAcc = ensurePermanentCashAccount(rawUserAcc);
-      if (userAcc.length !== rawUserAcc.length) {
-        saveUserAccountsToSupabase(user.id, userAcc);
-      }
-
-      const userGoals = await fetchUserSavingsGoalsFromSupabase(user.id);
-      const userBudgets = await fetchUserBudgetsFromSupabase(user.id);
-      if (!mounted) return;
-      const sortedGoals = [...userGoals].sort((a, b) =>
-        getGoalChronologicalSortKey(a, userTx).localeCompare(
-          getGoalChronologicalSortKey(b, userTx)
+      const cachedUserAcc = ensurePermanentCashAccount(cachedAcc);
+      const cachedSortedGoals = [...(cachedGoals ?? [])].sort((a, b) =>
+        getGoalChronologicalSortKey(a, cachedUserTx).localeCompare(
+          getGoalChronologicalSortKey(b, cachedUserTx)
         )
       );
+      const { nextExp, nextInc } = deriveTypedCategories(cachedUserTx, user.id);
       const goalAccountsMap = readSavingsGoalAccountsMap()[user.id] || {};
       const goalTxMap = readSavingsGoalTxMap()[user.id] || {};
-      const typedMap = readTypedCategoriesMap();
-      const storedTyped = typedMap[user.id];
 
-      let nextExp = [...STANDARD_EXPENSE_CATEGORIES];
-      let nextInc = [...STANDARD_INCOME_CATEGORIES];
-
-      const hasLegacyOrDisallowed =
-        storedTyped &&
-        (storedTyped.expense.some((c) => {
-          const l = c.toLowerCase();
-          return l === 'uang kuliah' || l === 'makanan kucing' || l === 'tabungan';
-        }) ||
-          storedTyped.income.some((c) => {
-            const l = c.toLowerCase();
-            return l === 'uang harian' || l === 'jatah';
-          }));
-
-      if (userTx.length === 0 && (!storedTyped || hasLegacyOrDisallowed)) {
-        wipeCustomCategoryKeysInStorage(user.id);
-      } else {
-        const txExpenseCats = userTx
-          .filter((t) => t.tipe === 'Pengeluaran')
-          .map((t) => t.kategori);
-        const txIncomeCats = userTx
-          .filter((t) => t.tipe === 'Pemasukan')
-          .map((t) => t.kategori);
-
-        nextExp = dedupeTypedCategories(
-          STANDARD_EXPENSE_CATEGORIES,
-          [...(storedTyped?.expense || []), ...txExpenseCats],
-          INCOME_ONLY_LOWER
-        );
-        nextInc = dedupeTypedCategories(
-          STANDARD_INCOME_CATEGORIES,
-          [...(storedTyped?.income || []), ...txIncomeCats],
-          EXPENSE_ONLY_LOWER
-        );
-        writeTypedCategoriesForUser(user.id, nextExp, nextInc);
-      }
-
-      const userImportSummary = getLastImportSummary(user.id);
-
-      transactionsRef.current = userTx;
-      accountsRef.current = userAcc;
-      savingsGoalsRef.current = sortedGoals;
-      budgetsRef.current = userBudgets;
+      transactionsRef.current = cachedUserTx;
+      accountsRef.current = cachedUserAcc;
+      savingsGoalsRef.current = cachedSortedGoals;
+      budgetsRef.current = cachedBudgets;
       savingsGoalAccountsRef.current = goalAccountsMap;
       savingsGoalTxMapRef.current = goalTxMap;
       expenseCategoriesRef.current = nextExp;
       incomeCategoriesRef.current = nextInc;
 
-      setTransactions(userTx);
-      setAccounts(userAcc);
-      setSavingsGoals(sortedGoals);
-      setBudgets(userBudgets);
+      setTransactions(cachedUserTx);
+      setAccounts(cachedUserAcc);
+      setSavingsGoals(cachedSortedGoals);
+      setBudgets(cachedBudgets);
       setSavingsGoalAccounts(goalAccountsMap);
       setSavingsGoalTxMap(goalTxMap);
       setExpenseCategories(nextExp);
       setIncomeCategories(nextInc);
-      setLastImportSummary(userImportSummary);
+      setLastImportSummary(getLastImportSummary(user.id));
       setSelectedPeriod('all');
       const userAutoBal = localStorage.getItem(`${AUTO_BALANCE_KEY}_${user.id}`);
       if (userAutoBal !== null) {
         setAutoBalanceEnabledState(userAutoBal === 'true');
       }
+    }
+
+    // 2) Ambil data terbaru dari server — keempatnya paralel (bukan
+    // satu-satu) supaya tunggunya lebih singkat — lalu segarkan cache
+    // lokal dengan data tersebut untuk login berikutnya.
+    (async () => {
+      try {
+        const [rawTx, rawUserAcc, userGoals, userBudgets] = await Promise.all([
+          fetchUserTransactionsFromSupabase(user.id),
+          fetchUserAccountsFromSupabase(user.id),
+          fetchUserSavingsGoalsFromSupabase(user.id),
+          fetchUserBudgetsFromSupabase(user.id),
+        ]);
+        if (!mounted) return;
+
+        const userTx = rawTx.map((t) => {
+          if (t.tipe === 'Pemasukan' && String(t.jenisPengeluaran || '').toLowerCase().trim() === 'tidak berlaku') {
+            return { ...t, jenisPengeluaran: 'Pemasukan' as const };
+          }
+          return t;
+        });
+
+        const userAcc = ensurePermanentCashAccount(rawUserAcc);
+        if (userAcc.length !== rawUserAcc.length) {
+          saveUserAccountsToSupabase(user.id, userAcc);
+        }
+
+        const sortedGoals = [...userGoals].sort((a, b) =>
+          getGoalChronologicalSortKey(a, userTx).localeCompare(
+            getGoalChronologicalSortKey(b, userTx)
+          )
+        );
+        const goalAccountsMap = readSavingsGoalAccountsMap()[user.id] || {};
+        const goalTxMap = readSavingsGoalTxMap()[user.id] || {};
+        const { nextExp, nextInc } = deriveTypedCategories(userTx, user.id);
+        const userImportSummary = getLastImportSummary(user.id);
+
+        transactionsRef.current = userTx;
+        accountsRef.current = userAcc;
+        savingsGoalsRef.current = sortedGoals;
+        budgetsRef.current = userBudgets;
+        savingsGoalAccountsRef.current = goalAccountsMap;
+        savingsGoalTxMapRef.current = goalTxMap;
+        expenseCategoriesRef.current = nextExp;
+        incomeCategoriesRef.current = nextInc;
+
+        setTransactions(userTx);
+        setAccounts(userAcc);
+        setSavingsGoals(sortedGoals);
+        setBudgets(userBudgets);
+        setSavingsGoalAccounts(goalAccountsMap);
+        setSavingsGoalTxMap(goalTxMap);
+        setExpenseCategories(nextExp);
+        setIncomeCategories(nextInc);
+        setLastImportSummary(userImportSummary);
+        setSelectedPeriod('all');
+        const userAutoBal = localStorage.getItem(`${AUTO_BALANCE_KEY}_${user.id}`);
+        if (userAutoBal !== null) {
+          setAutoBalanceEnabledState(userAutoBal === 'true');
+        }
+
+        // Segarkan cache lokal agar login berikutnya langsung tampil.
+        saveUserTransactions(user.id, userTx);
+        saveUserAccounts(user.id, userAcc);
+        saveUserSavingsGoals(user.id, sortedGoals);
+        saveUserBudgets(user.id, userBudgets);
+      } finally {
+        if (mounted) setIsDataLoading(false);
+      }
     })();
 
     return () => {
       mounted = false;
+      window.clearTimeout(loadingFallbackTimer);
     };
   }, [user]);
 
@@ -1648,6 +1748,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     writeTypedCategoriesForUser(user.id, [...STANDARD_EXPENSE_CATEGORIES], [...STANDARD_INCOME_CATEGORIES]);
     saveLastImportSummary(user.id, null);
 
+    // Hapus juga cache lokal, supaya login berikutnya tidak sekilas
+    // menampilkan data yang baru saja dihapus.
+    saveUserTransactions(user.id, []);
+    saveUserAccounts(user.id, cleanAccounts);
+    saveUserSavingsGoals(user.id, []);
+    saveUserBudgets(user.id, []);
+
     return resetAllUserDataInSupabase(user.id);
   }, [user, setAutoBalanceEnabled]);
 
@@ -1928,6 +2035,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     digitalBalance: periodAccountSummary.digitalBalance,
     liquidBalance: periodAccountSummary.liquidBalance,
     totalAccountBalance: periodAccountSummary.totalAccountBalance,
+    isDataLoading,
     autoBalanceEnabled,
     setAutoBalanceEnabled,
     savingsGoals,
