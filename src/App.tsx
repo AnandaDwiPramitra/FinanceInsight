@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { EmailChangeSuccessScreen } from './components/EmailChangeSuccessScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider } from './context/FinanceContext';
 import { ToastProvider } from './context/ToastContext';
@@ -66,12 +67,22 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return <>{children}</>;
 };
 
+// Tab konfirmasi ganti email: tampilkan layar sukses menutupi seluruh
+// layar, apa pun rute yang sedang aktif. Tanpa ini, tab baru langsung
+// jatuh ke dashboard tanpa penjelasan.
+const EmailChangeGate: React.FC = () => {
+  const { isEmailChangeSuccess } = useAuth();
+  if (!isEmailChangeSuccess) return null;
+  return <EmailChangeSuccessScreen />;
+};
+
 export function App() {
   return (
     <ToastProvider>
       <AuthProvider>
         <FinanceProvider>
           <HashRouter>
+            <EmailChangeGate />
             <Routes>
               <Route
                 path="/login"
