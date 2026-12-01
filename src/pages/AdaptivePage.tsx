@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, Bot, ShieldCheck, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { formatMoney, getMonthKey, getMonthLabel } from '../utils/formatMoney';
+import { formatMoney, getMonthKey } from '../utils/formatMoney';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
 
@@ -126,11 +126,13 @@ export const AdaptivePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Dasar Perhitungan — prediksi & optimasi yang menjadi dasar kontrol adaptif */}
+      {/* Dasar Perhitungan Harian — angka harian yang dipakai simulator & pacing.
+          Angka bulanan (prediksi, target tabungan, alokasi optimal) adalah bahan
+          pembentuk batas harian, jadi dipindah ke balik ikon "?". */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
         <div className="relative flex items-center gap-2">
           <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-            Dasar Perhitungan ({getMonthLabel(effectivePeriod)})
+            Dasar Perhitungan Harian
           </h3>
           <button
             type="button"
@@ -143,28 +145,40 @@ export const AdaptivePage: React.FC = () => {
           </button>
           {showDasarInfo && (
             <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 z-30 p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed">
-              Kuota di bawah dihitung dari prediksi dan alokasi optimal ini.
+              Batas aman harian = (Total Alokasi Optimal − Realisasi) ÷ hari tersisa.
+              Bulan ini: Prediksi Pengeluaran {formatMoney(optimization.totalForecastedExpense)},
+              Target Tabungan {formatMoney(optimization.savingsTarget)}, Total Alokasi Optimal {formatMoney(optimization.totalOptimalAllocation)}.
             </div>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pengeluaran</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
-              {formatMoney(optimization.totalForecastedExpense)}
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Batas Aman Harian</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+              {formatMoney(adaptiveDailyLimit)} / hari
             </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">untuk {remainingDays} hari tersisa</span>
           </div>
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Target Tabungan</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Rata-rata Belanja Harian</span>
             <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
-              {formatMoney(optimization.savingsTarget)}
+              {formatMoney(burnRate)} / hari
             </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">s.d. hari ke-{elapsedDays}</span>
           </div>
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Total Alokasi Optimal</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Anggaran</span>
             <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
-              {formatMoney(optimization.totalOptimalAllocation)}
+              {formatMoney(remainingBudget)}
             </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">menuju target tabungan</span>
+          </div>
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Realisasi Pengeluaran</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-zinc-900 dark:text-[#FAFAFA] mt-1">
+              {formatMoney(actualExpense)}
+            </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">pengeluaran bulan ini</span>
           </div>
         </div>
       </section>
@@ -213,38 +227,6 @@ export const AdaptivePage: React.FC = () => {
           className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
         />
       </section>
-
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Realisasi Pengeluaran Aktual</span>
-          <p className="font-mono-num tabular-nums text-xl font-bold text-zinc-900 dark:text-[#FAFAFA] mt-1">
-            {formatMoney(actualExpense)}
-          </p>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">s.d. hari ke-{elapsedDays}</span>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Anggaran</span>
-          <p className="font-mono-num tabular-nums text-xl font-bold text-sky-600 dark:text-sky-400 mt-1">
-            {formatMoney(remainingBudget)}
-          </p>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">menuju target tabungan</span>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Batas Aman Harian</span>
-          <p className="font-mono-num tabular-nums text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-            {formatMoney(adaptiveDailyLimit)} / hari
-          </p>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">untuk {remainingDays} hari tersisa</span>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Rata-rata Belanja (Burn Rate)</span>
-          <p className="font-mono-num tabular-nums text-xl font-bold text-amber-600 dark:text-amber-400 mt-1">
-            {formatMoney(burnRate)} / hari
-          </p>
-          <span className="text-[11px] text-zinc-400 mt-0.5 block">kecepatan aktual</span>
-        </div>
-      </div>
 
       {/* Re-balancing Quota Table */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
