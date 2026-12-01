@@ -209,11 +209,15 @@ export function generatePdfReport(input: PdfReportInput): void {
     }
   };
 
-  const drawSectionHeading = (title: string) => {
+  const drawSectionHeading = (title: string, keepWithNextMm = 0) => {
     // Cadangan ruang dijaga kecil (16mm) supaya judul tidak selalu
     // melompat ke halaman baru dan menyisakan ruang kosong besar,
     // tapi judul tetap tidak pernah tertinggal sendirian di bawah halaman.
-    ensureSpace(16);
+    // keepWithNextMm: tinggi blok pertama sesudah judul (mis. grafik) —
+    // judul baru bertahan di halaman ini kalau blok itu ikut muat.
+    // (Kasus nyata: judul Bagian 3 di y≈220 hlm 2, grafik Tren butuh
+    // 60mm sehingga lompat ke hlm 3 dan hlm 2 kosong separuh.)
+    ensureSpace(16 + keepWithNextMm);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
@@ -1016,7 +1020,7 @@ export function generatePdfReport(input: PdfReportInput): void {
   // =========================================================
   // 3. ANALISIS KEUANGAN & PERBANDINGAN BULAN LALU
   // =========================================================
-  drawSectionHeading('3. Analisis Keuangan & Perbandingan Bulan Lalu');
+  drawSectionHeading('3. Analisis Keuangan & Perbandingan Bulan Lalu', 58);
 
   if (filteredTransactions.length === 0) {
     drawEmptyNote();

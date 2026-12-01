@@ -959,11 +959,23 @@ export function buildCategoryExpenseData(transactions: Transaction[]) {
 }
 
 export function buildPaymentMethodData(transactions: Transaction[]) {
+  // Hanya PENGELUARAN (cara bayar) yang dihitung — bukan volume semua
+  // transaksi. Sebelumnya pemasukan ikut terhitung, sehingga: Cash
+  // membengkak jadi Rp4.117.500 (pemasukan tunai 2.650.000 + belanja
+  // 1.467.500), dan SeaBank muncul Rp2.005 padahal tidak ada satu pun
+  // pembelian pakai SeaBank (itu akumulasi bunga tabungan harian).
+  // Setelah perbaikan totalnya = total pengeluaran konsumsi.
   const map = new Map<string, number>();
   transactions
-    .filter((t) => !isTransferTransaction(t) && !isSavingsTransaction(t))
+    .filter(
+      (t) =>
+        t.tipe === 'Pengeluaran' &&
+        t.keluar > 0 &&
+        !isTransferTransaction(t) &&
+        !isSavingsTransaction(t)
+    )
     .forEach((t) => {
-      const amount = t.keluar > 0 ? t.keluar : t.masuk;
+      const amount = t.keluar;
       if (amount <= 0) return;
       const method = (t.metode || 'lainnya').trim();
       map.set(method, (map.get(method) || 0) + amount);
