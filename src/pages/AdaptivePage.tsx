@@ -16,6 +16,7 @@ export const AdaptivePage: React.FC = () => {
   } = useFinance();
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
+  const [showDasarInfo, setShowDasarInfo] = useState(false);
   const [extraExpenseSim, setExtraExpenseSim] = useState<number>(0);
 
   // Default to latest active month if 'all' is selected so remaining days are > 0
@@ -127,13 +128,24 @@ export const AdaptivePage: React.FC = () => {
 
       {/* Dasar Perhitungan — prediksi & optimasi yang menjadi dasar kontrol adaptif */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
-        <div>
+        <div className="relative flex items-center gap-2">
           <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
             Dasar Perhitungan ({getMonthLabel(effectivePeriod)})
           </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Kuota di bawah dihitung dari prediksi dan alokasi optimal ini
-          </p>
+          <button
+            type="button"
+            onClick={() => setShowDasarInfo(!showDasarInfo)}
+            aria-label="Keterangan Dasar Perhitungan"
+            title="Keterangan Dasar Perhitungan"
+            className="w-5 h-5 rounded-full border border-zinc-300 dark:border-zinc-700 text-xs flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer shrink-0"
+          >
+            ?
+          </button>
+          {showDasarInfo && (
+            <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 z-30 p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed">
+              Kuota di bawah dihitung dari prediksi dan alokasi optimal ini.
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
