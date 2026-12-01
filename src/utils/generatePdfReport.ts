@@ -41,6 +41,22 @@ export interface PdfReportInput {
   activeHealthScore: HealthScoreResult & { aiAnalysis?: string; isLimitedData?: boolean };
   manualMaxWants: number;
   manualMinSavings: number;
+  /**
+   * Gambar-gambar grafik dashboard yang ditangkap dari layar (data URL PNG).
+   * Opsional: kalau tidak diisi atau satu grafik bernilai null, PDF tetap
+   * dibuat lengkap dengan tabel — grafik itu saja yang dilewati.
+   */
+  chartImages?: ChartImages;
+}
+
+/** Gambar grafik (data URL PNG) per kartu dashboard; `null` = grafik dilewati. */
+export interface ChartImages {
+  trenKeuangan?: string | null;
+  aktivitasUang?: string | null;
+  pengeluaranKategori?: string | null;
+  proporsiMetodePembayaran?: string | null;
+  kebutuhanKeinginan?: string | null;
+  uangTunaiDigitalTabungan?: string | null;
 }
 
 type JsPdfWithAutoTable = jsPDF & {
@@ -123,6 +139,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     activeHealthScore,
     manualMaxWants,
     manualMinSavings,
+    chartImages,
   } = input;
 
   // Saldo Balancing: memastikan Uang Tunai dan Saldo Digital tidak negatif saat total arus kas positif
@@ -201,6 +218,33 @@ export function generatePdfReport(input: PdfReportInput): void {
   };
 
   const getLastY = (fallback: number) => (doc.lastAutoTable?.finalY ?? fallback) + 6;
+
+  /**
+   * Menyematkan satu gambar grafik (hasil tangkapan layar kartu dashboard)
+   * selebar konten (182mm) dengan tinggi proporsional, plus keterangan di
+   * bawahnya. Gambar tidak pernah terpotong halaman: kalau sisa ruang tidak
+   * cukup, gambar pindah ke halaman baru. Kalau gambar tidak ada (null) atau
+   * rusak, grafik dilewati diam-diam — PDF tetap dibuat.
+   */
+  const addChartImage = (image: string | null | undefined, caption: string) => {
+    if (!image) return;
+    try {
+      const props = doc.getImageProperties(image);
+      if (!props || props.width <= 0 || props.height <= 0) return;
+      const imgW = contentWidth;
+      const imgH = (props.height * imgW) / props.width;
+      ensureSpace(imgH + 10);
+      doc.addImage(image, 'PNG', marginX, y, imgW, imgH);
+      y += imgH + 2;
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(sanitizePdfText(caption), pageWidth / 2, y, { align: 'center' });
+      y += 6;
+    } catch {
+      // Gambar grafik gagal disematkan: lewati saja, jangan gagalkan PDF.
+    }
+  };
 
   const periodLabel = getMonthLabel(selectedPeriod);
   const printDateStr = new Date().toLocaleDateString('id-ID', {
@@ -435,6 +479,12 @@ export function generatePdfReport(input: PdfReportInput): void {
     });
     y = getLastY(y);
 
+    // Grafik Uang Tunai vs Digital & Tabungan (tangkapan kartu dashboard)
+    addChartImage(
+      chartImages?.uangTunaiDigitalTabungan,
+      'Grafik Uang Tunai vs Digital & Tabungan'
+    );
+
     // Proporsi Metode Pembayaran
     if (unifiedPaymentMethods.length > 0) {
       ensureSpace(26);
@@ -482,6 +532,12 @@ export function generatePdfReport(input: PdfReportInput): void {
         didParseCell: buildAlignedParseCellHook(['left', 'right', 'right', 'right']),
       });
       y = getLastY(y);
+
+      // Grafik Proporsi Metode Pembayaran (tangkapan kartu dashboard)
+      addChartImage(
+        chartImages?.proporsiMetodePembayaran,
+        'Grafik Proporsi Metode Pembayaran'
+      );
     }
 
     // Target Tabungan Overall + Goals
@@ -554,6 +610,10 @@ export function generatePdfReport(input: PdfReportInput): void {
   if (filteredTransactions.length === 0) {
     drawEmptyNote();
   } else {
+    // Grafik Tren Keuangan & Aktivitas Uang (tangkapan kartu dashboard)
+    addChartImage(chartImages?.trenKeuangan, 'Grafik Tren Keuangan');
+    addChartImage(chartImages?.aktivitasUang, 'Grafik Aktivitas Uang');
+
     // Kebutuhan vs Keinginan visual box
     ensureSpace(24);
     doc.setFillColor(248, 250, 252);
@@ -647,6 +707,16 @@ export function generatePdfReport(input: PdfReportInput): void {
         },
       });
       y = getLastY(y);
+    }
+
+    // Grafik Pengeluaran per Kategori (tangkapan kartu dashboard)
+    if (unifiedCategoryExpenses.length > 0) {
+      addChartImage(chartImages?.pengeluaranKategori, 'Grafik Pengeluaran per Kategori');
+    }
+
+    // Grafik Kebutuhan vs Keinginan (tangkapan kartu dashboard)
+    if (kpi.needsExpense > 0 || kpi.wantsExpense > 0) {
+      addChartImage(chartImages?.kebutuhanKeinginan, 'Grafik Kebutuhan vs Keinginan');
     }
 
     // Perbandingan Bulan Lalu + 3 Rekomendasi Praktis
