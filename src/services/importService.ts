@@ -570,6 +570,19 @@ const DEBT_KEYWORDS = /utang|hutang|minjem|pinjam/i;
  * Harian (pakan hewan), bukan Makanan & Minuman.
  */
 function inferCategoryFromDescription(lowerKet: string): string {
+  // Pemasukan dari bunga tabungan/deposito adalah PEMASUKAN, bukan
+  // setoran tabungan — dicek SEBELUM aturan Tabungan di bawah, karena
+  // "Bunga Tabungan SeaBank" mengandung kata "tabungan". Sengaja
+  // memakai "bunga tabungan/deposito/bank" (bukan "bunga" saja) supaya
+  // "bunga pinjaman" tetap tidak ikut aturan ini.
+  if (/bunga tabungan|bunga deposito|bunga bank|bunga simpanan|bunga rekening|interest/i.test(lowerKet)) {
+    return 'Bunga Tabungan';
+  }
+  // Pemasukan rutin/harian (mis. "Pemasukan rutin") adalah pemasukan
+  // yang dikenali, bukan "Lainnya".
+  if (/pemasukan rutin|pemasukan harian|penghasilan rutin|pendapatan rutin|gaji harian|upah harian/i.test(lowerKet)) {
+    return 'Pemasukan Rutin';
+  }
   // Transportasi (termasuk isi bensin & kendaraan umum)
   if (
     /bensin|bbm|pertalite|pertamax|solar|parkir|\btol\b|toll|ojek|ojol|grab|gojek|kapal|feri|pesawat|kereta|\bbus\b|angkot|taksi|bahan bakar/i.test(
@@ -2639,23 +2652,20 @@ export function buildImportSummary(params: {
     const depositRows = monthRows.filter(isPrincipalSavingsDepositRow);
     depositTotalsByMonth.set(periodKey, dedupeSavingsDepositTotal(depositRows));
   });
-  const typicalMonthlyTarget = computeTypicalMonthlyDepositTarget(
-    Array.from(depositTotalsByMonth.values())
-  );
-
   const detectedMonthlyGoals: DetectedMonthlySavingsGoal[] = Array.from(byMonth.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([periodKey, monthRows]) => {
       const currentAmount = dedupeSavingsDepositTotal(monthRows);
       const monthDeposit = depositTotalsByMonth.get(periodKey) || 0;
+      // Bulan tanpa setoran pokok (mis. hanya bunga tabungan yang masuk):
+      // JANGAN pakai target bulanan biasa dari bulan lain — targetnya =
+      // yang masuk bulan itu, jadi progresnya 100%, bukan 0%.
       const targetAmount =
         explicitMonthlyTarget > 0
           ? explicitMonthlyTarget
           : monthDeposit > 0
             ? monthDeposit
-            : typicalMonthlyTarget > 0
-              ? typicalMonthlyTarget
-              : currentAmount;
+            : currentAmount;
       const detectedAccount = detectDominantSavingsAccount(
         monthRows,
         parsed.detectedSavingsTarget?.account
