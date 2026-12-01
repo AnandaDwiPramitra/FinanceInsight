@@ -1673,11 +1673,18 @@ function inferFastExpenseCategory(lowerText: string): string {
     return 'Transportasi';
   }
   if (
-    /\b(listrik|token|pln|air|pdam|internet|wifi|kuota|pulsa|paket\s*data|indihome|biznet|tagihan|sewa|kos|kontrakan|bpjs|cicilan)\b/i.test(
+    /\b(internet|wifi|kuota|pulsa|paket\s*data|indihome|biznet)\b/i.test(
       lowerText
     )
   ) {
-    return 'Tagihan & Internet';
+    return 'Internet';
+  }
+  if (
+    /\b(listrik|token|pln|air|pdam|tagihan|sewa|kos|kontrakan|bpjs|cicilan)\b/i.test(
+      lowerText
+    )
+  ) {
+    return 'Tagihan';
   }
   if (
     /\b(obat|apotek|dokter|klinik|rumah\s*sakit|rs|vitamin|kesehatan|medis)\b/i.test(lowerText)
