@@ -159,6 +159,16 @@ export function generatePdfReport(input: PdfReportInput): void {
   const liquidBalance = balanced.liquidBalance;
   const seaBankBalance = balanced.seaBankBalance;
 
+  // Saldo Digital mentah SUDAH berisi SeaBank (semua akun non-tunai masuk
+  // ke digitalBalance, dan liquidBalance = tunai + digital). Supaya grafik
+  // dan tabel tidak menghitung tabungan dua kali, pisahkan dulu: digital
+  // di luar tabungan, kas likuid = tunai + digital di luar tabungan,
+  // total aset = kas likuid + tabungan (nilainya sama dengan liquidBalance,
+  // tapi jalurnya benar dan batangnya bisa dijumlah).
+  const digitalExSavings = Math.max(0, digitalBalance - seaBankBalance);
+  const liquidExSavings = cashBalance + digitalExSavings;
+  const totalAssets = liquidExSavings + seaBankBalance;
+
   // Gabungkan metode pembayaran (mis. QRIS + qris -> QRIS, cash/tunai -> Cash)
   const mergedPaymentMap = new Map<string, number>();
   paymentMethodData.forEach((m) => {
@@ -533,10 +543,10 @@ export function generatePdfReport(input: PdfReportInput): void {
     };
     const rows = [
       { label: 'Uang Tunai', value: cashBalance },
-      { label: 'Saldo Digital', value: digitalBalance },
-      { label: 'Sisa Kas Likuid', value: liquidBalance },
+      { label: 'Saldo Digital', value: digitalExSavings },
+      { label: 'Sisa Kas Likuid', value: liquidExSavings },
       ...(hasSavingsAccount ? [{ label: 'Tabungan (SeaBank)', value: seaBankBalance }] : []),
-      { label: 'Total Aset', value: liquidBalance + seaBankBalance },
+      { label: 'Total Aset', value: totalAssets },
     ];
     drawHorizontalBarChart(
       'Uang Tunai vs Digital & Tabungan',
@@ -699,8 +709,6 @@ export function generatePdfReport(input: PdfReportInput): void {
   if (filteredTransactions.length === 0) {
     drawEmptyNote();
   } else {
-    const totalAssets = liquidBalance + seaBankBalance;
-
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -726,7 +734,7 @@ export function generatePdfReport(input: PdfReportInput): void {
           formatMoney(kpi.balance),
           kpi.balance >= 0 ? 'Surplus periode berjalan' : 'Defisit periode berjalan',
         ],
-        ['Sisa Saldo', formatMoney(liquidBalance), 'Total kas tunai & digital'],
+        ['Sisa Saldo', formatMoney(liquidExSavings), 'Total kas tunai & digital di luar tabungan'],
         ['Total Tabungan', formatMoney(seaBankBalance), 'Akumulasi dana tabungan'],
         ['Total Aset', formatMoney(totalAssets), 'Total kas tunai, digital & tabungan'],
       ],
@@ -835,7 +843,6 @@ export function generatePdfReport(input: PdfReportInput): void {
   // =========================================================
   drawSectionHeading('2. Rincian Sumber Dana, Komposisi Aset & Target Tabungan');
 
-  const totalAssets = liquidBalance + seaBankBalance;
   const hasAnyAssetOrGoal =
     accountsWithBalance.length > 0 ||
     goalsProgress.length > 0 ||
@@ -851,8 +858,8 @@ export function generatePdfReport(input: PdfReportInput): void {
     // Komposisi Aset & Sumber Dana
     const assetRows: string[][] = [
       ['Uang Tunai (Kas tunai aktif)', formatMoney(cashBalance), pctOfAssets(cashBalance)],
-      ['Saldo Digital (Rekening & e-wallet aktif)', formatMoney(digitalBalance), pctOfAssets(digitalBalance)],
-      ['Sisa Saldo (Total kas tunai & digital)', formatMoney(liquidBalance), pctOfAssets(liquidBalance)],
+      ['Saldo Digital (Rekening & e-wallet aktif, di luar tabungan)', formatMoney(digitalExSavings), pctOfAssets(digitalExSavings)],
+      ['Sisa Saldo (Total kas tunai & digital di luar tabungan)', formatMoney(liquidExSavings), pctOfAssets(liquidExSavings)],
       ['Total Tabungan (Akumulasi dana tabungan)', formatMoney(seaBankBalance), pctOfAssets(seaBankBalance)],
       ['Total Aset', formatMoney(totalAssets), '100.0%'],
     ];
@@ -1556,10 +1563,10 @@ export function generatePdfReport(input: PdfReportInput): void {
       periode: periodLabel,
       totalPemasukan: kpi.totalIncome,
       totalPengeluaran: kpi.totalExpense,
-      saldo: liquidBalance + seaBankBalance,
+      saldo: totalAssets,
       saldoAkun: {
         cash: cashBalance,
-        shopeePay: digitalBalance,
+        shopeePay: digitalExSavings,
         seaBank: seaBankBalance,
         digital: digitalBalance,
       },
