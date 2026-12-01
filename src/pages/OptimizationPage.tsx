@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatMoney } from '../utils/formatMoney';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
+import { computeMovingAveragePrediction } from '../utils/prediction';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
 import { isSavingsTransaction, isTransferTransaction } from '../utils/calculations';
 
@@ -29,6 +30,12 @@ export const OptimizationPage: React.FC = () => {
     selectedPeriod: 'latest',
     savingsTarget: effectiveTarget,
   });
+
+  // Dasar optimasi: prediksi Moving Average yang sama dipakai di dalam
+  // computeLinearProgrammingOptimization (allTransactions = transactions).
+  // Ditampilkan eksplisit supaya halaman ini memuat prediksi yang
+  // menjadi dasarnya, bukan hanya hasil alokasinya.
+  const maPrediction = computeMovingAveragePrediction(transactions);
 
   const isTargetTooHigh = opt.savingsTarget > opt.totalPotentialSavings * 1.5 && opt.savingsTarget > 1000000;
 
@@ -71,10 +78,42 @@ export const OptimizationPage: React.FC = () => {
         </div>
       )}
 
+      {/* Dasar Prediksi — prediksi bulan depan yang dipakai sebagai dasar optimasi */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            Dasar Prediksi Bulan Depan
+          </h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Alokasi di bawah dihitung dari prediksi ini (rata-rata beberapa bulan terakhir)
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pemasukan</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+              {formatMoney(maPrediction.predictedIncome)}
+            </p>
+          </div>
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pengeluaran</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
+              {formatMoney(maPrediction.predictedExpense)}
+            </p>
+          </div>
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Proyeksi Saldo</span>
+            <p className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${maPrediction.predictedBalance >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+              {formatMoney(maPrediction.predictedBalance)}
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pemasukan</span>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">Pemasukan yang Dibutuhkan</span>
           <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
             {formatMoney(opt.totalForecastedExpense + opt.savingsTarget + 500000)}
           </p>
