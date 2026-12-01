@@ -241,12 +241,16 @@ export const DashboardPage: React.FC = () => {
         periode: getMonthLabel(selectedPeriod),
         totalPemasukan: kpi.totalIncome,
         totalPengeluaran: kpi.totalExpense,
-        saldo: balancedBalances.liquidBalance + balancedBalances.seaBankBalance,
+        // Saldo gabungan = liquidBalance (tunai + digital, digital SUDAH
+        // berisi SeaBank) — jangan ditambah SeaBank lagi, itu menghitung
+        // tabungan dua kali (dulu tampil Rp2.205.510, seharusnya Rp1.303.505).
+        // ShopeePay di sini = digital di luar tabungan.
+        saldo: balancedBalances.liquidBalance,
         saldoAkun: {
           cash: balancedBalances.cashBalance,
-          shopeePay: balancedBalances.digitalBalance,
+          shopeePay: Math.max(0, balancedBalances.digitalBalance - balancedBalances.seaBankBalance),
           seaBank: balancedBalances.seaBankBalance,
-          digital: balancedBalances.digitalBalance,
+          digital: Math.max(0, balancedBalances.digitalBalance - balancedBalances.seaBankBalance),
         },
         kategoriPengeluaran: unifiedCategoryExpenseData.slice(0, 8),
         kebutuhanNominal: kpi.needsExpense,
