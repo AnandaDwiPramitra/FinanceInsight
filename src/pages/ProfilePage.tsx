@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, LogOut, Pencil, Save, ShieldCheck, User as UserIcon, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +29,16 @@ export const ProfilePage: React.FC = () => {
   const [changingPassword, setChangingPassword] = useState(false);
   const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+
+  // Kalau nama/email berubah dari tab lain (mis. email baru dikonfirmasi
+  // lewat link di tab lain), samakan isi form selagi tidak sedang diedit,
+  // supaya tidak menyimpan data lama tanpa sengaja.
+  useEffect(() => {
+    if (!isEditingProfile) {
+      setName(user?.name || '');
+      setEmail(user?.email || '');
+    }
+  }, [user?.name, user?.email, isEditingProfile]);
 
   const cancelEditProfile = () => {
     setName(user?.name || '');
