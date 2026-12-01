@@ -3,7 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { EmailChangeSuccessScreen } from './components/EmailChangeSuccessScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { FinanceProvider } from './context/FinanceContext';
+import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { ToastProvider } from './context/ToastContext';
 import { AccountsPage } from './pages/AccountsPage';
 import { AnalysisPage } from './pages/AnalysisPage';
@@ -20,9 +20,13 @@ import { TransactionDetailPage } from './pages/TransactionDetailPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { AiAnalysisResult } from './types/finance';
 
-const LoadingScreen: React.FC = () => (
-  <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-300 text-sm">
-    Menyiapkan sesi...
+const LoadingScreen: React.FC<{ label?: string }> = ({ label }) => (
+  <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-300 text-sm">
+    <span
+      aria-hidden="true"
+      className="h-6 w-6 rounded-full border-2 border-zinc-300 border-t-zinc-700 dark:border-white/20 dark:border-t-white animate-spin"
+    />
+    <span>{label || 'Menyiapkan sesi...'}</span>
   </div>
 );
 
@@ -33,6 +37,7 @@ const ProtectedShell: React.FC<{
   }) => React.ReactNode;
 }> = ({ children }) => {
   const { user, loading, isPasswordRecovery } = useAuth();
+  const { isDataLoading, transactions, accounts } = useFinance();
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [latestAiAnalysis, setLatestAiAnalysis] = useState<AiAnalysisResult | null>(null);
 
@@ -42,8 +47,15 @@ const ProtectedShell: React.FC<{
     return () => clearTimeout(timer);
   }, []);
 
-  if (loading && !forceReady) {
-    return <LoadingScreen />;
+  // Jangan tampilkan dasbor sebelum datanya siap: kalau data masih
+  // dimuat dari server dan belum ada data sama sekali (mis. login
+  // pertama di perangkat baru, tanpa cache lokal), tampilkan layar
+  // loading — bukan angka 0 palsu. Kalau data sudah ada dari cache
+  // lokal, dasbor langsung tampil dengan data itu.
+  const hasAnyData = transactions.length > 0 || accounts.length > 0;
+  const stillLoadingData = isDataLoading && !hasAnyData;
+  if ((loading || stillLoadingData) && !forceReady) {
+    return <LoadingScreen label={loading ? 'Menyiapkan sesi...' : 'Memuat data keuangan...'} />;
   }
 
   if (isPasswordRecovery || !user) {
