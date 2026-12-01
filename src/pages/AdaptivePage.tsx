@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Activity, Bot, ShieldCheck, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatMoney, getMonthKey, getMonthLabel } from '../utils/formatMoney';
-import { computeLinearRegressionPrediction } from '../utils/prediction';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
 
@@ -125,6 +124,38 @@ export const AdaptivePage: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {/* Dasar Perhitungan — prediksi & optimasi yang menjadi dasar kontrol adaptif */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            Dasar Perhitungan ({getMonthLabel(effectivePeriod)})
+          </h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Kuota di bawah dihitung dari prediksi dan alokasi optimal ini
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pengeluaran</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
+              {formatMoney(optimization.totalForecastedExpense)}
+            </p>
+          </div>
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Target Tabungan</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
+              {formatMoney(optimization.savingsTarget)}
+            </p>
+          </div>
+          <div>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Total Alokasi Optimal</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
+              {formatMoney(optimization.totalOptimalAllocation)}
+            </p>
+          </div>
+        </div>
+      </section>
 
       {/* Adaptive Status Banner */}
       <div className={`rounded-2xl border p-5 flex items-start gap-4 ${
