@@ -675,6 +675,7 @@ export const TrendChartCard: React.FC = () => {
 
   return (
     <ChartCard
+      chartId="tren-keuangan"
       title="Tren Keuangan"
       subtitle={
         isZoomed && activeRangeLabel
@@ -878,6 +879,7 @@ export const MoneyActivityChartCard: React.FC = () => {
 
   return (
     <ChartCard
+      chartId="aktivitas-uang"
       title="Aktivitas Uang"
       subtitle="Arus kas Masuk & Keluar periode terpilih vs Sisa Kas Likuid"
       isEmpty={!hasTx}
@@ -991,6 +993,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
       {/* Row 2: Pengeluaran per Kategori (Horizontal Bar) + Metode Pembayaran (Donut) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         <ChartCard
+          chartId="pengeluaran-kategori"
           title="Pengeluaran per Kategori"
           subtitle="Diurutkan dari pengeluaran terbesar ke terkecil"
           isEmpty={categoryExpenseData.length === 0}
@@ -1037,6 +1040,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
         </ChartCard>
 
         <ChartCard
+          chartId="proporsi-metode-pembayaran"
           title="Proporsi Metode Pembayaran"
           subtitle="Distribusi volume transaksi berdasarkan metode pembayaran"
           isEmpty={paymentMethodWithPct.length === 0}
@@ -1109,6 +1113,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
       {/* Row 3: Kebutuhan vs Keinginan (Donut) + Uang Tunai vs Digital & Tabungan */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         <ChartCard
+          chartId="kebutuhan-keinginan"
           title="Kebutuhan vs Keinginan"
           subtitle="Proporsi alokasi pengeluaran kebutuhan dan keinginan"
           isEmpty={needsVsWantsData.length === 0}
@@ -1186,6 +1191,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
         </ChartCard>
 
         <ChartCard
+          chartId="uang-tunai-digital-tabungan"
           title="Uang Tunai vs Digital & Tabungan"
           subtitle="Komposisi kas likuid (Uang Tunai + Saldo Digital). Bar Tabungan hanya muncul kalau akun tabungan itu ada di datamu."
         >
