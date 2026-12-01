@@ -176,6 +176,17 @@ export function getUserSavingsGoals(userId: string): SavingsGoal[] {
   return map[userId] || DEFAULT_SAVINGS_GOALS.map((g) => ({ ...g }));
 }
 
+/**
+ * Baca target tabungan tersimpan TANPA fallback ke target contoh.
+ * Dipakai saat memuat data dari cache lokal sesaat setelah login:
+ * pengguna yang sudah menghapus semua targetnya tidak boleh sekilas
+ * melihat target contoh sebelum data asli dari server tiba.
+ */
+export function getStoredSavingsGoals(userId: string): SavingsGoal[] | null {
+  const map = readJson<Record<string, SavingsGoal[]>>(KEYS.SAVINGS_BY_USER, {});
+  return map[userId] ?? null;
+}
+
 export function saveUserSavingsGoals(userId: string, goals: SavingsGoal[]): void {
   const map = readJson<Record<string, SavingsGoal[]>>(KEYS.SAVINGS_BY_USER, {});
   map[userId] = goals;
