@@ -150,7 +150,7 @@ export const PredictionPage: React.FC = () => {
   // --- Grafik historis + proyeksi bulan depan ---
   // Bulan berjalan (parsial) TIDAK ditampilkan mentah: diganti proyeksi
   // akhir bulan (Real) dengan arsiran, supaya adil dibanding bulan penuh.
-  // Batang Januari menampilkan 4 batang: Real & AI untuk pemasukan
+  // Batang bulan depan menampilkan 4 batang: Real & AI untuk pemasukan
   // dan pengeluaran.
   interface HistoryChartRow {
     periodKey: string;
@@ -167,7 +167,7 @@ export const PredictionPage: React.FC = () => {
     const isCurrentPartial = m.periodKey === f.currentPeriod && m.isPartial;
     return {
       periodKey: m.periodKey,
-      periodLabel: isCurrentPartial ? `${m.periodLabel} (Proyeksi)` : m.periodLabel,
+      periodLabel: isCurrentPartial ? `${m.periodLabel} (Proyeksi Real)` : m.periodLabel,
       income: isCurrentPartial ? eom.incomeTotal : m.income,
       expense: isCurrentPartial ? eom.expenseTotal : m.expense,
       incomeReal: null,
@@ -182,7 +182,7 @@ export const PredictionPage: React.FC = () => {
         ...historyChartData,
         {
           periodKey: 'forecast-next',
-          periodLabel: `${f.nextPeriodLabel} (Proyeksi)`,
+          periodLabel: `${f.nextPeriodLabel} (Proyeksi AI)`,
           income: null,
           expense: null,
           incomeReal: rva.nextReal.income,
@@ -331,12 +331,12 @@ export const PredictionPage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Prediksi Real"
               title="Prediksi Real (Run-Rate & Jadwal)"
-              text="Perkiraan dari catatanmu yang sudah berjalan, jadi bukan tebakan kosong. Sistem meneruskan kecepatan belanjamu sehari-hari dan menambahkan jadwal pemasukan rutin yang sudah pasti masuk."
+              text="Perkiraan saldo akhir bulan dari catatan uang masuk & keluar sejauh ini ditambah jadwal rutin."
               formula="Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin"
             />
           </div>
           <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
-            Fakta berjalan: realisasi + run-rate harian + jadwal rutin terkunci.
+            Hitung dari transaksi bulan ini + jadwal rutin yang pasti masuk.
           </p>
           <p className="font-mono-num tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
             Akhir bulan: {formatMoney(rva.eomReal.income)} masuk · {formatMoney(rva.eomReal.expense)} keluar
@@ -350,12 +350,12 @@ export const PredictionPage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Prediksi AI"
               title="Prediksi AI (Regresi Linear & Tren)"
-              text="Perkiraan dari pola belanjamu di bulan-bulan lalu, jadi makin lama kamu mencatat makin pas hasilnya. Lonjakan belanja yang tidak biasa dibatasi supaya tidak mengacaukan perkiraan."
+              text="Estimasi keuangan bulan depan berdasarkan pola transaksi historis beberapa bulan terakhir."
               formula="Regresi Linear (y = a + bx) atas histori multi-bulan"
             />
           </div>
           <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
-            Pola historis: regresi linear atas total bulanan + tren tiap kategori.
+            Tebakan pola bulan depan berdasarkan kebiasaanmu bulan-bulan lalu.
           </p>
           <p className="font-mono-num tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
             Akhir bulan: {formatMoney(rva.eomAi.income)} masuk · {formatMoney(rva.eomAi.expense)} keluar
@@ -714,7 +714,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Prediksi Pemasukan Bulan Depan"
                     title="Prediksi Pemasukan (Hybrid)"
-                    text="Perkiraan pemasukan bulan depan, dengan angka AI sebagai patokan utama. Jadwal rutin yang sudah terjadwal ditambah pola dari bulan-bulan lalu, sedangkan angka Real di bawahnya untuk pembanding."
+                    text="Perkiraan pemasukan bulan depan, dengan angka AI sebagai patokan utama. Jadwal rutin ditambah pola dari bulan-bulan lalu; angka Real di bawahnya hanya untuk pembanding."
                     formula="AI: Rutin Terjadwal + Regresi Linear Non-Rutin"
                   />
                 </span>
@@ -894,8 +894,8 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Grafik Historis dan Proyeksi"
                 title="Grafik Historis & Proyeksi"
-                text="Perbandingan pemasukan dan pengeluaran dari bulan ke bulan. Bulan yang sedang berjalan diarsir karena masih perkiraan, dan Januari menampilkan Real dan AI berdampingan."
-                formula="Desember = Proyeksi Akhir Bulan (Real) · Januari: Real & AI"
+                text="Perbandingan pemasukan dan pengeluaran dari bulan ke bulan. Bulan yang sedang berjalan diarsir karena masih perkiraan, dan bulan depan menampilkan Real dan AI berdampingan."
+                formula="Bulan berjalan = Proyeksi Akhir Bulan (Real) · Bulan depan: Real & AI"
               />
             </div>
 
@@ -978,7 +978,7 @@ export const PredictionPage: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Batang {eom.periodLabel} memakai proyeksi akhir bulan (Real), bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh. Batang Januari: Real & AI.
+              Batang {eom.periodLabel} memakai proyeksi akhir bulan (Real), bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh. Batang {f.nextPeriodLabel}: Real & AI.
             </p>
           </section>
 
@@ -991,7 +991,7 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Proyeksi Pengeluaran per Kategori"
                 title="Proyeksi per Kategori"
-                text="Perkiraan pengeluaran tiap kategori bulan depan, dibandingkan dengan bulan lalu. Angka R² menunjukkan seberapa rapi pola belanja kategori itu selama ini."
+                text="Perkiraan pengeluaran tiap kategori bulan depan, dibandingkan dengan bulan lalu. Angka R² menunjukkan seberapa konsisten pola belanja kategori itu."
                 formula="Prediksi = Regresi Linear (y = a + bx) per kategori"
               />
             </div>

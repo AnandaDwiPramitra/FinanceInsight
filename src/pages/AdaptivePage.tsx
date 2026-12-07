@@ -175,7 +175,7 @@ export const AdaptivePage: React.FC = () => {
           <InfoHelp
             label="Penjelasan Dasar Perhitungan Harian"
             title="Batas Aman Harian (MPC)"
-            text="Batas belanja harian yang aman setelah uang untuk kebutuhan wajib disisihkan dulu. Kalau angkanya nol, artinya anggaran bulan ini memang sudah habis untuk pos wajib."
+            text="Uang maksimal yang aman kamu belanjakan per hari setelah dikurangi tagihan wajib bulan ini."
             formula={`Batas = (Sisa Anggaran ${formatMoney(remainingBudget)} − Pos Wajib Belum Dibayar ${formatMoney(unrealizedEssential)}) ÷ ${remainingDays} hari`}
           />
         </div>
@@ -248,7 +248,7 @@ export const AdaptivePage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Simulator Pengeluaran Hari Ini"
                 title="Simulator Tambahan Pengeluaran"
-                text="Coba lihat dulu: kalau hari ini kamu belanja sekian, berapa batas amannya besok? Geser slider-nya, angkanya langsung berubah."
+                text="Simulasi perubahan batas aman belanja besok jika hari ini kamu menambah pengeluaran."
                 formula="Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)"
               />
             </div>
@@ -295,7 +295,7 @@ export const AdaptivePage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Kuota Harian per Kategori"
               title="Kuota Harian per Kategori"
-              text="Jatah belanja harian untuk tiap kategori yang fleksibel, sedangkan kebutuhan wajib dikunci per bulan. Jumlah semua jatahnya sama persis dengan Batas Aman Harian di atas."
+              text="Jatah belanja harian khusus kebutuhan fleksibel (makan, jajan, dll) agar target tabungan tetap aman."
               formula="Σ Kuota/hari Fleksibel = Batas Aman Harian · Wajib = Sisa Tagihan Bulan Ini"
             />
           </div>

@@ -173,7 +173,7 @@ export const OptimizationPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Simulasi Target Tabungan"
                 title="Simulasi Target Tabungan"
-                text="Coba-coba dulu sebelum memutuskan target tabunganmu. Setiap kali kamu geser targetnya, pembagian anggaran tiap kategori langsung dihitung ulang."
+                text="Hitung otomatis batas belanja baru di tiap kategori jika kamu mengubah nominal target tabungan bulanan."
                 formula="Alokasi = Forecast − Hemat · Hemat maks = 5% wajib + 50% fleksibel"
               />
             </div>
@@ -281,7 +281,7 @@ export const OptimizationPage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Alokasi Anggaran"
               title="Alokasi Anggaran (Program Linear)"
-              text="Pembagian uang untuk tiap kategori supaya target tabunganmu tercapai. Kebutuhan wajib tetap dijaga, sedangkan yang fleksibel dipangkas secara adil."
+              text="Pembagian batas maksimal belanja tiap kategori agar target tabunganmu tercapai tanpa mengganggu kebutuhan wajib."
               formula="Maksimalkan tabungan · Wajib ≥ 95% forecast · Fleksibel ≥ 50% forecast"
             />
           </div>
