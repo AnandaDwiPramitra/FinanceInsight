@@ -11,30 +11,30 @@ export const EmailChangeSuccessScreen: React.FC = () => {
   const { user, loading, dismissEmailChangeSuccess } = useAuth();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-50 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8 shadow-xs text-center space-y-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-mist p-4">
+      <div className="w-full max-w-md card p-6 sm:p-8 text-center space-y-5">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
           <CheckCircle2 className="h-9 w-9" />
         </div>
 
         <div>
-          <h1 className="font-display text-2xl font-bold text-zinc-900">
+          <h1 className="page-title">
             Email berhasil diubah
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
             Email kamu sekarang:
           </p>
-          <p className="mt-1 text-base font-semibold text-zinc-900 break-all">
+          <p className="mt-1 text-base font-semibold text-slate-900 break-all">
             {loading ? 'Memuat...' : user?.email || '—'}
           </p>
           {!loading && !user && (
-            <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">
               Sesi tidak ditemukan. Silakan login lagi untuk melihat email barumu.
             </p>
           )}
         </div>
 
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-slate-500">
           Sekarang kamu bisa kembali ke halaman utama.
         </p>
 
