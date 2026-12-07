@@ -175,8 +175,7 @@ export const AdaptivePage: React.FC = () => {
           <InfoHelp
             label="Penjelasan Dasar Perhitungan Harian"
             title="Batas Aman Harian (MPC)"
-            plain="Uang aman belanja harian setelah pos wajib dicadangkan."
-             how="Sisa anggaran dikurangi pos wajib, dibagi sisa hari."
+            text="Batas belanja harian yang aman setelah uang untuk kebutuhan wajib disisihkan dulu. Kalau angkanya nol, artinya anggaran bulan ini memang sudah habis untuk pos wajib."
             formula={`Batas = (Sisa Anggaran ${formatMoney(remainingBudget)} − Pos Wajib Belum Dibayar ${formatMoney(unrealizedEssential)}) ÷ ${remainingDays} hari`}
           />
         </div>
@@ -249,8 +248,7 @@ export const AdaptivePage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Simulator Pengeluaran Hari Ini"
                 title="Simulator Tambahan Pengeluaran"
-                plain="Uji coba dampak belanja hari ini ke batas besok."
-                 how="Geser slider, angka batas besok langsung berubah."
+                text="Coba lihat dulu: kalau hari ini kamu belanja sekian, berapa batas amannya besok? Geser slider-nya, angkanya langsung berubah."
                 formula="Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)"
               />
             </div>
@@ -297,8 +295,7 @@ export const AdaptivePage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Kuota Harian per Kategori"
               title="Kuota Harian per Kategori"
-              plain="Kuota harian fleksibel; pos wajib terkunci per bulan."
-              how="Jumlah kuota harian sama persis dengan Batas Aman Harian."
+              text="Jatah belanja harian untuk tiap kategori yang fleksibel, sedangkan kebutuhan wajib dikunci per bulan. Jumlah semua jatahnya sama persis dengan Batas Aman Harian di atas."
               formula="Σ Kuota/hari Fleksibel = Batas Aman Harian · Wajib = Sisa Tagihan Bulan Ini"
             />
           </div>
