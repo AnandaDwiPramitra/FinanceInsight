@@ -20,7 +20,7 @@ import {
   FinanceAssistantHandle,
 } from '../services/aiChatService';
 import { formatMoney } from '../utils/formatMoney';
-import { scanReceiptImage } from '../services/receiptOcrService';
+import { scanReceiptImage, sumReceiptItemPrices } from '../services/receiptOcrService';
 import { useToast } from '../context/ToastContext';
 import {
   Account,
@@ -240,7 +240,15 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       const nextTipe: TransactionType = isIncome ? 'Pemasukan' : 'Pengeluaran';
       setTipe(nextTipe);
 
-      const formattedAmount = receipt.amount > 0 ? formatThousands(receipt.amount) : '';
+      // Kalau total struk 0 (mis. voucher menanggung seluruhnya) tapi harga
+      // item terbaca, isi nominal dari jumlah harga item supaya kolom
+      // nominal tidak kosong — pengguna tetap bisa mengubahnya.
+      const itemPriceTotal = sumReceiptItemPrices(
+        Array.isArray(receipt.items) ? receipt.items : []
+      );
+      const usedItemPriceFallback = receipt.amount <= 0 && itemPriceTotal > 0;
+      const effectiveAmount = receipt.amount > 0 ? receipt.amount : itemPriceTotal;
+      const formattedAmount = effectiveAmount > 0 ? formatThousands(effectiveAmount) : '';
       if (isIncome) {
         setMasukStr(formattedAmount);
         setKeluarStr('');
@@ -318,9 +326,15 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       }
       setShowInlineDigitalForm(false);
 
-      if (receipt.source === 'gemini' || (receipt.source === 'ocr' && receipt.amount > 0)) {
+      if (
+        receipt.source === 'gemini' ||
+        (receipt.source === 'ocr' && effectiveAmount > 0)
+      ) {
         setScanNote(
-          receipt.notes || 'Detail struk berhasil dibaca. Silakan periksa lalu klik Simpan Transaksi.'
+          usedItemPriceFallback
+            ? `Total di struk 0 (voucher) — nominal diisi dari harga item (${formatMoney(itemPriceTotal)}). Silakan sesuaikan lalu klik Simpan Transaksi.`
+            : receipt.notes ||
+                'Detail struk berhasil dibaca. Silakan periksa lalu klik Simpan Transaksi.'
         );
         showToast({
           type: 'success',
@@ -647,11 +661,25 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         {(scannedPreviewUrl || scanNote) && (
           <div className="mt-2.5 flex items-start gap-2.5 rounded-lg border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-2">
             {scannedPreviewUrl && (
-              <img
-                src={scannedPreviewUrl}
-                alt="Pratinjau struk"
-                className="h-11 w-11 rounded-md object-cover border border-zinc-200 dark:border-white/[0.1] shrink-0"
-              />
+              <div className="relative shrink-0">
+                <img
+                  src={scannedPreviewUrl}
+                  alt="Pratinjau struk"
+                  className="h-11 w-11 rounded-md object-cover border border-zinc-200 dark:border-white/[0.1]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScannedPreviewUrl(null);
+                    setScannedReceiptItems([]);
+                  }}
+                  aria-label="Hapus foto struk"
+                  title="Hapus foto struk"
+                  className="absolute -top-1.5 -right-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900 text-[10px] font-bold leading-none shadow cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
             )}
             <div className="flex-1 min-w-0 space-y-1">
               <p className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-snug">
@@ -670,11 +698,9 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             <button
               type="button"
               onClick={() => {
-                setScannedPreviewUrl(null);
-                setScannedReceiptItems([]);
                 setScanNote(null);
               }}
-              aria-label="Hapus pratinjau struk"
+              aria-label="Tutup keterangan hasil scan"
               className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/[0.08] dark:hover:text-zinc-200"
             >
               <X className="h-3.5 w-3.5" />
