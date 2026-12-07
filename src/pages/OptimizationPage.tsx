@@ -99,7 +99,8 @@ export const OptimizationPage: React.FC = () => {
           <InfoHelp
             label="Penjelasan Dasar Prediksi"
             title="Dasar Prediksi Bulan Depan"
-            plain="Alokasi di bawah dihitung dari prediksi ini. Angkanya sama persis dengan halaman Prediksi, karena berasal dari perhitungan yang sama."
+            plain="Angka prediksi yang jadi dasar alokasi ini."
+             how="Sama persis dengan halaman Prediksi, satu perhitungan."
             formula="Pemasukan Hybrid = Rutin + Regresi Non-Rutin · Pengeluaran = Σ Regresi per Kategori"
           />
         </div>
@@ -173,7 +174,8 @@ export const OptimizationPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Simulasi Target Tabungan"
                 title="Simulasi Target Tabungan"
-                plain="Coba-coba target tabungan: alokasi tiap kategori langsung dihitung ulang. Pos wajib hampir tidak dipangkas (maks 5%), pos fleksibel dipangkas proporsional sampai 50%."
+                plain="Uji coba target tabungan sebelum diterapkan."
+                 how="Alokasi tiap kategori dihitung ulang saat target digeser."
                 formula="Alokasi = Forecast − Hemat · Hemat maks = 5% wajib + 50% fleksibel"
               />
             </div>
@@ -281,7 +283,8 @@ export const OptimizationPage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Alokasi Anggaran"
               title="Alokasi Anggaran (Program Linear)"
-              plain="Pembagian uang tiap kategori supaya target tabungan tercapai. Pos wajib dijaga tetap jalan, yang dipangkas terutama pos fleksibel."
+              plain="Pembagian uang tiap kategori sesuai target tabungan."
+               how="Pos wajib dijaga, pos fleksibel dipangkas proporsional."
               formula="Maksimalkan tabungan · Wajib ≥ 95% forecast · Fleksibel ≥ 50% forecast"
             />
           </div>
@@ -352,7 +355,8 @@ export const OptimizationPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Batas Anggaran Aktif"
                 title="Batas Anggaran Aktif"
-                plain="Batas belanja bulanan yang kamu pasang sendiri per kategori. Bar menunjukkan sudah terpakai berapa dari batasnya."
+                plain="Batas belanja bulanan yang kamu pasang sendiri."
+                 how="Bar menunjukkan sudah terpakai berapa dari batasnya."
                 formula="Terpakai / Batas × 100%"
               />
             </div>

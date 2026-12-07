@@ -150,7 +150,7 @@ export const PredictionPage: React.FC = () => {
   // --- Grafik historis + proyeksi bulan depan ---
   // Bulan berjalan (parsial) TIDAK ditampilkan mentah: diganti proyeksi
   // akhir bulan (Real) dengan arsiran, supaya adil dibanding bulan penuh.
-  // Batang Januari menampilkan 4 batang: Real vs AI untuk pemasukan
+  // Batang Januari menampilkan 4 batang: Real & AI untuk pemasukan
   // dan pengeluaran.
   interface HistoryChartRow {
     periodKey: string;
@@ -302,7 +302,7 @@ export const PredictionPage: React.FC = () => {
               </button>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-              Bandingkan Prediksi Real (fakta berjalan) dengan Prediksi AI (model regresi).
+              Prediksi Real & AI (Hybrid) — dua metode yang saling melengkapi: Real untuk transaksi berjalan, AI untuk tren historis.
             </p>
           </div>
         </div>
@@ -331,7 +331,8 @@ export const PredictionPage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Prediksi Real"
               title="Prediksi Real (Run-Rate & Jadwal)"
-              plain="Dihitung dari fakta yang sudah terjadi: uang yang sudah tercatat, ditambah kecepatan belanja harian dikali sisa hari, ditambah jadwal pemasukan rutin yang sudah terkunci tanggalnya. Tidak menebak tren — hanya melanjutkan apa yang sudah berjalan."
+              plain="Perkiraan dari fakta transaksi yang sudah berjalan."
+               how="Melanjutkan kecepatan harian dan jadwal rutin terkunci."
               formula="Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin"
             />
           </div>
@@ -350,7 +351,8 @@ export const PredictionPage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Prediksi AI"
               title="Prediksi AI (Regresi Linear & Tren)"
-              plain="Dihitung dari pola bulan-bulan lalu: Regresi Linear atas total bulanan untuk pemasukan non-rutin, dan regresi tiap kategori untuk pengeluaran. Lonjakan ekstrem satu bulan dibatasi supaya tidak membiaskan model. Cocok untuk melihat arah tren, bukan angka pasti."
+              plain="Perkiraan dari pola dan tren bulan-bulan lalu."
+               how="Regresi linear atas histori, lonjakan ekstrem dibatasi."
               formula="Regresi Linear (y = a + bx) atas histori multi-bulan"
             />
           </div>
@@ -399,7 +401,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Prediksi Pemasukan Akhir Bulan"
                     title="Prediksi Pemasukan Akhir Bulan"
-                    plain="Angka utama adalah Prediksi Real: yang sudah tercatat, ditambah pemasukan rutin yang jadwalnya belum cair, ditambah perkiraan pemasukan non-rutin sisa hari. Angka AI di bawahnya adalah pembanding dari model regresi."
+                    plain="Perkiraan pemasukan sampai akhir bulan ini."
+                     how="Angka utama Real, angka AI di bawah sebagai pembanding."
                     formula="Real: Tercatat + Rutin Belum Cair + (Rata-rata Non-Rutin Harian × Sisa Hari)"
                   />
                 </span>
@@ -418,7 +421,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Prediksi Pengeluaran Akhir Bulan"
                     title="Prediksi Pengeluaran Akhir Bulan"
-                    plain="Angka utama adalah Prediksi Real: yang sudah keluar, ditambah rata-rata belanja harian dikali sisa hari. Angka AI di bawahnya adalah pembanding dari regresi total bulanan."
+                    plain="Perkiraan pengeluaran sampai akhir bulan ini."
+                     how="Angka utama Real, angka AI di bawah sebagai pembanding."
                     formula="Real: Tercatat + (Rata-rata Harian × Sisa Hari)"
                   />
                 </span>
@@ -437,7 +441,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Proyeksi Saldo Akhir Bulan"
                     title="Proyeksi Saldo Akhir Bulan"
-                    plain="Selisih pemasukan dan pengeluaran akhir bulan ini menurut Prediksi Real. Angka AI di bawahnya adalah selisih menurut model regresi."
+                    plain="Selisih pemasukan dan pengeluaran akhir bulan ini."
+                     how="Angka utama Real, angka AI di bawah sebagai pembanding."
                     formula="Real: Pemasukan Akhir Bulan − Pengeluaran Akhir Bulan"
                   />
                 </span>
@@ -456,7 +461,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Hari"
                     title="Sisa Hari Bulan Ini"
-                    plain="Jumlah hari tersisa sampai akhir bulan berjalan, dipakai untuk memproyeksikan sisa pemasukan dan pengeluaran."
+                    plain="Jumlah hari tersisa sampai akhir bulan ini."
+                     how="Dipakai memproyeksikan sisa pemasukan dan pengeluaran."
                     formula="Hari dalam Bulan − Tanggal Hari Ini"
                   />
                 </span>
@@ -479,7 +485,8 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Grafik Proyeksi Harian"
                 title="Proyeksi Harian Bulan Ini"
-                plain="Garis solid adalah uang yang benar-benar sudah masuk/keluar dari tanggal 1 sampai hari ini. Garis putus-putus adalah proyeksi besok sampai akhir bulan: hijau/merah untuk Prediksi Real (run-rate), biru/oranye untuk Prediksi AI (regresi). Titik kuning menandai tanggal cair pemasukan rutin yang diharapkan."
+                plain="Grafik uang masuk dan keluar harian bulan ini."
+                 how="Garis solid data nyata, putus-putus proyeksi Real dan AI."
                 formula="Real: tercatat + run-rate harian + jadwal rutin · AI: interpolasi menuju total regresi"
               />
             </div>
@@ -622,7 +629,8 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Proyeksi Akhir Bulan per Kategori"
                 title="Proyeksi per Kategori"
-                plain="Tambahan dihitung dari kecepatan belanja bulan ini: realisasi dibagi hari berlalu, dikali sisa hari. Total Real dijumlahkan sama dengan angka kartu Prediksi Pengeluaran. Status Waspada muncul kalau total Real melebihi baseline bulan lalu lebih dari 10%."
+                plain="Perkiraan pengeluaran tiap kategori sampai akhir bulan."
+                 how="Tambahan dari kecepatan belanja; Waspada jika Real melebihi baseline 10%."
                 formula="Tambahan = Realisasi ÷ Hari Berlalu × Sisa Hari"
               />
             </div>
@@ -714,7 +722,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Prediksi Pemasukan Bulan Depan"
                     title="Prediksi Pemasukan (Hybrid)"
-                    plain="Angka utama adalah Prediksi AI: pemasukan rutin dari jadwal yang sudah terdeteksi, ditambah pemasukan non-rutin dari regresi. Angka Real di bawahnya adalah pembanding baseline: rutin ditambah rata-rata non-rutin."
+                    plain="Perkiraan pemasukan bulan depan, AI sebagai angka utama."
+                     how="Rutin terjadwal ditambah regresi non-rutin; Real sebagai pembanding."
                     formula="AI: Rutin Terjadwal + Regresi Linear Non-Rutin"
                   />
                 </span>
@@ -744,7 +753,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Prediksi Pengeluaran Bulan Depan"
                     title="Prediksi Pengeluaran"
-                    plain="Angka utama adalah Prediksi AI: tiap kategori belanja diperkirakan dari trennya sendiri, lalu semua dijumlah. Angka Real di bawahnya adalah jumlah rata-rata tiap kategori."
+                    plain="Perkiraan pengeluaran bulan depan per kategori."
+                     how="Tiap kategori diregresi sendiri, lalu dijumlah; Real sebagai pembanding."
                     formula="AI: Σ Regresi Linear per Kategori (y = a + bx)"
                   />
                 </span>
@@ -774,7 +784,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Proyeksi Saldo Bulan Depan"
                     title="Proyeksi Saldo Bulan Depan"
-                    plain="Selisih pemasukan dan pengeluaran bulan depan menurut Prediksi AI. Angka Real di bawahnya adalah selisih menurut baseline rutin + rata-rata."
+                    plain="Selisih pemasukan dan pengeluaran bulan depan."
+                     how="Angka utama AI, angka Real di bawah sebagai pembanding."
                     formula="AI: Prediksi Pemasukan − Prediksi Pengeluaran"
                   />
                 </span>
@@ -804,7 +815,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Tingkat Keyakinan"
                     title="Tingkat Keyakinan"
-                    plain="Seberapa bisa dipercaya perkiraan ini, berdasarkan kelengkapan catatanmu. Makin banyak bulan penuh, makin akurat."
+                    plain="Seberapa bisa dipercaya perkiraan ini."
+                     how="Makin banyak bulan penuh tercatat, makin akurat."
                     formula="Rendah: < 2 bulan · Sedang: 2–3 bulan · Tinggi: ≥ 4 bulan"
                   />
                 </span>
@@ -830,7 +842,8 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Pemasukan Rutin Terjadwal"
                 title="Pemasukan Rutin Terjadwal"
-                plain="Sistem otomatis menemukan pemasukan yang berulang dari catatanmu (keterangan dan kategori yang sama, jarak cair teratur, nominal konsisten), lalu memperkirakan tanggal cair berikutnya."
+                plain="Pemasukan berulang yang terdeteksi otomatis dari catatanmu."
+                 how="Pola cair teratur dan nominal konsisten dicari, lalu diproyeksikan."
                 formula="Terdeteksi jika ≥ 3 kali cair, ≥ 2 bulan, interval 2–35 hari, nominal ±20%"
               />
             </div>
@@ -892,8 +905,9 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Grafik Historis dan Proyeksi"
                 title="Grafik Historis & Proyeksi"
-                plain="Batang hijau dan merah adalah pemasukan dan pengeluaran nyata tiap bulan penuh. Batang bulan berjalan memakai proyeksi akhir bulan (diarsir) supaya adil dibanding bulan penuh. Batang Januari menampilkan Real (baseline rutin + rata-rata) dan AI (regresi) berdampingan."
-                formula="Desember = Proyeksi Akhir Bulan (Real) · Januari: Real vs AI"
+                plain="Perbandingan pemasukan dan pengeluaran tiap bulan."
+                 how="Bulan berjalan diarsir sebagai proyeksi; Januari Real dan AI berdampingan."
+                formula="Desember = Proyeksi Akhir Bulan (Real) · Januari: Real & AI"
               />
             </div>
 
@@ -976,7 +990,7 @@ export const PredictionPage: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Batang {eom.periodLabel} memakai proyeksi akhir bulan (Real), bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh. Batang Januari: Real vs AI.
+              Batang {eom.periodLabel} memakai proyeksi akhir bulan (Real), bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh. Batang Januari: Real & AI.
             </p>
           </section>
 
@@ -989,7 +1003,8 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Proyeksi Pengeluaran per Kategori"
                 title="Proyeksi per Kategori"
-                plain="Tiap kategori diperkirakan dari tren bulan-bulannya sendiri (AI). Kolom Bulan Lalu adalah pengeluaran bulan penuh terakhir. Selisih menunjukkan naik/turunnya prediksi dibanding bulan lalu. R² menunjukkan seberapa rapi tren kategori itu — makin dekat 100%, makin bisa dipercaya."
+                plain="Perkiraan pengeluaran tiap kategori bulan depan."
+                 how="Dibanding bulan lalu; R² menunjukkan kerapian tren kategori."
                 formula="Prediksi = Regresi Linear (y = a + bx) per kategori"
               />
             </div>

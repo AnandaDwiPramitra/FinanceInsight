@@ -109,12 +109,36 @@ export const AdaptivePage: React.FC = () => {
 
   const isHealthyPacing = burnRate <= adaptiveDailyLimit;
 
-  const flexibleAllocations = optimization.allocations.filter((a) => !a.isEssential);
-  const totalFlexibleOptimal = flexibleAllocations.reduce((sum, a) => sum + a.optimalAllocation, 0);
-
-  const flexReductionRatio = totalFlexibleOptimal > 0
-    ? Math.max(0.1, 1 - (extraExpenseSim / totalFlexibleOptimal))
-    : 1;
+  // Kuota harian fleksibel — SATU sumber dengan kartu Batas Aman Harian:
+  // dailyPool yang sama dibagi ke tiap kategori fleksibel sebanding
+  // dengan sisa kuotanya (optimal − sudah dibelanjakan), lalu dibulatkan
+  // dengan metode sisa terbesar (largest remainder) supaya jumlah
+  // Kuota/hari SAMA PERSIS dengan Batas Aman Harian (tanpa selisih
+  // pembulatan per baris). Faktor 0,95/0,98 dan flexReductionRatio
+  // dihapus: keduanya memangkas tabel tapi bukan kartu atas, sehingga
+  // jumlah tabel dan kartu atas tidak pernah cocok.
+  const essentialAllocations = optimization.allocations.filter((a) => a.isEssential);
+  const flexAllocations = optimization.allocations.filter((a) => !a.isEssential);
+  const flexWeights = flexAllocations.map((a) =>
+    Math.max(0, a.optimalAllocation - (spentByCategory.get(a.category) || 0))
+  );
+  const totalFlexWeight = flexWeights.reduce((s, w) => s + w, 0);
+  const rawFlexDaily = flexAllocations.map((a, i) =>
+    totalFlexWeight > 0 ? (dailyPool * flexWeights[i]) / totalFlexWeight / remainingDays : 0
+  );
+  const flexDailyFloors = rawFlexDaily.map((r) => Math.floor(r));
+  let flexLeftover = adaptiveDailyLimit - flexDailyFloors.reduce((s, f) => s + f, 0);
+  const flexOrder = rawFlexDaily
+    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
+    .sort((a, b) => b.frac - a.frac);
+  const dailyQuotaByCategory = new Map<string, number>();
+  flexAllocations.forEach((a, i) => dailyQuotaByCategory.set(a.category, flexDailyFloors[i]));
+  for (const { i } of flexOrder) {
+    if (flexLeftover <= 0) break;
+    const cat = flexAllocations[i].category;
+    dailyQuotaByCategory.set(cat, (dailyQuotaByCategory.get(cat) || 0) + 1);
+    flexLeftover -= 1;
+  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
@@ -178,7 +202,8 @@ export const AdaptivePage: React.FC = () => {
           <InfoHelp
             label="Penjelasan Dasar Perhitungan Harian"
             title="Batas Aman Harian (MPC)"
-            plain="Uang aman harian dihitung dari sisa anggaran, setelah pos wajib yang belum dibayar dicadangkan dulu. Jadi kuota harianmu murni uang belanja, bukan uang tagihan."
+            plain="Uang aman belanja harian setelah pos wajib dicadangkan."
+             how="Sisa anggaran dikurangi pos wajib, dibagi sisa hari."
             formula={`Batas = (Sisa Anggaran ${formatMoney(remainingBudget)} − Pos Wajib Belum Dibayar ${formatMoney(unrealizedEssential)}) ÷ ${remainingDays} hari`}
           />
         </div>
@@ -251,7 +276,8 @@ export const AdaptivePage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Simulator Pengeluaran Hari Ini"
                 title="Simulator Tambahan Pengeluaran"
-                plain="Geser untuk mencoba: kalau hari ini kamu belanja sekian, berapa batas aman besok sampai akhir bulan? Angka besok langsung berubah."
+                plain="Uji coba dampak belanja hari ini ke batas besok."
+                 how="Geser slider, angka batas besok langsung berubah."
                 formula="Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)"
               />
             </div>
@@ -298,80 +324,145 @@ export const AdaptivePage: React.FC = () => {
             <InfoHelp
               label="Penjelasan Kuota Harian per Kategori"
               title="Kuota Harian per Kategori"
-              plain="Sisa jatah tiap kategori bulan ini dibagi sisa hari. Kalau kecepatan belanjamu di atas batas aman, kuota fleksibel otomatis dikurangi sedikit."
-              formula="Kuota/hari = (Kuota Bulanan − Sudah Dibelanjakan) ÷ Sisa Hari"
+              plain="Kuota harian fleksibel; pos wajib terkunci per bulan."
+              how="Jumlah kuota harian sama persis dengan Batas Aman Harian."
+              formula="Σ Kuota/hari Fleksibel = Batas Aman Harian · Wajib = Sisa Tagihan Bulan Ini"
             />
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Kuota harian per kategori untuk {remainingDays} hari tersisa.
+            Pos wajib terkunci sebagai tagihan bulan ini; pos fleksibel dibagi per hari untuk {remainingDays} hari tersisa.
           </p>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
-          <table className="w-full text-left text-xs sm:text-sm border-collapse">
-            <thead className="bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-white/[0.08]">
-              <tr>
-                <th className="py-3 px-4 font-medium">Kategori</th>
-                <th className="py-3 px-4 font-medium">Sifat Pos</th>
-                <th className="py-3 px-4 font-medium text-right">Baseline / hari</th>
-                <th className="py-3 px-4 font-medium text-right">Target / hari</th>
-                <th className="py-3 px-4 font-medium text-right">Kuota / hari</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
-              {optimization.allocations.length === 0 ? (
+        {/* Pos Wajib (Terkunci): dibayar per termin/bulan, bukan per hari */}
+        <div className="space-y-2">
+          <h4 className="text-sm font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            Pos Wajib (Terkunci) — Sisa Tagihan Bulan Ini
+          </h4>
+          <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead className="bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-white/[0.08]">
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-zinc-500">
-                    Belum ada data alokasi.
+                  <th className="py-3 px-4 font-medium">Kategori</th>
+                  <th className="py-3 px-4 font-medium text-right">Sudah Dibayar</th>
+                  <th className="py-3 px-4 font-medium text-right">Sisa Tagihan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
+                {essentialAllocations.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-6 text-center text-zinc-500">
+                      Tidak ada pos wajib bulan ini.
+                    </td>
+                  </tr>
+                ) : (
+                  essentialAllocations.map((item) => {
+                    const spent = spentByCategory.get(item.category) || 0;
+                    const remaining = Math.max(0, item.optimalAllocation - spent);
+                    return (
+                      <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
+                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                          {item.category}
+                          <span className="ml-2 inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25">
+                            Wajib · Terkunci
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700 dark:text-zinc-300">
+                          {formatMoney(spent)}
+                        </td>
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                          {formatMoney(remaining)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              <tfoot className="border-t border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B]">
+                <tr>
+                  <td className="py-3 px-4 font-bold text-zinc-900 dark:text-[#FAFAFA]" colSpan={2}>
+                    Total pos wajib belum dibayar
+                  </td>
+                  <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                    {formatMoney(unrealizedEssential)}
                   </td>
                 </tr>
-              ) : (
-                optimization.allocations.map((item) => {
-                  const mpcQuota = item.isEssential
-                    ? Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.98))
-                    : Math.max(0, Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.95) * flexReductionRatio));
-                  // Kuota harian: sisa kuota (bulanan − sudah dibelanjakan)
-                  // dibagi hari tersisa, supaya halaman kontrol harian ini
-                  // tidak lagi menampilkan angka bulanan.
-                  const spent = spentByCategory.get(item.category) || 0;
-                  const dailyBaseline = Math.max(
-                    0,
-                    Math.round((item.predictedForecast - spent) / remainingDays)
-                  );
-                  const dailyTarget = Math.max(
-                    0,
-                    Math.round((item.optimalAllocation - spent) / remainingDays)
-                  );
-                  const dailyQuota = Math.max(0, Math.round((mpcQuota - spent) / remainingDays));
-                  return (
-                    <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
-                      <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
-                        {item.category}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${
-                          item.isEssential
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25'
-                            : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25'
-                        }`}>
-                          {item.isEssential ? 'Wajib (Essential)' : 'Fleksibel'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700 dark:text-zinc-300">
-                        {formatMoney(dailyBaseline)}
-                      </td>
-                      <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900 dark:text-[#FAFAFA]">
-                        {formatMoney(dailyTarget)}
-                      </td>
-                      <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-sky-600 dark:text-sky-400">
-                        {formatMoney(dailyQuota)}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+              </tfoot>
+            </table>
+          </div>
+          <p className="text-[11px] text-zinc-400">
+            Sudah dicadangkan dari sisa anggaran — tidak masuk hitungan Batas Aman Harian.
+          </p>
+        </div>
+
+        {/* Pos Fleksibel: kuota harian, jumlahnya = Batas Aman Harian */}
+        <div className="space-y-2">
+          <h4 className="text-sm font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            Pos Fleksibel (Kuota Harian)
+          </h4>
+          <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead className="bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-white/[0.08]">
+                <tr>
+                  <th className="py-3 px-4 font-medium">Kategori</th>
+                  <th className="py-3 px-4 font-medium text-right">Baseline / hari</th>
+                  <th className="py-3 px-4 font-medium text-right">Target / hari</th>
+                  <th className="py-3 px-4 font-medium text-right">Kuota / hari</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
+                {flexAllocations.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-6 text-center text-zinc-500">
+                      Belum ada data alokasi.
+                    </td>
+                  </tr>
+                ) : (
+                  flexAllocations.map((item) => {
+                    const spent = spentByCategory.get(item.category) || 0;
+                    const dailyBaseline = Math.max(
+                      0,
+                      Math.round((item.predictedForecast - spent) / remainingDays)
+                    );
+                    const dailyTarget = Math.max(
+                      0,
+                      Math.round((item.optimalAllocation - spent) / remainingDays)
+                    );
+                    const dailyQuota = dailyQuotaByCategory.get(item.category) || 0;
+                    return (
+                      <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
+                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                          {item.category}
+                        </td>
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700 dark:text-zinc-300">
+                          {formatMoney(dailyBaseline)}
+                        </td>
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900 dark:text-[#FAFAFA]">
+                          {formatMoney(dailyTarget)}
+                        </td>
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-sky-600 dark:text-sky-400">
+                          {formatMoney(dailyQuota)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              <tfoot className="border-t border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B]">
+                <tr>
+                  <td className="py-3 px-4 font-bold text-zinc-900 dark:text-[#FAFAFA]" colSpan={3}>
+                    Total Kuota Harian
+                  </td>
+                  <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-sky-600 dark:text-sky-400">
+                    {formatMoney(adaptiveDailyLimit)} / hari
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="text-[11px] text-zinc-400">
+            Jumlah Kuota/hari di atas sama persis dengan Batas Aman Harian di kartu atas.
+          </p>
         </div>
       </section>
     </div>
