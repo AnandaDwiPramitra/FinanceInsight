@@ -717,7 +717,7 @@ export const TrendChartCard: React.FC = () => {
         ) : undefined
       }
     >
-      <div ref={trendContainerRef} className="h-72 w-full select-none cursor-crosshair">
+      <div ref={trendContainerRef} className="h-80 w-full select-none cursor-crosshair">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={visibleTrendData}
@@ -984,14 +984,19 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
   return (
     <div className="space-y-6">
       {includeTopRow && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-          <TrendChartCard />
-          <MoneyActivityChartCard />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+          <div className="lg:col-span-2 min-w-0">
+            <TrendChartCard />
+          </div>
+          <div className="min-w-0">
+            <MoneyActivityChartCard />
+          </div>
         </div>
       )}
 
       {/* Row 2: Pengeluaran per Kategori (Horizontal Bar) + Metode Pembayaran (Donut) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
+        <div className="lg:col-span-3 min-w-0">
         <ChartCard
           title="Pengeluaran per Kategori"
           subtitle="Diurutkan dari pengeluaran terbesar ke terkecil"
@@ -1037,7 +1042,9 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             </ResponsiveContainer>
           </div>
         </ChartCard>
+        </div>
 
+        <div className="lg:col-span-2 min-w-0">
         <ChartCard
           title="Proporsi Metode Pembayaran"
           subtitle="Distribusi volume transaksi berdasarkan metode pembayaran"
@@ -1106,10 +1113,12 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             </div>
           )}
         </ChartCard>
+        </div>
       </div>
 
       {/* Row 3: Kebutuhan vs Keinginan (Donut) + Uang Tunai vs Digital & Tabungan */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
+        <div className="lg:col-span-2 min-w-0">
         <ChartCard
           title="Kebutuhan vs Keinginan"
           subtitle="Proporsi alokasi pengeluaran kebutuhan dan keinginan"
@@ -1186,7 +1195,9 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             </div>
           )}
         </ChartCard>
+        </div>
 
+        <div className="lg:col-span-3 min-w-0">
         <ChartCard
           title="Uang Tunai vs Digital & Tabungan"
           subtitle="Komposisi kas likuid (Uang Tunai + Saldo Digital). Bar Tabungan hanya muncul kalau akun tabungan itu ada di datamu."
@@ -1268,6 +1279,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             </div>
           </div>
         </ChartCard>
+        </div>
       </div>
     </div>
   );
