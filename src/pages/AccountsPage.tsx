@@ -163,25 +163,25 @@ export const AccountsPage: React.FC = () => {
     <div className="space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
             Manajemen Sumber Dana Keuangan
           </h2>
-          <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs sm:text-sm text-slate-500">
             Saldo kumulatif carry-over ({getMonthLabel(selectedPeriod)}): Saldo Awal + Pemasukan Sumber Dana - Pengeluaran Sumber Dana
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <div className="flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 min-h-[42px]">
-            <Filter className="h-4 w-4 text-zinc-500 shrink-0" />
+          <div className="flex items-center gap-2 rounded-xl border border-brand-200 bg-white px-3 min-h-[42px]">
+            <Filter className="h-4 w-4 text-slate-500 shrink-0" />
             <select
               aria-label="Filter Periode Sumber Dana"
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="bg-transparent text-sm font-medium text-zinc-900 dark:text-[#FAFAFA] focus:outline-none py-1.5"
+              className="bg-transparent text-sm font-medium text-ink focus:outline-none py-1.5"
             >
               {availablePeriods.map((p) => (
-                <option key={p.value} value={p.value} className="bg-white dark:bg-[#121215]">
+                <option key={p.value} value={p.value} className="bg-white">
                   {p.label}
                 </option>
               ))}
@@ -191,7 +191,7 @@ export const AccountsPage: React.FC = () => {
           <button
             type="button"
             onClick={openCreateModal}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>Tambah Sumber Dana</span>
@@ -201,33 +201,33 @@ export const AccountsPage: React.FC = () => {
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Uang Tunai</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
+        <div className="card-glass p-4">
+          <span className="text-xs text-slate-500">Uang Tunai</span>
+          <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
             {formatMoney(cashBalance)}
           </p>
         </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Saldo Digital</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
+        <div className="card-glass p-4">
+          <span className="text-xs text-slate-500">Saldo Digital</span>
+          <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
             {formatMoney(digitalBalance)}
           </p>
         </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Saldo (Kas Likuid)</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
+        <div className="card-glass p-4">
+          <span className="text-xs text-slate-500">Sisa Saldo (Kas Likuid)</span>
+          <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
             {formatMoney(liquidBalance)}
           </p>
         </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Total Tabungan</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
+        <div className="card-glass p-4">
+          <span className="text-xs text-slate-500">Total Tabungan</span>
+          <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 mt-1">
             {formatMoney(bankBalance)}
           </p>
         </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 col-span-2 sm:col-span-1">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Total Semua Sumber Dana</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+        <div className="card-glass p-4 col-span-2 sm:col-span-1">
+          <span className="text-xs text-slate-500">Total Semua Sumber Dana</span>
+          <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 mt-1">
             {formatMoney(totalAccountBalance)}
           </p>
         </div>
@@ -256,11 +256,11 @@ export const AccountsPage: React.FC = () => {
 
         if (visibleAccounts.length === 0) {
           return (
-            <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] p-8 text-center">
-              <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+            <div className="rounded-2xl border border-dashed border-brand-200 bg-white p-8 text-center">
+              <p className="text-sm font-semibold text-slate-800">
                 Belum ada sumber dana terdaftar.
               </p>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Import Data Excel/CSV atau tambahkan sumber dana baru untuk memantau saldo tunai, dompet digital, dan rekening bank Anda.
               </p>
             </div>
@@ -274,20 +274,37 @@ export const AccountsPage: React.FC = () => {
                 acc.type === 'Cash' ? Wallet : acc.type === 'Bank' ? CreditCard : Smartphone;
               const isCash =
                 acc.type === 'Cash' || acc.name.trim().toLowerCase() === 'cash';
+              const isSavingsAcc =
+                acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan');
 
             return (
               <div
                 key={acc.id}
-                className="min-w-0 rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4"
+                className="min-w-0 card-glass card-lift p-5 flex flex-col justify-between gap-4"
               >
+                <div
+                  className={`h-1.5 w-full rounded-full ${
+                    isSavingsAcc
+                      ? 'bg-gradient-to-r from-grape via-brand-500 to-glow'
+                      : 'bg-gradient-to-r from-brand-600 via-brand-500 to-glow'
+                  }`}
+                />
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                    <Icon className="h-4 w-4 text-zinc-500 shrink-0" />
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        isSavingsAcc
+                          ? 'bg-grape/10 text-grape'
+                          : 'bg-brand-50 text-brand-600'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
                     <div className="min-w-0">
-                      <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA] truncate">
+                      <h3 className="font-display text-base font-bold text-ink truncate">
                         {displayAccountName(acc.name)}
                       </h3>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                      <p className="text-xs text-slate-500 truncate">
                         {acc.type} · <span className="font-mono-num tabular-nums">{acc.transactionCount}</span> transaksi
                       </p>
                     </div>
@@ -298,7 +315,7 @@ export const AccountsPage: React.FC = () => {
                       type="button"
                       onClick={() => openEditModal(acc)}
                       aria-label={`Edit sumber dana ${acc.name}`}
-                      className="p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA] cursor-pointer"
+                      className="p-2 rounded-lg text-slate-500 hover:bg-brand-100/60 hover:text-ink cursor-pointer"
                     >
                       <Edit2 className="h-4 w-4" />
                     </button>
@@ -307,7 +324,7 @@ export const AccountsPage: React.FC = () => {
                         type="button"
                         onClick={() => handleDelete(acc)}
                         aria-label={`Hapus sumber dana ${acc.name}`}
-                        className="p-2 rounded-lg text-zinc-500 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                        className="p-2 rounded-lg text-slate-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -316,23 +333,23 @@ export const AccountsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">Saldo Saat Ini</p>
+                  <p className="text-xs text-slate-500">Saldo Saat Ini</p>
                   <p
                     className={`font-mono-num tabular-nums text-xl font-bold mt-0.5 ${
                       acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan')
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-sky-600 dark:text-sky-400'
+                        ? 'text-amber-600 '
+                        : 'text-brand-600 '
                     }`}
                   >
                     {formatMoney(acc.currentBalance)}
                   </p>
-                  <p className="mt-1 font-mono-num tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-1 font-mono-num tabular-nums text-xs text-slate-500">
                     Awal {formatMoney(acc.initialBalance)} ·{' '}
-                    <span className="text-emerald-600 dark:text-emerald-400">
+                    <span className="text-emerald-600">
                       Masuk {formatMoney(acc.totalIn)}
                     </span>{' '}
                     ·{' '}
-                    <span className="text-rose-600 dark:text-rose-400">
+                    <span className="text-rose-600">
                       Keluar {formatMoney(acc.totalOut)}
                     </span>
                   </p>
@@ -343,7 +360,7 @@ export const AccountsPage: React.FC = () => {
                   onClick={() =>
                     navigate('/transactions', { state: { selectedAccount: acc.name } })
                   }
-                  className="w-full min-h-[38px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="w-full min-h-[38px] rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-brand-100/60 transition-colors cursor-pointer"
                 >
                   Lihat Transaksi Sumber Dana
                 </button>
@@ -361,15 +378,15 @@ export const AccountsPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
         >
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md card-glass p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h3 className="font-display text-base font-bold text-ink">
                 {editing ? 'Edit Sumber Dana' : 'Tambah Sumber Dana Baru'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-brand-100/60"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -377,7 +394,7 @@ export const AccountsPage: React.FC = () => {
 
             <form onSubmit={handleSave} className="space-y-4 text-xs sm:text-sm">
               <div>
-                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Jenis Sumber Dana
                 </label>
                 <select
@@ -393,7 +410,7 @@ export const AccountsPage: React.FC = () => {
                       setName('');
                     }
                   }}
-                  className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30 disabled:opacity-60"
+                  className="w-full rounded-xl border border-brand-200 bg-white px-3.5 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
                 >
                   <option value="Bank">Bank / Tabungan (Bank)</option>
                   <option value="E-Wallet">E-Wallet / Digital</option>
@@ -402,7 +419,7 @@ export const AccountsPage: React.FC = () => {
                   )}
                 </select>
                 {isEditingCash && (
-                  <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-1 text-[11px] text-slate-500">
                     Akun Cash permanen — hanya saldo awal dan catatan yang dapat diubah.
                   </p>
                 )}
@@ -410,7 +427,7 @@ export const AccountsPage: React.FC = () => {
 
               {type !== 'Cash' && (
                 <div>
-                  <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  <label className="block font-medium text-slate-700 mb-1">
                     Nama Sumber Dana
                   </label>
                   <input
@@ -424,16 +441,16 @@ export const AccountsPage: React.FC = () => {
                         ? 'Mis. BCA, Mandiri, SeaBank, Bank Jago'
                         : 'Mis. DANA, GoPay, OVO, ShopeePay'
                     }
-                    className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                    className="w-full rounded-xl border border-brand-200 bg-white px-3.5 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                   />
-                  <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-1 text-[11px] text-slate-500">
                     Maksimal 25 karakter ({name.length}/25)
                   </p>
                 </div>
               )}
 
               <div>
-                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Saldo Awal (Rp)
                 </label>
                 <input
@@ -443,12 +460,12 @@ export const AccountsPage: React.FC = () => {
                   required
                   value={initialBalanceStr}
                   onChange={(e) => setInitialBalanceStr(formatThousands(e.target.value))}
-                  className="font-mono-num tabular-nums w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                  className="font-mono-num tabular-nums w-full rounded-xl border border-brand-200 bg-white px-3.5 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Catatan / Keterangan (Opsional)
                 </label>
                 <input
@@ -456,21 +473,21 @@ export const AccountsPage: React.FC = () => {
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Catatan tambahan..."
-                  className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                  className="w-full rounded-xl border border-brand-200 bg-white px-3.5 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-200 dark:border-white/[0.08]">
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-brand-100">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[38px] rounded-xl border border-zinc-300 dark:border-white/[0.12] px-4 py-2 text-xs font-semibold text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="min-h-[38px] rounded-xl border border-brand-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[38px] rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                  className="min-h-[38px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Simpan Sumber Dana
                 </button>

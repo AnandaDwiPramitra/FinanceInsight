@@ -232,10 +232,10 @@ export const TransactionsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
             Semua Transaksi
           </h2>
-          <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs sm:text-sm text-slate-500">
             Kelola, cari, filter, import, dan export seluruh catatan pemasukan & pengeluaran
           </p>
         </div>
@@ -247,7 +247,7 @@ export const TransactionsPage: React.FC = () => {
               setEditingTx(null);
               setModalOpen(true);
             }}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>Tambah Transaksi</span>
@@ -255,9 +255,9 @@ export const TransactionsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-brand-100/60 transition-colors whitespace-nowrap"
           >
-            <Upload className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+            <Upload className="h-4 w-4 text-slate-500" />
             <span>Import Data</span>
           </button>
           <ExportDataButton
@@ -269,10 +269,10 @@ export const TransactionsPage: React.FC = () => {
 
       {/* Filter & Search Bar - Only rendered when transactions exist */}
       {transactions.length > 0 && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 space-y-3 overflow-visible">
+        <div className="card-glass p-4 space-y-3 overflow-visible">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full overflow-visible">
             <div className="relative flex-1 w-full">
-              <Search className="h-4 w-4 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
@@ -281,7 +281,7 @@ export const TransactionsPage: React.FC = () => {
                   setCurrentPage(1);
                 }}
                 placeholder="Cari keterangan, kategori, metode, akun..."
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] pl-10 pr-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-brand-50 pl-10 pr-3.5 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
               />
             </div>
 
@@ -289,10 +289,10 @@ export const TransactionsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSortDropdownOpen((prev) => !prev)}
-                className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-between gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[42px] w-full sm:w-auto inline-flex items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-brand-100/60 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <div className="flex items-center gap-2">
-                  <ArrowUpDown className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+                  <ArrowUpDown className="h-4 w-4 text-slate-500" />
                   <span>
                     Urut: {
                       sortMode === 'date_desc'
@@ -303,7 +303,7 @@ export const TransactionsPage: React.FC = () => {
                     }
                   </span>
                 </div>
-                <ChevronDown className={`h-4 w-4 text-zinc-400 transition-transform ${sortDropdownOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${sortDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {sortDropdownOpen && (
@@ -312,7 +312,7 @@ export const TransactionsPage: React.FC = () => {
                     className="fixed inset-0 z-20"
                     onClick={() => setSortDropdownOpen(false)}
                   />
-                  <div className="absolute right-0 top-full mt-2 z-30 min-w-[200px] rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181B] shadow-lg py-1">
+                  <div className="absolute right-0 top-full mt-2 z-30 min-w-[200px] rounded-xl border border-brand-100 bg-white shadow-lg py-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -320,12 +320,12 @@ export const TransactionsPage: React.FC = () => {
                         setSortDropdownOpen(false);
                         setCurrentPage(1);
                       }}
-                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer ${
-                        sortMode === 'date_desc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-brand-100/60  cursor-pointer ${
+                        sortMode === 'date_desc' ? 'font-semibold text-ink  bg-brand-50 ' : 'text-slate-700 '
                       }`}
                     >
                       <span>Tanggal: Terbaru</span>
-                      {sortMode === 'date_desc' && <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-[#FAFAFA]" />}
+                      {sortMode === 'date_desc' && <span className="h-1.5 w-1.5 rounded-full bg-brand-600" />}
                     </button>
                     <button
                       type="button"
@@ -334,12 +334,12 @@ export const TransactionsPage: React.FC = () => {
                         setSortDropdownOpen(false);
                         setCurrentPage(1);
                       }}
-                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer ${
-                        sortMode === 'date_asc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-brand-100/60  cursor-pointer ${
+                        sortMode === 'date_asc' ? 'font-semibold text-ink  bg-brand-50 ' : 'text-slate-700 '
                       }`}
                     >
                       <span>Tanggal: Terlama</span>
-                      {sortMode === 'date_asc' && <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-[#FAFAFA]" />}
+                      {sortMode === 'date_asc' && <span className="h-1.5 w-1.5 rounded-full bg-brand-600" />}
                     </button>
                     <button
                       type="button"
@@ -348,12 +348,12 @@ export const TransactionsPage: React.FC = () => {
                         setSortDropdownOpen(false);
                         setCurrentPage(1);
                       }}
-                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer ${
-                        sortMode === 'created_desc' ? 'font-semibold text-zinc-900 dark:text-[#FAFAFA] bg-zinc-50 dark:bg-white/[0.04]' : 'text-zinc-700 dark:text-zinc-300'
+                      className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between hover:bg-brand-100/60  cursor-pointer ${
+                        sortMode === 'created_desc' ? 'font-semibold text-ink  bg-brand-50 ' : 'text-slate-700 '
                       }`}
                     >
                       <span>Baru Ditambahkan</span>
-                      {sortMode === 'created_desc' && <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-[#FAFAFA]" />}
+                      {sortMode === 'created_desc' && <span className="h-1.5 w-1.5 rounded-full bg-brand-600" />}
                     </button>
                   </div>
                 </>
@@ -373,16 +373,16 @@ export const TransactionsPage: React.FC = () => {
                 setAccountFilter('all');
                 setCurrentPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+              className="min-h-[40px] rounded-xl border border-brand-100 bg-white px-3 text-xs sm:text-sm text-ink"
             >
-              <option value="all" className="bg-white dark:bg-[#121215]">Semua Periode</option>
+              <option value="all" className="bg-white">Semua Periode</option>
               {periodOptions.map((pk) => {
                 const [y, m] = pk.split('-');
                 const mNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
                 const mIdx = parseInt(m, 10) - 1;
                 const label = mNames[mIdx] ? `${mNames[mIdx]} ${y}` : pk;
                 return (
-                  <option key={pk} value={pk} className="bg-white dark:bg-[#121215]">
+                  <option key={pk} value={pk} className="bg-white">
                     {label}
                   </option>
                 );
@@ -400,11 +400,11 @@ export const TransactionsPage: React.FC = () => {
                   setAccountFilter('all');
                   setCurrentPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+                className="min-h-[40px] rounded-xl border border-brand-100 bg-white px-3 text-xs sm:text-sm text-ink"
               >
-                <option value="all" className="bg-white dark:bg-[#121215]">Semua Kategori</option>
+                <option value="all" className="bg-white">Semua Kategori</option>
                 {categoryOptions.map((c) => (
-                  <option key={c} value={c} className="bg-white dark:bg-[#121215]">
+                  <option key={c} value={c} className="bg-white">
                     {c}
                   </option>
                 ))}
@@ -421,11 +421,11 @@ export const TransactionsPage: React.FC = () => {
                   setAccountFilter('all');
                   setCurrentPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+                className="min-h-[40px] rounded-xl border border-brand-100 bg-white px-3 text-xs sm:text-sm text-ink"
               >
-                <option value="all" className="bg-white dark:bg-[#121215]">Semua Jenis</option>
+                <option value="all" className="bg-white">Semua Jenis</option>
                 {jenisOptions.map((j) => (
-                  <option key={j} value={j} className="bg-white dark:bg-[#121215]">
+                  <option key={j} value={j} className="bg-white">
                     {j}
                   </option>
                 ))}
@@ -441,11 +441,11 @@ export const TransactionsPage: React.FC = () => {
                   setAccountFilter('all');
                   setCurrentPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA]"
+                className="min-h-[40px] rounded-xl border border-brand-100 bg-white px-3 text-xs sm:text-sm text-ink"
               >
-                <option value="all" className="bg-white dark:bg-[#121215]">Semua Metode</option>
+                <option value="all" className="bg-white">Semua Metode</option>
                 {methodOptions.map((m) => (
-                  <option key={m} value={m} className="bg-white dark:bg-[#121215]">
+                  <option key={m} value={m} className="bg-white">
                     {m}
                   </option>
                 ))}
@@ -460,11 +460,11 @@ export const TransactionsPage: React.FC = () => {
                   setAccountFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA] col-span-2 sm:col-span-1"
+                className="min-h-[40px] rounded-xl border border-brand-100 bg-white px-3 text-xs sm:text-sm text-ink col-span-2 sm:col-span-1"
               >
-                <option value="all" className="bg-white dark:bg-[#121215]">Semua Sumber Dana</option>
+                <option value="all" className="bg-white">Semua Sumber Dana</option>
                 {accountOptions.map((accName) => (
-                  <option key={accName} value={accName} className="bg-white dark:bg-[#121215]">
+                  <option key={accName} value={accName} className="bg-white">
                     {displayAccountName(accName)}
                   </option>
                 ))}
@@ -475,24 +475,24 @@ export const TransactionsPage: React.FC = () => {
       )}
 
       {/* Table Container with horizontal scroll on mobile */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] overflow-hidden">
+      <div className="card-glass overflow-hidden">
         {paginated.length === 0 ? (
           <div className="p-10 text-center">
             {transactions.length === 0 ? (
               <>
-                <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+                <p className="text-sm font-semibold text-slate-800">
                   Belum ada catatan transaksi
                 </p>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-slate-500">
                   Klik &apos;+ Tambah Transaksi&apos; atau &apos;Import Data&apos; untuk mulai mencatat keuanganmu.
                 </p>
               </>
             ) : (
               <>
-                <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+                <p className="text-sm font-semibold text-slate-800">
                   Tidak ada transaksi yang sesuai filter.
                 </p>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-slate-500">
                   Ubah kata kunci pencarian atau filter yang dipilih.
                 </p>
               </>
@@ -501,7 +501,7 @@ export const TransactionsPage: React.FC = () => {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[820px]">
-              <thead className="bg-zinc-50 dark:bg-[#09090B] text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-white/[0.08]">
+              <thead className="bg-brand-50 text-slate-500 border-b border-brand-100">
                 <tr>
                   <th className="py-3 px-4 font-semibold">Tanggal</th>
                   <th className="py-3 px-4 font-semibold">Keterangan</th>
@@ -515,20 +515,20 @@ export const TransactionsPage: React.FC = () => {
                   <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
+              <tbody className="divide-y divide-brand-100">
                 {paginated.map((tx) => (
                   <tr
                     key={tx.id}
                     className={`transition-colors duration-500 ${
                       highlightId === tx.id
-                        ? 'bg-emerald-500/15 dark:bg-emerald-500/20'
-                        : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+                        ? 'bg-emerald-500/15 '
+                        : 'hover:bg-brand-50 '
                     }`}
                   >
-                    <td className="py-3 px-4 font-mono-num tabular-nums whitespace-nowrap text-zinc-600 dark:text-zinc-400">
+                    <td className="py-3 px-4 font-mono-num tabular-nums whitespace-nowrap text-slate-600">
                       {formatDateShort(tx.tanggal)}
                     </td>
-                    <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                    <td className="py-3 px-4 font-medium text-ink">
                       <button
                         type="button"
                         onClick={() => navigate(`/transactions/${tx.id}`)}
@@ -537,7 +537,7 @@ export const TransactionsPage: React.FC = () => {
                         {tx.keterangan}
                       </button>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-zinc-700 dark:text-zinc-300">
+                    <td className="py-3 px-4 whitespace-nowrap text-slate-700">
                       {tx.kategori}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -549,17 +549,17 @@ export const TransactionsPage: React.FC = () => {
                         {tx.jenisPengeluaran}
                       </span>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-zinc-600 dark:text-zinc-400">
+                    <td className="py-3 px-4 whitespace-nowrap text-slate-600">
                       {displayAccountName(tx.metode)}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-zinc-700 dark:text-zinc-300">
+                    <td className="py-3 px-4 whitespace-nowrap text-slate-700">
                       {displayAccountName(tx.akun)}
                     </td>
                     <td
                       className={`py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${
                         tx.masuk > 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-zinc-400 dark:text-zinc-500 font-normal'
+                          ? 'text-emerald-600 '
+                          : 'text-slate-400  font-normal'
                       }`}
                     >
                       {tx.masuk > 0 ? formatMoney(tx.masuk) : '-'}
@@ -567,13 +567,13 @@ export const TransactionsPage: React.FC = () => {
                     <td
                       className={`py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${
                         tx.keluar > 0
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-zinc-400 dark:text-zinc-500 font-normal'
+                          ? 'text-rose-600 '
+                          : 'text-slate-400  font-normal'
                       }`}
                     >
                       {tx.keluar > 0 ? formatMoney(tx.keluar) : '-'}
                     </td>
-                    <td className="py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold text-sky-600 dark:text-sky-400">
+                    <td className="py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold text-brand-600">
                       {formatMoney(tx.runningBalance)}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -583,7 +583,7 @@ export const TransactionsPage: React.FC = () => {
                           onClick={() => navigate(`/transactions/${tx.id}`)}
                           aria-label="Lihat detail"
                           title="Detail"
-                          className="p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA]"
+                          className="p-2 rounded-lg text-slate-500 hover:bg-brand-100/60 hover:text-ink"
                         >
                           <Eye className="h-4 w-4" />
                         </button>
@@ -595,7 +595,7 @@ export const TransactionsPage: React.FC = () => {
                           }}
                           aria-label="Edit transaksi"
                           title="Edit"
-                          className="p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA]"
+                          className="p-2 rounded-lg text-slate-500 hover:bg-brand-100/60 hover:text-ink"
                         >
                           <Edit2 className="h-4 w-4" />
                         </button>
@@ -604,7 +604,7 @@ export const TransactionsPage: React.FC = () => {
                           onClick={() => handleDelete(tx)}
                           aria-label="Hapus transaksi"
                           title="Hapus"
-                          className="p-2 rounded-lg text-zinc-500 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                          className="p-2 rounded-lg text-slate-500 hover:bg-rose-500/10 hover:text-rose-600"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -619,8 +619,8 @@ export const TransactionsPage: React.FC = () => {
 
         {/* Pagination */}
         {filtered.length > PAGE_SIZE && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-zinc-200 dark:border-white/[0.08] text-xs sm:text-sm">
-            <span className="text-zinc-500 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-brand-100 text-xs sm:text-sm">
+            <span className="text-slate-500">
               Halaman <span className="font-mono-num tabular-nums">{safePage}</span> dari{' '}
               <span className="font-mono-num tabular-nums">{totalPages}</span> · Total{' '}
               <span className="font-mono-num tabular-nums">{filtered.length}</span> transaksi
@@ -630,7 +630,7 @@ export const TransactionsPage: React.FC = () => {
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="min-h-[36px] rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 py-1 font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40"
+                className="min-h-[36px] rounded-lg border border-brand-200 bg-white px-3 py-1 font-medium text-slate-800 hover:bg-brand-100/60 disabled:opacity-40"
               >
                 Sebelumnya
               </button>
@@ -638,7 +638,7 @@ export const TransactionsPage: React.FC = () => {
                 type="button"
                 disabled={safePage >= totalPages}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="min-h-[36px] rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 py-1 font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40"
+                className="min-h-[36px] rounded-lg border border-brand-200 bg-white px-3 py-1 font-medium text-slate-800 hover:bg-brand-100/60 disabled:opacity-40"
               >
                 Berikutnya
               </button>

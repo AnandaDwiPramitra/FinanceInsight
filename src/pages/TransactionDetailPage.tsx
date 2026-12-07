@@ -22,9 +22,9 @@ export const TransactionDetailPage: React.FC = () => {
   // jangan langsung vonis "tidak ditemukan" — tampilkan layar muat dulu.
   if (!tx && isDataLoading) {
     return (
-      <div className="max-w-xl mx-auto rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-8 text-center space-y-4">
-        <Loader2 className="h-6 w-6 animate-spin text-zinc-400 mx-auto" />
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+      <div className="max-w-xl mx-auto card-glass p-8 text-center space-y-4">
+        <Loader2 className="h-6 w-6 animate-spin text-slate-400 mx-auto" />
+        <p className="text-sm text-slate-500">
           Memuat transaksi...
         </p>
       </div>
@@ -33,16 +33,16 @@ export const TransactionDetailPage: React.FC = () => {
 
   if (!tx) {
     return (
-      <div className="max-w-xl mx-auto rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-8 text-center space-y-4">
-        <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+      <div className="max-w-xl mx-auto card-glass p-8 text-center space-y-4">
+        <h2 className="font-display text-lg font-bold text-ink">
           Transaksi tidak ditemukan
         </h2>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="text-sm text-slate-500">
           Data transaksi mungkin sudah dihapus atau bukan milik akun ini.
         </p>
         <Link
           to="/transactions"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-sm font-semibold transition-colors"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2 text-sm font-semibold transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Kembali ke Daftar Transaksi</span>
@@ -73,15 +73,15 @@ export const TransactionDetailPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <Link
             to="/transactions"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#18181B] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-brand-100 bg-white text-slate-600 hover:bg-brand-100/60 transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h2 className="font-display text-xl font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            <h2 className="font-display text-xl font-bold text-ink">
               Detail Transaksi
             </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-slate-500">
               ID #{tx.id} · {formatDateShort(tx.tanggal)}
             </p>
           </div>
@@ -91,15 +91,15 @@ export const TransactionDetailPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setEditOpen(true)}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3.5 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-brand-100/60 transition-colors"
           >
-            <Edit2 className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+            <Edit2 className="h-4 w-4 text-slate-500" />
             <span>Edit</span>
           </button>
           <button
             type="button"
             onClick={handleDelete}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100 transition-colors"
           >
             <Trash2 className="h-4 w-4" />
             <span>Hapus</span>
@@ -107,19 +107,19 @@ export const TransactionDetailPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-6">
-        <div className="pb-5 border-b border-zinc-200 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="card-glass p-6 space-y-6">
+        <div className="pb-5 border-b border-brand-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <span
               className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                 isIncome
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400'
-                  : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-400'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700   '
+                  : 'border-rose-200 bg-rose-50 text-rose-700   '
               }`}
             >
               {tx.tipe}
             </span>
-            <h3 className="font-display text-xl font-bold text-zinc-900 dark:text-[#FAFAFA] mt-1.5">
+            <h3 className="font-display text-xl font-bold text-ink mt-1.5">
               {tx.keterangan}
             </h3>
           </div>
@@ -127,15 +127,15 @@ export const TransactionDetailPage: React.FC = () => {
             <p
               className={`font-mono-num tabular-nums text-2xl font-bold ${
                 isIncome
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
+                  ? 'text-emerald-600 '
+                  : 'text-rose-600 '
               }`}
             >
               {isIncome ? `+${formatMoney(tx.masuk)}` : `-${formatMoney(tx.keluar)}`}
             </p>
-            <p className="font-mono-num tabular-nums text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+            <p className="font-mono-num tabular-nums text-xs text-slate-500 mt-0.5">
               Saldo setelah transaksi:{' '}
-              <span className="font-semibold text-sky-600 dark:text-sky-400">
+              <span className="font-semibold text-brand-600">
                 {formatMoney(tx.runningBalance)}
               </span>
             </p>
@@ -144,17 +144,17 @@ export const TransactionDetailPage: React.FC = () => {
 
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Tanggal</dt>
-            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">
+            <dt className="text-xs text-slate-500">Tanggal</dt>
+            <dd className="font-medium text-ink mt-0.5">
               {formatDateShort(tx.tanggal)} ({tx.tanggal})
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Kategori</dt>
-            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{tx.kategori}</dd>
+            <dt className="text-xs text-slate-500">Kategori</dt>
+            <dd className="font-medium text-ink mt-0.5">{tx.kategori}</dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Jenis Pengeluaran</dt>
+            <dt className="text-xs text-slate-500">Jenis Pengeluaran</dt>
             <dd className="mt-1">
               <span
                 className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${getJenisBadgeClass(
@@ -166,16 +166,16 @@ export const TransactionDetailPage: React.FC = () => {
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Metode Pembayaran</dt>
-            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{displayAccountName(tx.metode)}</dd>
+            <dt className="text-xs text-slate-500">Metode Pembayaran</dt>
+            <dd className="font-medium text-ink mt-0.5">{displayAccountName(tx.metode)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Sumber Dana</dt>
-            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{displayAccountName(tx.akun)}</dd>
+            <dt className="text-xs text-slate-500">Sumber Dana</dt>
+            <dd className="font-medium text-ink mt-0.5">{displayAccountName(tx.akun)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Rincian Nominal</dt>
-            <dd className="font-mono-num tabular-nums font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">
+            <dt className="text-xs text-slate-500">Rincian Nominal</dt>
+            <dd className="font-mono-num tabular-nums font-medium text-ink mt-0.5">
               {tx.masuk > 0 && tx.keluar > 0 ? (
                 <>Masuk {formatMoney(tx.masuk)} · Keluar {formatMoney(tx.keluar)}</>
               ) : tx.masuk > 0 ? (
@@ -187,8 +187,8 @@ export const TransactionDetailPage: React.FC = () => {
           </div>
           {tx.transferId && (
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">ID Transfer</dt>
-              <dd className="font-mono-num tabular-nums font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">
+              <dt className="text-xs text-slate-500">ID Transfer</dt>
+              <dd className="font-mono-num tabular-nums font-medium text-ink mt-0.5">
                 {tx.transferId}
               </dd>
             </div>
@@ -197,27 +197,27 @@ export const TransactionDetailPage: React.FC = () => {
       </div>
 
       {tx.receiptItems && tx.receiptItems.length > 0 && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-3">
+        <div className="card-glass p-6 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-              <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+              <ShoppingBag className="h-4 w-4 text-slate-500" />
+              <h3 className="font-display text-sm font-semibold text-ink">
                 Rincian Belanjaan
               </h3>
             </div>
-            <span className="font-mono-num tabular-nums rounded-md bg-zinc-100 dark:bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+            <span className="font-mono-num tabular-nums rounded-md bg-brand-100/60 px-2 py-0.5 text-[11px] font-medium text-slate-600">
               {tx.receiptItems.length} item
             </span>
           </div>
 
-          <ul className="divide-y divide-zinc-100 dark:divide-white/[0.06] rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/60 dark:bg-[#09090B]">
+          <ul className="divide-y divide-brand-100 rounded-xl border border-brand-100/80 bg-brand-50/60">
             {tx.receiptItems.map((item, idx) => (
               <li
                 key={`${item}-${idx}`}
-                className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm text-zinc-800 dark:text-zinc-200 font-mono-num tabular-nums"
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm text-slate-800 font-mono-num tabular-nums"
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-zinc-200/80 dark:bg-white/[0.08] text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-100/80 text-[11px] font-semibold text-slate-700">
                     {idx + 1}
                   </span>
                   <span className="break-words">{item}</span>
@@ -229,18 +229,18 @@ export const TransactionDetailPage: React.FC = () => {
       )}
 
       {tx.receiptImage && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-3">
+        <div className="card-glass p-6 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ImageIcon className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-              <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+              <ImageIcon className="h-4 w-4 text-slate-500" />
+              <h3 className="font-display text-sm font-semibold text-ink">
                 Foto Bon / Struk
               </h3>
             </div>
             <button
               type="button"
               onClick={() => setReceiptZoomOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/[0.1] px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
             >
               <Maximize2 className="h-3.5 w-3.5" />
               <span>Perbesar</span>
@@ -251,7 +251,7 @@ export const TransactionDetailPage: React.FC = () => {
             type="button"
             onClick={() => setReceiptZoomOpen(true)}
             aria-label="Perbesar foto bon atau struk"
-            className="group relative block w-full overflow-hidden rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B] cursor-zoom-in focus:outline-none"
+            className="group relative block w-full overflow-hidden rounded-xl border border-brand-100 bg-brand-50 cursor-zoom-in focus:outline-none"
           >
             <img
               src={tx.receiptImage}
@@ -259,7 +259,7 @@ export const TransactionDetailPage: React.FC = () => {
               className="mx-auto max-h-80 w-auto object-contain transition-transform duration-200 group-hover:scale-[1.01]"
             />
           </button>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+          <p className="text-[11px] text-slate-500">
             Klik foto untuk memperbesar tampilan struk.
           </p>
         </div>
