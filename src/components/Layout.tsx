@@ -17,26 +17,48 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getTimeGreeting } from '../utils/formatMoney';
 import { AiFinanceAssistant } from './AiFinanceAssistant';
 
 interface NavItem {
   to: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  subtitle?: string;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/transactions', label: 'Transaksi', icon: ListOrdered },
-  { to: '/accounts', label: 'Sumber Dana', icon: Wallet },
-  { to: '/savings', label: 'Tabungan', icon: Banknote },
-  { to: '/analysis', label: 'Analisis', icon: BarChart3 },
-  { to: '/prediction', label: 'Prediksi', icon: TrendingUp },
-  { to: '/optimization', label: 'Optimasi', icon: SlidersHorizontal },
-  { to: '/adaptive', label: 'Adaptif', icon: Sparkles },
-  { to: '/profile', label: 'Profil', icon: User },
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Utama',
+    items: [
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, subtitle: 'Ringkasan kondisi keuangan Anda' },
+      { to: '/transactions', label: 'Transaksi', icon: ListOrdered, subtitle: 'Catat dan kelola pemasukan serta pengeluaran' },
+      { to: '/accounts', label: 'Sumber Dana', icon: Wallet, subtitle: 'Kelola dompet, rekening, dan kas likuid Anda' },
+      { to: '/savings', label: 'Tabungan', icon: Banknote, subtitle: 'Pantau target dan progres tabungan Anda' },
+    ],
+  },
+  {
+    label: 'Kecerdasan Finansial',
+    items: [
+      { to: '/analysis', label: 'Analisis', icon: BarChart3, subtitle: 'Ringkasan dan pola keuangan berdasarkan data Anda' },
+      { to: '/prediction', label: 'Prediksi', icon: TrendingUp, subtitle: 'Perkiraan arus kas bulan ini dan bulan depan' },
+      { to: '/optimization', label: 'Optimasi', icon: SlidersHorizontal, subtitle: 'Atur batas belanja agar target tabungan tercapai' },
+      { to: '/adaptive', label: 'Adaptif', icon: Sparkles, subtitle: 'Kontrol pengeluaran harian Anda' },
+    ],
+  },
+  {
+    label: 'Pengaturan',
+    items: [
+      { to: '/profile', label: 'Profil', icon: User, subtitle: 'Kelola informasi dan keamanan akun Anda' },
+    ],
+  },
 ];
+
+const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
 
 const MOBILE_TABS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -54,6 +76,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const currentNav = NAV_ITEMS.find((item) => location.pathname.startsWith(item.to));
   const pageTitle = currentNav?.label || 'Finance Insight';
+  const pageSubtitle = currentNav?.subtitle || 'Kelola keuangan Anda dengan lebih mudah';
 
   const handleConfirmLogout = () => {
     setShowLogoutConfirm(false);
@@ -76,26 +99,35 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1" aria-label="Navigasi Utama">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white font-semibold rounded-xl shadow-[0_4px_16px_rgba(67,97,238,0.35)]'
-                      : 'text-slate-600 font-medium hover:bg-brand-100/60 hover:text-brand-600 rounded-xl'
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4" aria-label="Navigasi Utama">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              <p className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {group.label}
+              </p>
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      className={({ isActive }) =>
+                        `flex items-center gap-3 px-3.5 py-2.5 text-sm transition-colors whitespace-nowrap ${
+                          isActive
+                            ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white font-semibold rounded-xl shadow-[0_4px_16px_rgba(67,97,238,0.35)]'
+                            : 'text-slate-600 font-medium hover:bg-brand-100/60 hover:text-brand-600 rounded-xl'
+                        }`
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-brand-100 p-4 space-y-3">
@@ -126,7 +158,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-[17.5rem] flex flex-col min-w-0">
         {/* Top Bar (Desktop & Mobile) */}
-        <header className="sticky top-0 z-20 h-14 lg:h-16 border-b border-brand-100 bg-white/90 backdrop-blur-md px-4 lg:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 border-b border-brand-100 bg-white/90 backdrop-blur-md px-4 lg:px-8 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -137,12 +169,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-base lg:text-lg font-bold tracking-tight text-ink truncate">
-                <span className="lg:hidden">{pageTitle}</span>
-                <span className="hidden lg:inline">
-                  {getTimeGreeting()}, {user?.name || 'User'}
-                </span>
-              </h1>
+              <h1 className="page-title truncate">{pageTitle}</h1>
+              <p className="hidden sm:block text-xs text-slate-500 truncate">
+                {pageSubtitle}
+              </p>
             </div>
           </div>
 
@@ -215,30 +245,39 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center justify-between px-3.5 py-3 text-sm min-h-[44px] transition-colors ${
-                        isActive
-                          ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white font-semibold rounded-xl shadow-[0_4px_16px_rgba(67,97,238,0.35)]'
-                          : 'text-slate-700 font-medium hover:bg-brand-100/60 hover:text-brand-600 rounded-xl'
-                      }`
-                    }
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon className="h-4 w-4" />
-                      <span>{item.label}</span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 opacity-50" />
-                  </NavLink>
-                );
-              })}
+            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+              {NAV_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <p className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {group.label}
+                  </p>
+                  <div className="space-y-1">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className={({ isActive }) =>
+                            `flex items-center justify-between px-3.5 py-3 text-sm min-h-[44px] transition-colors ${
+                              isActive
+                                ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white font-semibold rounded-xl shadow-[0_4px_16px_rgba(67,97,238,0.35)]'
+                                : 'text-slate-700 font-medium hover:bg-brand-100/60 hover:text-brand-600 rounded-xl'
+                            }`
+                          }
+                        >
+                          <span className="flex items-center gap-3">
+                            <Icon className="h-4 w-4" />
+                            <span>{item.label}</span>
+                          </span>
+                          <ChevronRight className="h-4 w-4 opacity-50" />
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="border-t border-brand-100 p-4 space-y-3">
