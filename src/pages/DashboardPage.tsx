@@ -338,7 +338,7 @@ export const DashboardPage: React.FC = () => {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
           <div className="min-w-0">
-            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink">
+            <h2 className="page-title">
               Ringkasan Keuangan & Business Intelligence
             </h2>
             <p className="mt-1 text-xs sm:text-sm text-slate-500">
@@ -447,22 +447,17 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Hero Total Saldo */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-ink via-brand-900 to-brand-500 p-5 sm:p-6 text-white shadow-[0_16px_40px_rgba(10,17,40,0.35)]">
+      {/* Hero Total Saldo — focal point halaman */}
+      <section className="card-hero relative overflow-hidden p-6 sm:p-8">
         <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-glow/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-brand-500/30 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-widest text-glow">
               Total Saldo
             </p>
-            <p className="mt-1 font-mono-num tabular-nums text-3xl sm:text-4xl font-bold tracking-tight">
+            <p className="mt-2 text-hero-amount text-white">
               {formatMoney(balancedBalances.liquidBalance)}
-            </p>
-            <p className="mt-1 text-xs text-white/70">
-              Tunai {formatMoney(balancedBalances.cashBalance)} · Digital{' '}
-              {formatMoney(balancedBalances.digitalBalance)} · Tabungan{' '}
-              {formatMoney(balancedBalances.seaBankBalance)}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 font-semibold text-emerald-300">
@@ -474,6 +469,32 @@ export const DashboardPage: React.FC = () => {
                 -{formatMoney(kpi.totalExpense)}
               </span>
               <span className="text-white/70">{getMonthLabel(selectedPeriod)}</span>
+            </div>
+            <div className="mt-5 grid max-w-md grid-cols-3 gap-3">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-white/60">
+                  Uang Tunai
+                </p>
+                <p className="mt-0.5 font-mono-num tabular-nums text-sm sm:text-base font-bold text-white truncate">
+                  {formatMoney(balancedBalances.cashBalance)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-white/60">
+                  Saldo Digital
+                </p>
+                <p className="mt-0.5 font-mono-num tabular-nums text-sm sm:text-base font-bold text-white truncate">
+                  {formatMoney(balancedBalances.digitalBalance)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-white/60">
+                  Tabungan
+                </p>
+                <p className="mt-0.5 font-mono-num tabular-nums text-sm sm:text-base font-bold text-white truncate">
+                  {formatMoney(balancedBalances.seaBankBalance)}
+                </p>
+              </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -497,7 +518,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 8 KPI Grid: 2 cols on mobile, 4 cols on xl */}
+      {/* KPI Utama: 4 indikator terpenting, tampil besar dan menonjol */}
       <section aria-label="Indikator Kinerja Keuangan" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           title="Uang Masuk"
@@ -505,6 +526,7 @@ export const DashboardPage: React.FC = () => {
           subtitle="Pendapatan nyata periode"
           icon={ArrowUp}
           tone="income"
+          size="lg"
         />
         <KpiCard
           title="Uang Keluar"
@@ -512,6 +534,7 @@ export const DashboardPage: React.FC = () => {
           subtitle="Pengeluaran konsumsi periode"
           icon={ArrowDown}
           tone="expense"
+          size="lg"
         />
         <KpiCard
           title="Sisa Saldo"
@@ -519,6 +542,7 @@ export const DashboardPage: React.FC = () => {
           subtitle="Total kas tunai & digital"
           icon={Wallet}
           tone="accent"
+          size="lg"
         />
         <KpiCard
           title="Jumlah Transaksi"
@@ -526,13 +550,23 @@ export const DashboardPage: React.FC = () => {
           subtitle={getMonthLabel(selectedPeriod)}
           icon={ListOrdered}
           tone="neutral"
+          size="lg"
         />
+      </section>
+
+      {/* KPI Pendukung: rincian kas & tabungan, tampil ringkas */}
+      <section aria-label="Rincian Kas dan Tabungan" className="space-y-2.5">
+        <p className="px-1 text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+          Rincian Kas &amp; Tabungan
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiCard
           title="Uang Tunai"
           value={formatMoney(balancedBalances.cashBalance)}
           subtitle="Kas tunai aktif"
           icon={Wallet}
           tone="accent"
+          size="sm"
         />
         <KpiCard
           title="Saldo Digital"
@@ -540,6 +574,7 @@ export const DashboardPage: React.FC = () => {
           subtitle="Rekening & e-wallet aktif"
           icon={CreditCard}
           tone="accent"
+          size="sm"
         />
         <KpiCard
           title="Total Tabungan"
@@ -547,20 +582,21 @@ export const DashboardPage: React.FC = () => {
           subtitle="Akumulasi dana tabungan"
           icon={Banknote}
           tone="warning"
+          size="sm"
         />
         {activeSavingsTarget === 0 ? (
-          <div className="card-glass p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="card-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 truncate">
+              <span className="text-xs font-medium text-slate-500 truncate">
                 Target Tabungan
               </span>
               <Target className="h-4 w-4 shrink-0 text-amber-500/80" />
             </div>
             <div className="min-w-0">
-              <p className="font-mono-num tabular-nums text-lg sm:text-xl font-bold tracking-tight truncate text-amber-600">
+              <p className="font-mono-num tabular-nums text-base sm:text-lg font-bold tracking-tight truncate text-amber-600">
                 Rp0
               </p>
-              <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-slate-500 truncate">
                   Belum ada target
                 </span>
@@ -580,18 +616,20 @@ export const DashboardPage: React.FC = () => {
             subtitle={`${activeSavingsPercentage}% tercapai`}
             icon={Target}
             tone="warning"
+            size="sm"
           />
         )}
+        </div>
       </section>
 
-      {/* Row 1: Financial Health Score & Target Tabungan */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <div className="h-full card-glass p-5 flex flex-col justify-between gap-4">
+      {/* Row 1: Financial Health Score (lebar) & Target Tabungan */}
+      <section className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
+        <div className="h-full card-glass p-5 lg:col-span-3 flex flex-col justify-between gap-4">
           <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-display text-base font-bold text-ink">
+                <h3 className="card-title">
                   Financial Health Score
                 </h3>
                 <div className="inline-flex items-center rounded-lg bg-brand-100/60 p-0.5 text-[11px] font-medium">
@@ -797,11 +835,11 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="h-full card-glass p-5 flex flex-col justify-between gap-4">
+        <div className="h-full card-glass p-5 lg:col-span-2 flex flex-col justify-between gap-4">
           {goalsProgress.length === 0 ? (
             <div className="flex-1 flex flex-col justify-between gap-4">
               <div className="flex items-center justify-between gap-4">
-                <h3 className="font-display text-base font-bold text-ink">
+                <h3 className="card-title">
                   {savingsCardTitle}
                 </h3>
                 <Link
@@ -879,7 +917,7 @@ export const DashboardPage: React.FC = () => {
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <h3 className="font-display text-base font-bold text-ink">
+                      <h3 className="card-title">
                         {savingsCardTitle}
                       </h3>
                       <p className="mt-1 text-xs font-semibold text-slate-800 truncate">
@@ -1010,7 +1048,7 @@ export const DashboardPage: React.FC = () => {
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h3 className="font-display text-base font-bold text-ink">
+                    <h3 className="card-title">
                       {savingsCardTitle}
                     </h3>
                     <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600">
@@ -1144,10 +1182,10 @@ export const DashboardPage: React.FC = () => {
       {/* Adaptive Insights + Optimization + Prediction Summary */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Adaptive Insights */}
-        <div className="card-glass p-5 flex flex-col justify-between gap-4">
+        <div className="card-insight p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-base font-bold text-ink">
+              <h3 className="card-title">
                 Adaptive Financial Insights
               </h3>
               <Link
@@ -1178,7 +1216,7 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 text-slate-500" />
-                <h3 className="font-display text-base font-bold text-ink">
+                <h3 className="card-title">
                   Optimasi Keuangan
                 </h3>
               </div>
@@ -1232,7 +1270,7 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-slate-500" />
-                <h3 className="font-display text-base font-bold text-ink">
+                <h3 className="card-title">
                   Prediksi (MA {Math.max(1, Math.min(3, prediction.monthsCount))} Bulan)
                 </h3>
               </div>
@@ -1298,7 +1336,7 @@ export const DashboardPage: React.FC = () => {
       <section className="card-glass p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-base font-bold text-ink">
+            <h3 className="section-title">
               Transaksi Terbaru
             </h3>
             <p className="text-xs text-slate-500">
