@@ -54,7 +54,7 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
     prediksi: {
       title: 'Prediksi Keuangan (Real & AI Hybrid)',
       subtitle: 'Fakta Berjalan + Model Regresi Linear (Hybrid)',
-      desc: 'Dua cara memprediksi yang saling melengkapi ditampilkan berdampingan. Prediksi Real menghitung dari fakta: realisasi + run-rate harian + jadwal pemasukan rutin yang sudah terkunci. Prediksi AI menghitung dari pola: Regresi Linear atas histori multi-bulan (pemasukan Hybrid + regresi per kategori untuk pengeluaran).',
+      desc: 'Dua cara memprediksi yang saling melengkapi. Real menghitung dari transaksi bulan ini dan jadwal rutin yang pasti masuk. AI menebak pola bulan depan dari kebiasaanmu bulan-bulan lalu.',
       formulas: [
         'Prediksi Real = Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin',
         'Prediksi AI (Pemasukan) = Rutin Terjadwal + Regresi Non-Rutin',
@@ -67,7 +67,7 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
     optimasi: {
       title: 'Optimasi Anggaran (Program Linear)',
       subtitle: 'Alokasi Pengeluaran Berbasis Pemrograman Matematis',
-      desc: 'Menerapkan model optimasi Program Linear untuk memaksimalkan tabungan di bawah kendala ketat: pos wajib (Transportasi, Tagihan) dikunci minimal 95% dari baseline, sementara pos fleksibel dioptimalkan secara matematis.',
+      desc: 'Pembagian batas maksimal belanja tiap kategori agar target tabunganmu tercapai tanpa mengganggu kebutuhan wajib.',
       formulas: [
         'Fungsi Tujuan: Maksimalkan Z = Prediksi Pemasukan - Σ x_i (Target Tabungan)',
         'Kendala Pos Wajib (Essential): x_i ≥ 0.95 * Baseline Regresi',
@@ -78,7 +78,7 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
     adaptif: {
       title: 'Kontrol Harian Adaptif (Model Predictive Control / MPC)',
       subtitle: 'Siklus Kontrol Tertutup Real-Time',
-      desc: 'Siklus kontrol tertutup yang menggabungkan basis Prediksi Regresi Linear dan target Program Linear dengan data pengeluaran aktual bulan berjalan, mendeteksi deviasi belanja secara dinamis, dan menghitung ulang kuota aman harian (Rp/hari) untuk sisa hari.',
+      desc: 'Sistem menghitung ulang batas aman belanja harian dari sisa anggaran dan pengeluaranmu yang sebenarnya, supaya target tabungan tetap tercapai.',
       formulas: [
         'Burn Rate Aktual = Total Pengeluaran Aktual / Hari Terlewati',
         'Sisa Anggaran = Total Alokasi Optimal - Pengeluaran Aktual - Simulasi Tambahan',
