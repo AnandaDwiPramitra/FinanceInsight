@@ -57,6 +57,13 @@ export const AnalysisPage: React.FC = () => {
   const topCat = categoryExpenseData[0];
   const topMethod = paymentMethodData[0];
 
+  // liquidBalance dari context = tunai + digital, dan digital SUDAH berisi
+  // SeaBank. Jadi sisa kas likuid (di luar tabungan) = liquidBalance −
+  // seaBankBalance, dan total aset = liquidBalance itu sendiri. Menambah
+  // seaBankBalance lagi akan menghitung tabungan dua kali (dulu tampil
+  // Rp8.904.010, seharusnya Rp5.002.005).
+  const liquidExSavings = Math.max(0, liquidBalance - seaBankBalance);
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
       <CaraKerjaModal
@@ -144,7 +151,7 @@ export const AnalysisPage: React.FC = () => {
             Tercatat <strong className="font-mono-num tabular-nums text-zinc-900 dark:text-[#FAFAFA]">{kpi.transactionCount}</strong> transaksi dengan pemasukan{' '}
             <strong className="font-mono-num tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(kpi.totalIncome)}</strong>, pengeluaran{' '}
             <strong className="font-mono-num tabular-nums text-rose-600 dark:text-rose-400">{formatMoney(kpi.totalExpense)}</strong>, sisa kas likuid{' '}
-            <strong className="font-mono-num tabular-nums text-sky-600 dark:text-sky-400">{formatMoney(liquidBalance)}</strong>, dan akumulasi dana tabungan{' '}
+            <strong className="font-mono-num tabular-nums text-sky-600 dark:text-sky-400">{formatMoney(liquidExSavings)}</strong>, dan akumulasi dana tabungan{' '}
             <strong className="font-mono-num tabular-nums text-amber-600 dark:text-amber-400">{formatMoney(seaBankBalance)}</strong>.
           </p>
         </div>
@@ -383,7 +390,7 @@ export const AnalysisPage: React.FC = () => {
               <tr>
                 <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">Total Aset Kas & Tabungan</td>
                 <td className="py-3 px-4 font-mono-num tabular-nums font-semibold text-sky-600 dark:text-sky-400">
-                  {formatMoney(liquidBalance + seaBankBalance)}
+                  {formatMoney(liquidBalance)}
                 </td>
                 <td className="py-3 px-4 text-zinc-500 dark:text-zinc-400">Akumulasi kas tunai, digital & dana tabungan</td>
               </tr>

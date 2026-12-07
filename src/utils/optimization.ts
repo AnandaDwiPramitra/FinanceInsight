@@ -25,6 +25,10 @@ export const ESSENTIAL_CATEGORY_KEYWORDS = [
   'obat',
   'pendidikan',
   'kebutuhan pribadi',
+  'kebutuhan',
+  'makanan',
+  'minuman',
+  'sembako',
 ];
 
 export function isEssentialCategory(kategori: string): boolean {
@@ -50,9 +54,14 @@ export function computeOptimization(params: {
   const isOverLimit = remainingSpendingLimit < 0;
   const overLimitAmount = isOverLimit ? Math.abs(remainingSpendingLimit) : 0;
 
-  // Hitung sisa hari dalam bulan terpilih atau 30 hari jika Semua Periode
+  // Hitung sisa hari dalam bulan terpilih. Untuk "Semua Periode", sisa hari
+  // memakai kalender bulan berjalan (nyata) — bukan jumlah tanggal unik
+  // seluruh histori, yang membuat sisa hari kolaps ke 1 (periode 30 hari
+  // dikurangi ~29 tanggal unik). Rata-rata belanja harian tetap memakai
+  // basis tanggal unik histori supaya tidak tercampur dengan bulan berjalan.
   let totalDaysInPeriod = 30;
   let elapsedDays = 15;
+  let averageDays = 15;
 
   if (selectedPeriod !== 'all' && /^\d{4}-\d{2}$/.test(selectedPeriod)) {
     const [y, m] = selectedPeriod.split('-').map(Number);
@@ -60,15 +69,19 @@ export function computeOptimization(params: {
     const dates = transactions.map((t) => parseInt(t.tanggal.slice(8, 10), 10)).filter((d) => !Number.isNaN(d));
     const maxDay = dates.length > 0 ? Math.max(...dates) : 1;
     elapsedDays = Math.max(1, Math.min(totalDaysInPeriod, maxDay));
+    averageDays = elapsedDays;
   } else {
     const uniqueDates = new Set(transactions.map((t) => t.tanggal)).size;
-    elapsedDays = Math.max(1, uniqueDates);
+    averageDays = Math.max(1, uniqueDates);
+    const now = new Date();
+    totalDaysInPeriod = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    elapsedDays = Math.max(1, Math.min(totalDaysInPeriod, now.getDate()));
   }
 
   const remainingDays = Math.max(1, totalDaysInPeriod - elapsedDays);
   const dailySpendingLimit =
     remainingSpendingLimit > 0 ? Math.round(remainingSpendingLimit / remainingDays) : 0;
-  const averageDailyExpense = transactions.length > 0 ? Math.round(actualExpense / elapsedDays) : 0;
+  const averageDailyExpense = transactions.length > 0 ? Math.round(actualExpense / averageDays) : 0;
 
   const recommendations: OptimizationResult['recommendations'] = [];
 
