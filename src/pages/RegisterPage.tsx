@@ -89,7 +89,7 @@ export const RegisterPage: React.FC = () => {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-ink to-brand-500 text-white shadow-[0_4px_12px_rgba(67,97,238,0.35)]">
             <CreditCard className="h-6 w-6" />
           </div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="page-title">
             Finance Insight
           </h1>
           <p className="mt-1 text-sm text-slate-600">
@@ -97,9 +97,9 @@ export const RegisterPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="card-glass p-6 sm:p-8 shadow-xs space-y-6">
+        <div className="card p-6 sm:p-8 space-y-6">
           <div>
-            <h2 className="font-display text-lg font-bold text-slate-900">
+            <h2 className="card-title">
               Buat Akun Baru
             </h2>
             <p className="mt-1 text-xs text-slate-500">
