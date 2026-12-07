@@ -16,7 +16,6 @@ const KEYS = {
   CATEGORIES_BY_USER: 'fi_categories_by_user',
   IMPORT_SUMMARY_BY_USER: 'fi_import_summary_by_user',
   GEMINI_API_KEY: 'fi_gemini_api_key',
-  THEME: 'fi_theme',
 } as const;
 
 export const DEMO_USER_EMAIL = 'demo@financeinsight.local';
@@ -283,13 +282,4 @@ export function saveGeminiApiKey(key: string): void {
 
 export function removeGeminiApiKey(): void {
   localStorage.removeItem(KEYS.GEMINI_API_KEY);
-}
-
-export function getStoredTheme(): 'light' | 'dark' {
-  const val = localStorage.getItem(KEYS.THEME);
-  return val === 'light' ? 'light' : 'dark';
-}
-
-export function saveStoredTheme(theme: 'light' | 'dark'): void {
-  localStorage.setItem(KEYS.THEME, theme);
 }
