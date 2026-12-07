@@ -1023,6 +1023,7 @@ Analisis gambar struk / bon belanja / bukti transaksi / mutasi bank / bukti seto
 1. "amount" (PRIORITAS GRAND TOTAL):
   - Pindai struk dari BAWAH ke ATAS untuk menemukan label total pembayaran eksplisit: "GRAND TOTAL", "TOTAL BAYAR", "TOTAL BELANJA", "TOTAL", atau "HARGA JUAL" (contoh: 44,300 -> 44300, 22,400 -> 22400, 230.000 -> 230000, 27,000 -> 27000).
   - WAJIB ABAIKAN angka diskon dalam kurung seperti "(7,500)" atau baris DISKON/HEMAT/VOUCHER, abaikan nominal bayar "TUNAI"/"CASH" (misal uang pecahan yang diserahkan kasir), abaikan "KEMBALI", serta abaikan baris pajak "PPN"/"DPP".
+  - Jika GRAND TOTAL bernilai 0 karena voucher menanggung seluruhnya, JANGAN kembalikan 0: gunakan jumlah harga semua item sebagai "amount" dan sebutkan di "notes" bahwa total 0 karena voucher (pengguna bisa mengubah nominalnya di formulir).
   - DILARANG mengembalikan angka kuantitas item seperti 1 atau 2.
 2. "date" (VALIDASI TANGGAL KETAT):
   - Format YYYY-MM-DD dari tanggal transaksi pada struk (mis. DD.MM.YY atau DD/MM/YYYY -> 29.11.26 menjadi 2026-11-29).
