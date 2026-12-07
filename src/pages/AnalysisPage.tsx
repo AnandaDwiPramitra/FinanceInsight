@@ -76,7 +76,7 @@ export const AnalysisPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+            <h2 className="page-title">
               Business Intelligence Overview
             </h2>
             <button
@@ -113,13 +113,77 @@ export const AnalysisPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Executive Overview — angka utama di atas */}
+      <section aria-label="Ringkasan Eksekutif" className="space-y-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="card col-span-2 lg:col-span-1 p-5 card-lift">
+            <span className="text-xs font-medium text-slate-500">Arus Kas Bersih (Selisih)</span>
+            <p className={`font-mono-num tabular-nums mt-1 text-[26px] leading-tight font-bold ${kpi.balance >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+              {formatMoney(kpi.balance)}
+            </p>
+            <span className="mt-1 block text-xs text-slate-500">
+              {kpi.balance >= 0 ? 'Surplus anggaran positif' : 'Defisit anggaran'}
+            </span>
+          </div>
+          <div className="card-kpi p-4 card-lift">
+            <span className="text-xs font-medium text-slate-500">Total Pemasukan</span>
+            <p className="font-mono-num tabular-nums mt-1 text-xl font-bold text-emerald-600">
+              {formatMoney(kpi.totalIncome)}
+            </p>
+            <span className="mt-1 block text-xs text-slate-500">
+              {kpi.transactionCount} transaksi tercatat
+            </span>
+          </div>
+          <div className="card-kpi p-4 card-lift">
+            <span className="text-xs font-medium text-slate-500">Total Pengeluaran</span>
+            <p className="font-mono-num tabular-nums mt-1 text-xl font-bold text-rose-600">
+              {formatMoney(kpi.totalExpense)}
+            </p>
+            <span className="mt-1 block text-xs text-slate-500">
+              Kebutuhan {kpi.needsPercentage}% · Keinginan {kpi.wantsPercentage}%
+            </span>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="card-kpi p-4 card-lift">
+            <span className="text-xs font-medium text-slate-500">Pos Belanja Terbesar</span>
+            {topCat ? (
+              <>
+                <p className="mt-1 text-base font-bold text-slate-900 truncate">{topCat.kategori}</p>
+                <p className="font-mono-num tabular-nums text-lg font-bold text-slate-900">
+                  {formatMoney(topCat.total)}
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm font-semibold text-slate-700">Belum ada pengeluaran tercatat.</p>
+            )}
+          </div>
+          <div className="card-kpi p-4 card-lift">
+            <span className="text-xs font-medium text-slate-500">Financial Health Score</span>
+            <p className="mt-1 text-base font-bold text-slate-900">
+              <span className="font-mono-num tabular-nums text-lg">{healthScore.score}</span>
+              <span className="text-slate-400">/100</span>
+              {' · '}
+              {healthScore.label}
+            </p>
+            <div className="mt-2 h-2 w-full rounded-full bg-brand-100 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-brand-600 to-brand-500 transition-all"
+                style={{ width: `${healthScore.score}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 4 Pillars of Business Intelligence */}
-      <section ref={cardsContainerRef} className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="card-glass card-lift p-5 space-y-2.5 relative">
+      <section ref={cardsContainerRef} className="space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="card-insight card-lift p-5 space-y-2.5 relative lg:col-span-7">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-slate-500" />
-              <h3 className="font-display text-sm font-bold text-slate-900">
+              <h3 className="card-title">
                 1. Descriptive Analytics
               </h3>
             </div>
@@ -157,11 +221,11 @@ export const AnalysisPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="card-glass card-lift p-5 space-y-2.5 relative">
+        <div className="card-insight card-lift p-5 space-y-2.5 relative lg:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Info className="h-4 w-4 text-brand-500" />
-              <h3 className="font-display text-sm font-bold text-slate-900">
+              <h3 className="card-title">
                 2. Diagnostic Analytics
               </h3>
             </div>
@@ -200,12 +264,14 @@ export const AnalysisPage: React.FC = () => {
             {topMethod ? `, didominasi metode ${topMethod.name}.` : '.'}
           </p>
         </div>
+        </div>
 
-        <div className="card-glass card-lift p-5 space-y-2.5 relative">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="card card-lift p-5 space-y-2.5 relative lg:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-slate-500" />
-              <h3 className="font-display text-sm font-bold text-slate-900">
+              <h3 className="card-title">
                 3. Predictive Analytics
               </h3>
             </div>
@@ -241,11 +307,11 @@ export const AnalysisPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="card-glass card-lift p-5 space-y-2.5 relative">
+        <div className="card card-lift p-5 space-y-2.5 relative lg:col-span-7">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-slate-500" />
-              <h3 className="font-display text-sm font-bold text-slate-900">
+              <h3 className="card-title">
                 4. Prescriptive Analytics
               </h3>
             </div>
@@ -280,72 +346,14 @@ export const AnalysisPage: React.FC = () => {
               : `Sisa batas belanja aman ${formatMoney(optimization.remainingSpendingLimit)} (${optimization.remainingDays} hari tersisa).`}
           </p>
         </div>
-      </section>
-
-      {/* Period Over Period Comparison */}
-      <section className="card-glass p-5 space-y-3">
-        <h3 className="font-display text-base font-bold text-slate-900">
-          Perbandingan Antar Periode
-        </h3>
-        {periodComparison.hasPrevious ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div className="rounded-xl border border-brand-100 bg-mist p-4">
-              <p className="text-xs text-slate-500">
-                Perubahan Pengeluaran ({periodComparison.previousLabel} ke {periodComparison.currentLabel})
-              </p>
-              <p
-                className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${
-                  periodComparison.expenseChangePct === null || periodComparison.expenseChangePct === 0
-                    ? 'text-slate-900'
-                    : periodComparison.expenseChangePct > 0
-                      ? 'text-rose-600'
-                      : 'text-emerald-600'
-                }`}
-              >
-                {periodComparison.expenseChangePct !== null
-                  ? periodComparison.expenseChangePct > 0
-                    ? `Naik ${periodComparison.expenseChangePct}%`
-                    : periodComparison.expenseChangePct < 0
-                      ? `Turun ${Math.abs(periodComparison.expenseChangePct)}%`
-                      : 'Tetap 0%'
-                  : 'Tidak dapat dibandingkan'}
-              </p>
-            </div>
-            <div className="rounded-xl border border-brand-100 bg-mist p-4">
-              <p className="text-xs text-slate-500">
-                Perubahan Pemasukan ({periodComparison.previousLabel} ke {periodComparison.currentLabel})
-              </p>
-              <p
-                className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${
-                  periodComparison.incomeChangePct === null || periodComparison.incomeChangePct === 0
-                    ? 'text-slate-900'
-                    : periodComparison.incomeChangePct > 0
-                      ? 'text-emerald-600'
-                      : 'text-rose-600'
-                }`}
-              >
-                {periodComparison.incomeChangePct !== null
-                  ? periodComparison.incomeChangePct > 0
-                    ? `Naik ${periodComparison.incomeChangePct}%`
-                    : periodComparison.incomeChangePct < 0
-                      ? `Turun ${Math.abs(periodComparison.incomeChangePct)}%`
-                      : 'Tetap 0%'
-                  : 'Tidak dapat dibandingkan'}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm text-slate-500">
-            Periode pembanding sebelumnya belum memiliki data transaksi yang cukup.
-          </p>
-        )}
+        </div>
       </section>
 
       {/* Comprehensive Executive Report Section */}
-      <section className="card-glass p-5 space-y-4">
+      <section className="card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h3 className="font-display text-base font-bold text-slate-900">
+            <h3 className="section-title">
               Laporan Eksekutif & Ringkasan Kinerja ({getMonthLabel(selectedPeriod)})
             </h3>
             <p className="text-xs text-slate-500">
@@ -410,9 +418,70 @@ export const AnalysisPage: React.FC = () => {
         </div>
       </section>
 
+      {/* Perbandingan Antar Periode & Insight Dinamis — ukuran berbeda */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Period Over Period Comparison */}
+      <section className="card p-5 space-y-3 lg:col-span-5">
+        <h3 className="section-title">
+          Perbandingan Antar Periode
+        </h3>
+        {periodComparison.hasPrevious ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-4 text-sm">
+            <div className="rounded-xl border border-brand-100 bg-mist p-4">
+              <p className="text-xs text-slate-500">
+                Perubahan Pengeluaran ({periodComparison.previousLabel} ke {periodComparison.currentLabel})
+              </p>
+              <p
+                className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${
+                  periodComparison.expenseChangePct === null || periodComparison.expenseChangePct === 0
+                    ? 'text-slate-900'
+                    : periodComparison.expenseChangePct > 0
+                      ? 'text-rose-600'
+                      : 'text-emerald-600'
+                }`}
+              >
+                {periodComparison.expenseChangePct !== null
+                  ? periodComparison.expenseChangePct > 0
+                    ? `Naik ${periodComparison.expenseChangePct}%`
+                    : periodComparison.expenseChangePct < 0
+                      ? `Turun ${Math.abs(periodComparison.expenseChangePct)}%`
+                      : 'Tetap 0%'
+                  : 'Tidak dapat dibandingkan'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-brand-100 bg-mist p-4">
+              <p className="text-xs text-slate-500">
+                Perubahan Pemasukan ({periodComparison.previousLabel} ke {periodComparison.currentLabel})
+              </p>
+              <p
+                className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${
+                  periodComparison.incomeChangePct === null || periodComparison.incomeChangePct === 0
+                    ? 'text-slate-900'
+                    : periodComparison.incomeChangePct > 0
+                      ? 'text-emerald-600'
+                      : 'text-rose-600'
+                }`}
+              >
+                {periodComparison.incomeChangePct !== null
+                  ? periodComparison.incomeChangePct > 0
+                    ? `Naik ${periodComparison.incomeChangePct}%`
+                    : periodComparison.incomeChangePct < 0
+                      ? `Turun ${Math.abs(periodComparison.incomeChangePct)}%`
+                      : 'Tetap 0%'
+                  : 'Tidak dapat dibandingkan'}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">
+            Periode pembanding sebelumnya belum memiliki data transaksi yang cukup.
+          </p>
+        )}
+      </section>
+
       {/* Concise Insight Dinamis Cards (Max 15 words) */}
-      <section className="card-glass p-5 space-y-4">
-        <h3 className="font-display text-base font-bold text-slate-900">
+      <section className="card p-5 space-y-4 lg:col-span-7">
+        <h3 className="section-title">
           Insight Dinamis (Ringkas & Faktual)
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -458,6 +527,7 @@ export const AnalysisPage: React.FC = () => {
           })}
         </div>
       </section>
+      </div>
     </div>
   );
 };

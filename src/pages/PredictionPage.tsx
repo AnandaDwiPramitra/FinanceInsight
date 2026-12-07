@@ -237,7 +237,7 @@ export const PredictionPage: React.FC = () => {
   const momText = (pct: number | null): string =>
     pct === null ? '' : ` (${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%)`;
   const momClass = (pct: number | null, goodWhenDown: boolean): string => {
-    if (pct === null) return 'text-zinc-400';
+    if (pct === null) return 'text-slate-400';
     const good = goodWhenDown ? pct <= 0 : pct >= 0;
     return good
       ? 'text-emerald-600'
@@ -286,7 +286,7 @@ export const PredictionPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
+              <h2 className="page-title">
                 Prediksi Keuangan
               </h2>
               <button
@@ -299,7 +299,7 @@ export const PredictionPage: React.FC = () => {
                 ?
               </button>
             </div>
-            <p className="mt-1 text-xs sm:text-sm text-zinc-500">
+            <p className="mt-1 text-xs sm:text-sm text-slate-500">
               Prediksi Real & AI (Hybrid) — dua metode yang saling melengkapi: Real untuk transaksi berjalan, AI untuk tren historis.
             </p>
           </div>
@@ -313,7 +313,7 @@ export const PredictionPage: React.FC = () => {
       </div>
 
       {!f.available && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div className="card-alert p-4 text-sm text-amber-800">
           <p className="font-semibold">Prediksi belum tersedia.</p>
           <p className="mt-1">{f.confidenceReason} Catat transaksi minimal 1 bulan penuh dulu — tidak ada angka contoh di halaman ini.</p>
         </div>
@@ -321,9 +321,10 @@ export const PredictionPage: React.FC = () => {
 
       {/* Dua metode prediksi, berdampingan */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-4 space-y-2">
+        <div className="card relative overflow-hidden p-5 space-y-2">
+          <div className="absolute inset-x-0 top-0 h-1 bg-brand-600" />
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+            <span className="inline-flex items-center rounded-md border border-brand-600 bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">
               PREDIKSI REAL
             </span>
             <InfoHelp
@@ -333,16 +334,19 @@ export const PredictionPage: React.FC = () => {
               formula="Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin"
             />
           </div>
-          <p className="text-sm text-zinc-700 leading-relaxed">
+          <p className="text-sm text-slate-700 leading-relaxed">
             Hitung dari transaksi bulan ini + jadwal rutin yang pasti masuk.
           </p>
-          <p className="font-mono-num tabular-nums text-xs text-zinc-500">
-            Akhir bulan: {formatMoney(rva.eomReal.income)} masuk · {formatMoney(rva.eomReal.expense)} keluar
+          <p className="font-mono-num tabular-nums text-xs text-slate-500">
+            Akhir bulan:{' '}
+            <span className="font-semibold text-emerald-600">{formatMoney(rva.eomReal.income)}</span> masuk ·{' '}
+            <span className="font-semibold text-rose-600">{formatMoney(rva.eomReal.expense)}</span> keluar
           </p>
         </div>
-        <div className="rounded-2xl border border-sky-500/25 bg-sky-500/[0.06] p-4 space-y-2">
+        <div className="card relative overflow-hidden p-5 space-y-2 bg-gradient-to-br from-glow/15 via-white to-brand-500/10">
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-glow to-brand-500" />
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-700">
+            <span className="inline-flex items-center rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-bold text-cyan-700">
               PREDIKSI AI
             </span>
             <InfoHelp
@@ -352,24 +356,26 @@ export const PredictionPage: React.FC = () => {
               formula="Regresi Linear (y = a + bx) atas histori multi-bulan"
             />
           </div>
-          <p className="text-sm text-zinc-700 leading-relaxed">
+          <p className="text-sm text-slate-700 leading-relaxed">
             Tebakan pola bulan depan berdasarkan kebiasaanmu bulan-bulan lalu.
           </p>
-          <p className="font-mono-num tabular-nums text-xs text-zinc-500">
-            Akhir bulan: {formatMoney(rva.eomAi.income)} masuk · {formatMoney(rva.eomAi.expense)} keluar
+          <p className="font-mono-num tabular-nums text-xs text-slate-500">
+            Akhir bulan:{' '}
+            <span className="font-semibold text-emerald-600">{formatMoney(rva.eomAi.income)}</span> masuk ·{' '}
+            <span className="font-semibold text-rose-600">{formatMoney(rva.eomAi.expense)}</span> keluar
           </p>
         </div>
       </section>
 
       {/* Tab horizon waktu */}
-      <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-100/70 p-1 gap-1">
+      <div className="inline-flex rounded-xl border border-brand-100 bg-brand-50/60 p-1 gap-1">
         <button
           type="button"
           onClick={() => setTab('eom')}
           className={`rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
             tab === 'eom'
-              ? 'bg-white text-zinc-900 shadow-xs'
-              : 'text-zinc-500 hover:text-zinc-800'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-500 hover:text-slate-800'
           }`}
         >
           Akhir Bulan Ini
@@ -379,8 +385,8 @@ export const PredictionPage: React.FC = () => {
           onClick={() => setTab('next')}
           className={`rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
             tab === 'next'
-              ? 'bg-white text-zinc-900 shadow-xs'
-              : 'text-zinc-500 hover:text-zinc-800'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-500 hover:text-slate-800'
           }`}
         >
           Bulan Depan ({f.nextPeriodLabel})
@@ -390,9 +396,9 @@ export const PredictionPage: React.FC = () => {
       {tab === 'eom' ? (
         <>
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Prediksi Pemasukan
                   <InfoHelp
                     label="Penjelasan Prediksi Pemasukan Akhir Bulan"
@@ -405,13 +411,13 @@ export const PredictionPage: React.FC = () => {
                   {formatMoney(rva.eomReal.income)}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 AI: {formatMoney(rva.eomAi.income)} · Tercatat {formatMoney(eom.incomeRecorded)}
               </span>
             </div>
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Prediksi Pengeluaran
                   <InfoHelp
                     label="Penjelasan Prediksi Pengeluaran Akhir Bulan"
@@ -424,13 +430,13 @@ export const PredictionPage: React.FC = () => {
                   {formatMoney(rva.eomReal.expense)}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 AI: {formatMoney(rva.eomAi.expense)} · {formatMoney(eom.expenseDailyAverage)}/hari
               </span>
             </div>
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Proyeksi Saldo
                   <InfoHelp
                     label="Penjelasan Proyeksi Saldo Akhir Bulan"
@@ -439,17 +445,17 @@ export const PredictionPage: React.FC = () => {
                     formula="Real: Pemasukan Akhir Bulan − Pengeluaran Akhir Bulan"
                   />
                 </span>
-                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${rva.eomReal.balance >= 0 ? 'text-sky-600' : 'text-rose-600'}`}>
+                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${rva.eomReal.balance >= 0 ? 'text-brand-600' : 'text-rose-600'}`}>
                   {formatMoney(rva.eomReal.balance)}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 AI: {formatMoney(rva.eomAi.balance)} · {rva.eomReal.balance >= 0 ? 'Aman' : 'Defisit'}
               </span>
             </div>
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Sisa Hari
                   <InfoHelp
                     label="Penjelasan Sisa Hari"
@@ -458,20 +464,20 @@ export const PredictionPage: React.FC = () => {
                     formula="Hari dalam Bulan − Tanggal Hari Ini"
                   />
                 </span>
-                <span className="font-mono-num tabular-nums text-lg font-bold text-zinc-900 mt-1 block">
+                <span className="font-mono-num tabular-nums text-lg font-bold text-slate-900 mt-1 block">
                   {eom.remainingDays} hari
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 Hari ke-{eom.elapsedDays} dari {eom.daysInMonth}
               </span>
             </div>
           </section>
 
           {/* Grafik proyeksi harian bulan berjalan */}
-          <section className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
+          <section className="card-chart p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900">
+              <h3 className="section-title">
                 Proyeksi Harian Bulan Ini
               </h3>
               <InfoHelp
@@ -579,7 +585,7 @@ export const PredictionPage: React.FC = () => {
               </ResponsiveContainer>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-zinc-500">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-0.5 w-5 rounded" style={{ backgroundColor: incomeColor }} />
                 Pemasukan Aktual
@@ -602,19 +608,19 @@ export const PredictionPage: React.FC = () => {
               </span>
             </div>
             {spikeLabel && (
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-slate-500">
                 Lonjakan cair rutin: {spikeLabel} · {f.recurring.length > 0 ? formatMoney(f.recurring[0].typicalAmount) : ''} tiap cair
               </p>
             )}
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-slate-400">
               Garis solid = sudah terjadi · garis putus-putus = proyeksi sampai akhir bulan.
             </p>
           </section>
 
           {/* Tabel proyeksi akhir bulan per kategori */}
-          <section className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
+          <section className="card-chart p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900">
+              <h3 className="section-title">
                 Proyeksi Akhir Bulan per Kategori
               </h3>
               <InfoHelp
@@ -625,9 +631,9 @@ export const PredictionPage: React.FC = () => {
               />
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-zinc-200">
+            <div className="overflow-x-auto rounded-xl border border-brand-100">
               <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                <thead className="bg-zinc-50 text-zinc-600 border-b border-zinc-200">
+                <thead className="bg-mist text-slate-600 border-b border-brand-100">
                   <tr>
                     <th className="py-3 px-4 font-medium">Kategori</th>
                     <th className="py-3 px-4 font-medium text-right">Realisasi</th>
@@ -637,30 +643,30 @@ export const PredictionPage: React.FC = () => {
                     <th className="py-3 px-4 font-medium">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-brand-100/70">
                   {f.eomCategories.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-zinc-500">
+                      <td colSpan={6} className="py-6 text-center text-slate-500">
                         Belum ada pengeluaran bulan ini.
                       </td>
                     </tr>
                   ) : (
                     <>
                       {f.eomCategories.map((row) => (
-                        <tr key={row.category} className="hover:bg-zinc-50">
-                          <td className="py-3 px-4 font-medium text-zinc-900">
+                        <tr key={row.category} className="hover:bg-brand-50/60">
+                          <td className="py-3 px-4 font-medium text-slate-900">
                             {row.category}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                             {formatMoney(row.realized)}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                             {formatMoney(row.additionalReal)}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right font-semibold text-zinc-900">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right font-semibold text-slate-900">
                             {formatMoney(row.totalReal)}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                             {formatMoney(row.totalAi)}
                           </td>
                           <td className="py-3 px-4">
@@ -676,18 +682,18 @@ export const PredictionPage: React.FC = () => {
                           </td>
                         </tr>
                       ))}
-                      <tr className="bg-zinc-50 font-semibold">
-                        <td className="py-3 px-4 text-zinc-900">Total</td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900">
+                      <tr className="bg-mist font-semibold">
+                        <td className="py-3 px-4 text-slate-900">Total</td>
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-900">
                           {formatMoney(eomTotals.realized)}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-900">
                           {formatMoney(eomTotals.additional)}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-900">
                           {formatMoney(eomTotals.totalReal)}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-900">
                           {formatMoney(eomTotals.totalAi)}
                         </td>
                         <td className="py-3 px-4" />
@@ -697,7 +703,7 @@ export const PredictionPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-slate-400">
               Belanja besar di awal bulan bisa membuat proyeksi terlihat tinggi — itu kecepatan bulan ini, bukan vonis.
             </p>
           </section>
@@ -705,9 +711,9 @@ export const PredictionPage: React.FC = () => {
       ) : (
         <>
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Prediksi Pemasukan
                   <InfoHelp
                     label="Penjelasan Prediksi Pemasukan Bulan Depan"
@@ -720,10 +726,10 @@ export const PredictionPage: React.FC = () => {
                   {formatMoney(f.nextMonthIncome)}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 Rutin {formatMoney(f.nextMonthIncomeRoutine)} + Non-rutin {formatMoney(f.nextMonthIncomeVariable)}
               </span>
-              <span className="text-[11px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-slate-400 mt-1 block">
                 Real: {formatMoney(rva.nextReal.income)}
                 {last && (
                   <>
@@ -735,9 +741,9 @@ export const PredictionPage: React.FC = () => {
                 )}
               </span>
             </div>
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Prediksi Pengeluaran
                   <InfoHelp
                     label="Penjelasan Prediksi Pengeluaran Bulan Depan"
@@ -750,10 +756,10 @@ export const PredictionPage: React.FC = () => {
                   {formatMoney(f.nextMonthExpense)}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 {f.categoryForecasts.length} kategori · R² {(f.r2Expense * 100).toFixed(0)}%
               </span>
-              <span className="text-[11px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-slate-400 mt-1 block">
                 Real: {formatMoney(rva.nextReal.expense)}
                 {last && (
                   <>
@@ -765,9 +771,9 @@ export const PredictionPage: React.FC = () => {
                 )}
               </span>
             </div>
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Proyeksi Saldo
                   <InfoHelp
                     label="Penjelasan Proyeksi Saldo Bulan Depan"
@@ -776,14 +782,14 @@ export const PredictionPage: React.FC = () => {
                     formula="AI: Prediksi Pemasukan − Prediksi Pengeluaran"
                   />
                 </span>
-                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${f.nextMonthBalance >= 0 ? 'text-sky-600' : 'text-rose-600'}`}>
+                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${f.nextMonthBalance >= 0 ? 'text-brand-600' : 'text-rose-600'}`}>
                   {formatMoney(f.nextMonthBalance)}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 {f.nextMonthBalance >= 0 ? 'Surplus' : 'Defisit'}
               </span>
-              <span className="text-[11px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-slate-400 mt-1 block">
                 Real: {formatMoney(rva.nextReal.balance)}
                 {last && (
                   <>
@@ -795,9 +801,9 @@ export const PredictionPage: React.FC = () => {
                 )}
               </span>
             </div>
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between">
+            <div className="card-kpi p-4 card-lift flex flex-col justify-between">
               <div>
-                <span className="text-xs text-zinc-500 flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 flex items-center gap-1.5">
                   Tingkat Keyakinan
                   <InfoHelp
                     label="Penjelasan Tingkat Keyakinan"
@@ -807,23 +813,23 @@ export const PredictionPage: React.FC = () => {
                     formula="Rendah: < 2 bulan · Sedang: 2–3 bulan · Tinggi: ≥ 4 bulan"
                   />
                 </span>
-                <span className="font-mono-num tabular-nums text-lg font-bold text-zinc-900 mt-1 block">
+                <span className="font-mono-num tabular-nums text-lg font-bold text-slate-900 mt-1 block">
                   {f.confidenceLevel}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-400 mt-2 block">
+              <span className="text-[11px] text-slate-400 mt-2 block">
                 R² pemasukan {(f.r2Income * 100).toFixed(0)}%
               </span>
-              <span className="text-[11px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-slate-400 mt-1 block">
                 Selisih Real–AI: {formatMoney(Math.abs(rva.nextReal.balance - rva.nextAi.balance))}
               </span>
             </div>
           </section>
 
           {/* Pemasukan Rutin Terjadwal (auto-tracking) */}
-          <section className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
+          <section className="card-chart p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900">
+              <h3 className="section-title">
                 Pemasukan Rutin Terjadwal
               </h3>
               <InfoHelp
@@ -836,20 +842,20 @@ export const PredictionPage: React.FC = () => {
             </div>
 
             {f.recurring.length === 0 ? (
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-slate-500">
                 Belum ada pemasukan berulang yang terdeteksi. Catat pemasukan yang sama beberapa kali agar jadwalnya terbaca.
               </p>
             ) : (
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-brand-100/70">
                 {f.recurring.map((s) => {
                   const badge = statusBadge(s);
                   return (
                     <li key={s.id} className="flex flex-col sm:flex-row sm:items-center gap-3 py-3 first:pt-0 last:pb-0">
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-zinc-900 truncate">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
                           {s.label}
                         </p>
-                        <p className="text-xs text-zinc-500 mt-0.5">
+                        <p className="text-xs text-slate-500 mt-0.5">
                           {formatMoney(s.typicalAmount)} · tiap ~{s.typicalIntervalDays} hari · cair berikut {formatDateShort(s.nextExpectedDate)}
                         </p>
                       </div>
@@ -877,16 +883,16 @@ export const PredictionPage: React.FC = () => {
                 })}
               </ul>
             )}
-            <p className="text-[11px] text-zinc-400 flex items-center gap-1.5">
+            <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
               <Clock3 className="h-3.5 w-3.5 shrink-0" />
               <span>Angka rutin di atas dipakai langsung di prediksi pemasukan — tanpa dihitung ulang regresi.</span>
             </p>
           </section>
 
           {/* Grafik Historis & Proyeksi */}
-          <section className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
+          <section className="card-chart p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900">
+              <h3 className="section-title">
                 Grafik Historis &amp; Proyeksi Bulan Depan
               </h3>
               <InfoHelp
@@ -953,7 +959,7 @@ export const PredictionPage: React.FC = () => {
               </ResponsiveContainer>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-zinc-500">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: incomeColor }} />
                 Pemasukan
@@ -975,15 +981,15 @@ export const PredictionPage: React.FC = () => {
                 Proyeksi (arsir)
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-slate-400">
               Batang {eom.periodLabel} memakai proyeksi akhir bulan (Real), bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh. Batang {f.nextPeriodLabel}: Real & AI.
             </p>
           </section>
 
           {/* Prediksi per Kategori */}
-          <section className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
+          <section className="card-chart p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900">
+              <h3 className="section-title">
                 Proyeksi Pengeluaran per Kategori
               </h3>
               <InfoHelp
@@ -994,9 +1000,9 @@ export const PredictionPage: React.FC = () => {
               />
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-zinc-200">
+            <div className="overflow-x-auto rounded-xl border border-brand-100">
               <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                <thead className="bg-zinc-50 text-zinc-600 border-b border-zinc-200">
+                <thead className="bg-mist text-slate-600 border-b border-brand-100">
                   <tr>
                     <th className="py-3 px-4 font-medium">Kategori Pengeluaran</th>
                     <th className="py-3 px-4 font-medium text-right">Bulan Lalu</th>
@@ -1006,10 +1012,10 @@ export const PredictionPage: React.FC = () => {
                     <th className="py-3 px-4 font-medium">Tren Kategori</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-brand-100/70">
                   {f.categoryForecasts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-zinc-500">
+                      <td colSpan={6} className="py-6 text-center text-slate-500">
                         Belum cukup data kategori historis.
                       </td>
                     </tr>
@@ -1020,19 +1026,19 @@ export const PredictionPage: React.FC = () => {
                           ? 'bg-rose-50 text-rose-700 border-rose-200'
                           : item.trend === 'Turun'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-zinc-100 text-zinc-700 border-zinc-200';
+                            : 'bg-brand-50 text-slate-700 border-brand-100';
                       const diff = item.predicted - item.baseline;
                       const diffPct = momPct(item.predicted, item.baseline);
 
                       return (
-                        <tr key={item.category} className="hover:bg-zinc-50">
-                          <td className="py-3 px-4 font-medium text-zinc-900">
+                        <tr key={item.category} className="hover:bg-brand-50/60">
+                          <td className="py-3 px-4 font-medium text-slate-900">
                             {item.category}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                             {formatMoney(item.baseline)}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right font-semibold text-zinc-900">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right font-semibold text-slate-900">
                             {formatMoney(item.predicted)}
                           </td>
                           <td className={`py-3 px-4 font-mono-num tabular-nums text-right ${momClass(diffPct, true)}`}>
@@ -1040,7 +1046,7 @@ export const PredictionPage: React.FC = () => {
                             {formatMoney(Math.abs(diff))}
                             {diffPct !== null && ` (${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(0)}%)`}
                           </td>
-                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700">
+                          <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                             {item.method === 'regression' ? `${(item.r2 * 100).toFixed(0)}%` : '—'}
                           </td>
                           <td className="py-3 px-4">

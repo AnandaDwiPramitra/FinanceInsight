@@ -129,7 +129,7 @@ export const AdaptivePage: React.FC = () => {
               Kontrol Otomatis Real-Time
             </span>
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+              <h2 className="page-title">
                 Kontrol Harian Adaptif
               </h2>
               <button
@@ -167,9 +167,9 @@ export const AdaptivePage: React.FC = () => {
         </div>
       </div>
 
-      <section className="card-glass p-5 space-y-3">
+      <section className="space-y-4">
         <div className="relative flex items-center gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900">
+          <h3 className="section-title">
             Dasar Perhitungan Harian
           </h3>
           <InfoHelp
@@ -179,41 +179,45 @@ export const AdaptivePage: React.FC = () => {
             formula={`Batas = (Sisa Anggaran ${formatMoney(remainingBudget)} − Pos Wajib Belum Dibayar ${formatMoney(unrealizedEssential)}) ÷ ${remainingDays} hari`}
           />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-ink via-brand-900 to-brand-500 p-4 text-white shadow-[0_8px_24px_rgba(10,17,40,0.30)]">
-            <div className="pointer-events-none absolute -right-6 -top-8 h-20 w-20 rounded-full bg-glow/30 blur-2xl" />
-            <span className="relative text-xs text-white/70">Batas Aman Harian</span>
-            <p className="relative font-mono-num tabular-nums text-lg font-bold text-white mt-1">
-              {formatMoney(adaptiveDailyLimit)} / hari
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="card-hero relative overflow-hidden p-6 sm:p-8 lg:col-span-7">
+            <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-glow/20 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-brand-500/30 blur-3xl" />
+            <span className="relative text-xs font-semibold uppercase tracking-widest text-glow">Batas Aman Harian</span>
+            <p className="relative mt-2">
+              <span className="text-hero-amount text-white">{formatMoney(adaptiveDailyLimit)}</span>
+              <span className="ml-2 text-sm font-semibold text-white/80">/ hari</span>
             </p>
-            <span className="relative text-[11px] text-white/70 mt-0.5 block">
+            <span className="relative text-xs text-white/70 mt-2 block">
               untuk {remainingDays} hari tersisa · pos wajib terkunci {formatMoney(unrealizedEssential)}
             </span>
           </div>
-          <div>
-            <span className="text-xs text-slate-500">Rata-rata Belanja Harian</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 mt-1">
-              {formatMoney(burnRate)} / hari
-            </p>
-            <span className="text-[11px] text-slate-400 mt-0.5 block">s.d. hari ke-{elapsedDays}</span>
-          </div>
-          <div>
-            <span className="text-xs text-slate-500">Sisa Anggaran</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
-              {formatMoney(remainingBudget)}
-            </p>
-            <span className="text-[11px] text-slate-400 mt-0.5 block">menuju target tabungan</span>
-          </div>
-          <div>
-            <span className="text-xs text-slate-500">Realisasi Pengeluaran</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-slate-900 mt-1">
-              {formatMoney(actualExpense)}
-            </p>
-            <span className="text-[11px] text-slate-400 mt-0.5 block">pengeluaran bulan ini</span>
+          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-4">
+            <div className="card-kpi p-4 card-lift">
+              <span className="text-xs text-slate-500">Rata-rata Belanja Harian</span>
+              <p className="font-mono-num tabular-nums text-xl font-bold text-amber-600 mt-1">
+                {formatMoney(burnRate)} / hari
+              </p>
+              <span className="text-[11px] text-slate-400 mt-0.5 block">s.d. hari ke-{elapsedDays}</span>
+            </div>
+            <div className="card-kpi p-4 card-lift">
+              <span className="text-xs text-slate-500">Sisa Anggaran</span>
+              <p className="font-mono-num tabular-nums text-xl font-bold text-brand-600 mt-1">
+                {formatMoney(remainingBudget)}
+              </p>
+              <span className="text-[11px] text-slate-400 mt-0.5 block">menuju target tabungan</span>
+            </div>
+            <div className="card-kpi p-4 card-lift">
+              <span className="text-xs text-slate-500">Realisasi Pengeluaran</span>
+              <p className="font-mono-num tabular-nums text-xl font-bold text-slate-900 mt-1">
+                {formatMoney(actualExpense)}
+              </p>
+              <span className="text-[11px] text-slate-400 mt-0.5 block">pengeluaran bulan ini</span>
+            </div>
           </div>
         </div>
         {unrealizedEssential > remainingBudget && (
-          <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800">
+          <p className="card-alert px-3.5 py-2.5 text-xs text-amber-800">
             Pos wajib yang belum dibayar ({formatMoney(unrealizedEssential)}) melebihi sisa anggaran ({formatMoney(remainingBudget)}) — batas harian Rp0. Tahan belanja fleksibel atau turunkan target tabungan di Optimasi.
           </p>
         )}
@@ -239,11 +243,11 @@ export const AdaptivePage: React.FC = () => {
       </div>
 
       {/* Simulator Belanja Hari Ini Slider */}
-      <section className="card-glass p-5 space-y-3">
+      <section className="card p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-slate-900">
+              <h3 className="section-title">
                 Simulator Tambahan Pengeluaran Hari Ini
               </h3>
               <InfoHelp
@@ -286,30 +290,22 @@ export const AdaptivePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Re-balancing Quota Table */}
-      <section className="card-glass p-5 space-y-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="font-display text-base font-bold text-slate-900">
-              Penyesuaian Kuota Kategori Otomatis
-            </h3>
-            <InfoHelp
-              label="Penjelasan Kuota Harian per Kategori"
-              title="Kuota Harian per Kategori"
-              text="Jatah belanja harian khusus kebutuhan fleksibel (makan, jajan, dll) agar target tabungan tetap aman."
-              formula="Σ Kuota/hari Fleksibel = Batas Aman Harian · Wajib = Sisa Tagihan Bulan Ini"
-            />
-          </div>
-          <p className="text-xs text-slate-500">
-            Pos wajib terkunci sebagai tagihan bulan ini; pos fleksibel dibagi per hari untuk {remainingDays} hari tersisa.
-          </p>
+      <p className="text-xs text-slate-500">
+        Pos wajib terkunci sebagai tagihan bulan ini; pos fleksibel dibagi per hari untuk {remainingDays} hari tersisa.
+      </p>
+
+      {/* Pos Wajib (Terkunci) — Sisa Tagihan Bulan Ini */}
+      <section className="card p-5 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="section-title">
+            Pos Wajib (Terkunci)
+          </h3>
+          <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
+            Sisa Tagihan Bulan Ini
+          </span>
         </div>
 
-        {/* Pos Wajib (Terkunci): dibayar per termin/bulan, bukan per hari */}
         <div className="space-y-2">
-          <h4 className="text-sm font-bold text-slate-900">
-            Pos Wajib (Terkunci) — Sisa Tagihan Bulan Ini
-          </h4>
           <div className="overflow-x-auto rounded-xl border border-brand-100">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead className="bg-mist text-slate-600 border-b border-brand-100">
@@ -365,12 +361,22 @@ export const AdaptivePage: React.FC = () => {
             Sudah dicadangkan dari sisa anggaran — tidak masuk hitungan Batas Aman Harian.
           </p>
         </div>
+      </section>
 
-        {/* Pos Fleksibel: kuota harian, jumlahnya = Batas Aman Harian */}
-        <div className="space-y-2">
-          <h4 className="text-sm font-bold text-slate-900">
+      {/* Pos Fleksibel (Kuota Harian) */}
+      <section className="card p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <h3 className="section-title">
             Pos Fleksibel (Kuota Harian)
-          </h4>
+          </h3>
+          <InfoHelp
+            label="Penjelasan Kuota Harian per Kategori"
+            title="Kuota Harian per Kategori"
+            text="Jatah belanja harian khusus kebutuhan fleksibel (makan, jajan, dll) agar target tabungan tetap aman."
+            formula="Σ Kuota/hari Fleksibel = Batas Aman Harian · Wajib = Sisa Tagihan Bulan Ini"
+          />
+        </div>
+        <div className="space-y-2">
           <div className="overflow-x-auto rounded-xl border border-brand-100">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead className="bg-mist text-slate-600 border-b border-brand-100">
