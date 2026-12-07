@@ -14,18 +14,18 @@ export const GoogleOAuthButton: React.FC<GoogleOAuthButtonProps> = ({
   return (
     <div className="space-y-4">
       <div className="relative flex items-center">
-        <div className="flex-grow border-t border-zinc-200" />
-        <span className="mx-3 shrink-0 text-xs font-medium text-zinc-400">
+        <div className="flex-grow border-t border-brand-100" />
+        <span className="mx-3 shrink-0 text-xs font-medium text-slate-400">
           atau
         </span>
-        <div className="flex-grow border-t border-zinc-200" />
+        <div className="flex-grow border-t border-brand-100" />
       </div>
 
       <button
         type="button"
         onClick={onClick}
         disabled={loading || disabled}
-        className="w-full min-h-[44px] bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 font-medium rounded-xl py-2.5 px-4 flex items-center justify-center gap-2.5 text-sm transition-colors disabled:opacity-60 cursor-pointer"
+        className="w-full min-h-[44px] bg-white border border-brand-100 hover:bg-brand-50 text-slate-800 font-medium rounded-xl py-2.5 px-4 flex items-center justify-center gap-2.5 text-sm transition-colors disabled:opacity-60 cursor-pointer"
       >
         <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
           <path

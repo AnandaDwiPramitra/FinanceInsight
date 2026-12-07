@@ -96,14 +96,14 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col card-glass shadow-2xl">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col card shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-brand-100">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-ink to-brand-500 text-white shadow-[0_4px_12px_rgba(67,97,238,0.35)] font-bold text-xs">
               ?
             </div>
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">
+              <h2 className="section-title">
                 {currentInfo.title}
               </h2>
               <p className="text-[11px] text-slate-500">{currentInfo.subtitle}</p>
@@ -171,7 +171,7 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
 
           {/* Explanation */}
           <div className="rounded-xl border border-brand-100 bg-mist p-5 space-y-3">
-            <h3 className="font-display text-sm font-bold text-slate-900">
+            <h3 className="card-title">
               Penjelasan & Logika Sistem
             </h3>
             <p className="text-xs sm:text-sm leading-relaxed text-slate-600">

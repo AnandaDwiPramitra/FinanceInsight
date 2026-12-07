@@ -99,11 +99,11 @@ export const AiModal: React.FC<AiModalProps> = ({ isOpen, onClose, onResultReady
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl card-glass shadow-xl">
+      <div className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl card shadow-xl">
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-brand-100">
           <div className="flex items-center gap-2.5">
             <Bot className="h-5 w-5 text-slate-500" />
-            <h2 className="font-display text-lg font-bold text-slate-900">
+            <h2 className="section-title">
               Asisten Keuangan Cerdas (Built-in AI)
             </h2>
           </div>
@@ -179,10 +179,10 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult; defaultExpande
     firstSentences(analysis.prediksi, 2) !== analysis.prediksi;
 
   return (
-    <div className="card-glass p-5 space-y-4">
+    <div className="card p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-brand-100">
         <div className="flex items-center gap-2.5">
-          <h3 className="font-display text-base font-bold text-slate-900">
+          <h3 className="card-title">
             Ringkasan & Rekomendasi Pintar
           </h3>
           <button
