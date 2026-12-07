@@ -2,10 +2,10 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 
 /**
  * Ikon "?" yang bisa diklik (ramah mobile, bukan hover).
- * Popover berisi penjelasan ultra-ringkas yang bisa dipindai dalam
- * ~3 detik: Apa ini / Cara kerja / Rumus. Dipakai di semua judul
- * section, kartu metrik utama, dan nama metode di halaman Analisis,
- * Prediksi, Optimasi, dan Adaptif.
+ * Popover berisi penjelasan santai 1 paragraf singkat (maks 2 kalimat
+ * pendek, bahasa sehari-hari) plus kotak kecil berisi rumus/hitungan.
+ * Dipakai di semua judul section, kartu metrik utama, dan nama metode
+ * di halaman Analisis, Prediksi, Optimasi, dan Adaptif.
  *
  * Perilaku: lebar maks 280px; posisi otomatis menyesuaikan ruang
  * kosong (di bawah tombol, atau di atas kalau ruang bawah tidak
@@ -17,14 +17,14 @@ const OPEN_EVENT = 'infohelp:open';
 export const InfoHelp: React.FC<{
   label: string;
   title: string;
-  /** Apa ini: 1 kalimat singkat, maks ~10 kata. */
-  plain: string;
-  /** Cara kerja: 1 kalimat singkat, maks ~12 kata. */
-  how?: string;
-  /** Rumus: 1 baris ringkas. */
+  /** Penjelasan: 1 paragraf singkat, maks 2 kalimat pendek, bahasa sehari-hari. */
+  text: string;
+  /** Rumus/hitungan: 1 baris ringkas, ditampilkan di kotak kecil bawah. */
   formula?: string;
+  /** Label kotak hitungan: "Rumus:" (default) atau "Hitungan:". */
+  formulaLabel?: 'Rumus:' | 'Hitungan:';
   className?: string;
-}> = ({ label, title, plain, how, formula, className }) => {
+}> = ({ label, title, text, formula, formulaLabel = 'Rumus:', className }) => {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -131,18 +131,11 @@ export const InfoHelp: React.FC<{
               {title}
             </span>
             <span className="block text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
-              <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Apa ini: </span>
-              {plain}
+              {text}
             </span>
-            {how && (
-              <span className="block text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
-                <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Cara kerja: </span>
-                {how}
-              </span>
-            )}
             {formula && (
               <span className="block rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed whitespace-normal break-words">
-                <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Rumus: </span>
+                <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">{formulaLabel} </span>
                 {formula}
               </span>
             )}
