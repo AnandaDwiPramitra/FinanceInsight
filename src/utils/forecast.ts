@@ -125,6 +125,8 @@ export interface RecurringIncomeSchedule {
   /** Jumlah tanggal cair yang belum ada catatannya s.d. akhir bulan ini. */
   pendingCountThisMonth: number;
   pendingAmountThisMonth: number;
+  /** Tanggal cair yang diharapkan s.d. akhir bulan ini (ISO), yang belum ada catatannya. */
+  pendingDatesThisMonth: string[];
   expectedCountNextMonth: number;
   expectedTotalNextMonth: number;
 }
@@ -209,10 +211,14 @@ export function detectRecurringIncome(
     // Tanggal cair yang diharapkan s.d. akhir bulan ini (mulai dari
     // terakhir cair + interval), yang belum ada catatannya.
     let pendingCountThisMonth = 0;
+    const pendingDatesThisMonth: string[] = [];
     let cursor = addDaysIso(lastDate, step);
     while (cursor <= endOfMonthIso) {
       const covered = dates.some((d) => Math.abs(dayDiffIso(d, cursor)) <= 2);
-      if (!covered) pendingCountThisMonth += 1;
+      if (!covered) {
+        pendingCountThisMonth += 1;
+        pendingDatesThisMonth.push(cursor);
+      }
       cursor = addDaysIso(cursor, step);
     }
     const pendingAmountThisMonth = pendingCountThisMonth * medAmount;
@@ -261,6 +267,7 @@ export function detectRecurringIncome(
       receivedAmountThisMonth,
       pendingCountThisMonth,
       pendingAmountThisMonth,
+      pendingDatesThisMonth,
       expectedCountNextMonth,
       expectedTotalNextMonth: expectedCountNextMonth * medAmount,
     });
@@ -277,6 +284,10 @@ export interface CategoryForecast {
   category: string;
   baseline: number;
   predicted: number;
+  /** Rata-rata bulanan kategori ini (dipakai sebagai baseline Real bulan depan). */
+  average: number;
+  /** R² regresi kategori ini (0 kalau metodenya rata-rata). */
+  r2: number;
   trend: 'Naik' | 'Turun' | 'Stabil';
   method: 'regression' | 'average';
 }
@@ -318,6 +329,10 @@ export function computeCategoryForecasts(
     );
     const outcome = regressionOrAverage(vals);
     const lastVal = vals[vals.length - 1] || 0;
+    const average =
+      vals.length > 0
+        ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length)
+        : 0;
     const diff = outcome.value - lastVal;
     const threshold = Math.max(10000, lastVal * 0.05);
     const trend: CategoryForecast['trend'] =
@@ -326,6 +341,8 @@ export function computeCategoryForecasts(
       category: cat,
       baseline: lastVal,
       predicted: outcome.value,
+      average,
+      r2: outcome.r2,
       trend,
       method: outcome.method,
     });
@@ -356,6 +373,127 @@ export interface EndOfMonthForecast {
 }
 
 // ---------------------------------------------------------------------------
+// Perbandingan Prediksi Real vs Prediksi AI
+// ---------------------------------------------------------------------------
+
+export interface RealVsAiTriple {
+  income: number;
+  expense: number;
+  balance: number;
+}
+
+/**
+ * Dua cara memprediksi, berdampingan:
+ * - Real: fakta berjalan — realisasi + run-rate harian + jadwal rutin
+ *   yang sudah terkunci. Untuk bulan depan: baseline rutin + rata-rata.
+ * - AI: model statistik — Regresi Linear atas histori multi-bulan
+ *   (pemasukan Hybrid + regresi per kategori untuk pengeluaran).
+ */
+export interface RealVsAiComparison {
+  eomReal: RealVsAiTriple;
+  eomAi: RealVsAiTriple;
+  nextReal: RealVsAiTriple;
+  nextAi: RealVsAiTriple;
+  /** Bulan penuh terakhir sebelum bulan berjalan (pembanding MoM). */
+  lastMonth: {
+    periodKey: string;
+    periodLabel: string;
+    income: number;
+    expense: number;
+    balance: number;
+  } | null;
+}
+
+export interface DailyProjectionPoint {
+  day: number;
+  label: string;
+  incomeActual: number | null;
+  expenseActual: number | null;
+  incomeReal: number | null;
+  expenseReal: number | null;
+  incomeAi: number | null;
+  expenseAi: number | null;
+  /** Ada tanggal cair rutin yang diharapkan di hari ini. */
+  routineSpike: boolean;
+}
+
+export interface EomCategoryRow {
+  category: string;
+  realized: number;
+  additionalReal: number;
+  totalReal: number;
+  totalAi: number;
+  baseline: number;
+  status: 'Aman' | 'Waspada';
+}
+
+/**
+ * Proyeksi kategori akhir bulan berjalan (run-rate per kategori).
+ * Jumlah additionalReal per kategori = additionalReal total pengeluaran,
+ * karena rumusnya linear (realisasi / hari berlalu × sisa hari).
+ */
+export function computeEndOfMonthCategoryTable(
+  transactions: Transaction[],
+  currentPeriod: string,
+  elapsedDays: number,
+  remainingDays: number,
+  categoryForecasts: CategoryForecast[],
+  expectedAdditionalTotal: number
+): EomCategoryRow[] {
+  const byForecast = new Map(categoryForecasts.map((c) => [c.category, c]));
+  const cats = new Set<string>();
+  transactions
+    .filter(
+      (t) =>
+        resolveTransactionPeriodKey(t) === currentPeriod &&
+        t.tipe === 'Pengeluaran' &&
+        !isTransferTransaction(t) &&
+        !isSavingsTransaction(t)
+    )
+    .forEach((t) => cats.add((t.kategori || '').trim() || 'Lainnya'));
+  categoryForecasts.forEach((c) => cats.add(c.category));
+
+  const rows: EomCategoryRow[] = [];
+  cats.forEach((cat) => {
+    const realized = transactions
+      .filter(
+        (t) =>
+          resolveTransactionPeriodKey(t) === currentPeriod &&
+          (t.kategori || '').trim() === cat &&
+          t.tipe === 'Pengeluaran' &&
+          !isTransferTransaction(t) &&
+          !isSavingsTransaction(t)
+      )
+      .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
+    const additionalReal = Math.round((realized / Math.max(1, elapsedDays)) * remainingDays);
+    const totalReal = realized + additionalReal;
+    const fc = byForecast.get(cat);
+    const totalAi = fc ? fc.predicted : 0;
+    const baseline = fc ? fc.baseline : 0;
+    rows.push({
+      category: cat,
+      realized,
+      additionalReal,
+      totalReal,
+      totalAi,
+      baseline,
+      status: baseline > 0 && totalReal > baseline * 1.1 ? 'Waspada' : 'Aman',
+    });
+  });
+  // Samakan jumlah kolom tambahan dengan total proyeksi pengeluaran:
+  // pembulatan per kategori bisa selisih beberapa rupiah — selisihnya
+  // ditaruh di baris terbesar supaya total tabel = angka kartu.
+  const totalAdditional = rows.reduce((s, r) => s + r.additionalReal, 0);
+  const residual = expectedAdditionalTotal - totalAdditional;
+  if (residual !== 0 && rows.length > 0) {
+    const biggest = rows.reduce((a, b) => (b.totalReal > a.totalReal ? b : a));
+    biggest.additionalReal += residual;
+    biggest.totalReal += residual;
+  }
+  return rows.sort((a, b) => b.totalReal - a.totalReal);
+}
+
+// ---------------------------------------------------------------------------
 // Hasil gabungan (single source of truth)
 // ---------------------------------------------------------------------------
 
@@ -379,6 +517,9 @@ export interface SharedForecast {
   categoryForecasts: CategoryForecast[];
   recurring: RecurringIncomeSchedule[];
   endOfMonth: EndOfMonthForecast;
+  realVsAi: RealVsAiComparison;
+  dailyProjection: DailyProjectionPoint[];
+  eomCategories: EomCategoryRow[];
 }
 
 export function computeSharedForecast(
@@ -480,6 +621,162 @@ export function computeSharedForecast(
   const expenseProjected = Math.round(expenseDailyAverage * remainingDays);
   const expenseTotal = expenseRecorded + expenseProjected;
 
+  const endOfMonth: EndOfMonthForecast = {
+    period: currentPeriod,
+    periodLabel: getMonthLabel(currentPeriod),
+    elapsedDays,
+    remainingDays,
+    daysInMonth,
+    incomeRecorded,
+    incomeRoutinePending,
+    incomeVariableProjected,
+    incomeTotal,
+    expenseRecorded,
+    expenseDailyAverage,
+    expenseProjected,
+    expenseTotal,
+    balanceProjected: incomeTotal - expenseTotal,
+  };
+
+  // --- Prediksi Real vs Prediksi AI ---
+  // AI akhir bulan: regresi atas total bulanan bulan-bulan penuh,
+  // dievaluasi untuk bulan berjalan; tidak boleh di bawah realisasi.
+  const aiIncomeFull = regressionOrAverage(fullMonths.map((m) => m.income)).value;
+  const aiExpenseFull = regressionOrAverage(fullMonths.map((m) => m.expense)).value;
+  const eomAi: RealVsAiTriple = {
+    income: Math.max(incomeRecorded, aiIncomeFull),
+    expense: Math.max(expenseRecorded, aiExpenseFull),
+    balance: 0,
+  };
+  eomAi.balance = eomAi.income - eomAi.expense;
+
+  // Real bulan depan: baseline rutin (jadwal terkunci) + rata-rata
+  // bulanan non-rutin; pengeluaran = jumlah rata-rata tiap kategori.
+  const nextRealIncome = nextMonthIncomeRoutine + Math.round(variableMonthlyAvg);
+  const nextRealExpense = categoryForecasts.reduce((s, c) => s + c.average, 0);
+  const nextReal: RealVsAiTriple = {
+    income: nextRealIncome,
+    expense: nextRealExpense,
+    balance: nextRealIncome - nextRealExpense,
+  };
+  const nextAi: RealVsAiTriple = {
+    income: nextMonthIncome,
+    expense: nextMonthExpense,
+    balance: nextMonthBalance,
+  };
+
+  const lastFull = fullMonths.length > 0 ? fullMonths[fullMonths.length - 1] : null;
+  const realVsAi: RealVsAiComparison = {
+    eomReal: {
+      income: incomeTotal,
+      expense: expenseTotal,
+      balance: incomeTotal - expenseTotal,
+    },
+    eomAi,
+    nextReal,
+    nextAi,
+    lastMonth: lastFull
+      ? {
+          periodKey: lastFull.periodKey,
+          periodLabel: lastFull.periodLabel,
+          income: lastFull.income,
+          expense: lastFull.expense,
+          balance: lastFull.balance,
+        }
+      : null,
+  };
+
+  // --- Proyeksi harian bulan berjalan (grafik akumulasi) ---
+  // Aktual: garis solid tgl 1 s.d. hari ini. Proyeksi Real & AI: garis
+  // putus-putus besok s.d. akhir bulan, mulai dari angka tercatat hari ini.
+  const dailyIncome: number[] = new Array(daysInMonth).fill(0);
+  const dailyExpense: number[] = new Array(daysInMonth).fill(0);
+  monthTx.forEach((t) => {
+    const d = Number(String(t.tanggal).slice(8, 10));
+    if (d >= 1 && d <= daysInMonth) {
+      if (t.tipe === 'Pemasukan' && !isTransferTransaction(t) && !isSavingsTransaction(t)) {
+        dailyIncome[d - 1] += Number(t.masuk) || 0;
+      }
+      if (t.tipe === 'Pengeluaran' && !isTransferTransaction(t) && !isSavingsTransaction(t)) {
+        dailyExpense[d - 1] += Number(t.keluar) || 0;
+      }
+    }
+  });
+  const pendingDates = new Set(
+    recurring.flatMap((r) => r.pendingDatesThisMonth)
+  );
+  // Tanggal cair rutin yang diharapkan, beserta nominalnya, per tanggal.
+  const routineByDate = new Map<string, number>();
+  recurring.forEach((r) => {
+    r.pendingDatesThisMonth.forEach((d) => {
+      routineByDate.set(d, (routineByDate.get(d) || 0) + r.typicalAmount);
+    });
+  });
+  const variablePerDay =
+    remainingDays > 0 ? incomeVariableProjected / remainingDays : 0;
+  const dailyProjection: DailyProjectionPoint[] = [];
+  let cumIncome = 0;
+  let cumExpense = 0;
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cumIncome += dailyIncome[day - 1];
+    cumExpense += dailyExpense[day - 1];
+    const iso = `${currentPeriod}-${String(day).padStart(2, '0')}`;
+    const daysAfterToday = Math.max(0, day - elapsedDays);
+    const routineUpTo = [...routineByDate.entries()]
+      .filter(([d]) => d <= iso)
+      .reduce((s, [, v]) => s + v, 0);
+    const point: DailyProjectionPoint = {
+      day,
+      label: `${day} ${getMonthLabel(currentPeriod).split(' ')[0].slice(0, 3)}`,
+      incomeActual: day <= elapsedDays ? cumIncome : null,
+      expenseActual: day <= elapsedDays ? cumExpense : null,
+      incomeReal:
+        day >= elapsedDays
+          ? Math.round(
+              incomeRecorded + routineUpTo + variablePerDay * daysAfterToday
+            )
+          : null,
+      expenseReal:
+        day >= elapsedDays
+          ? Math.round(expenseRecorded + expenseDailyAverage * daysAfterToday)
+          : null,
+      incomeAi:
+        day >= elapsedDays
+          ? Math.round(
+              incomeRecorded +
+                ((eomAi.income - incomeRecorded) * daysAfterToday) /
+                  Math.max(1, remainingDays)
+            )
+          : null,
+      expenseAi:
+        day >= elapsedDays
+          ? Math.round(
+              expenseRecorded +
+                ((eomAi.expense - expenseRecorded) * daysAfterToday) /
+                  Math.max(1, remainingDays)
+            )
+          : null,
+      routineSpike: day > elapsedDays && pendingDates.has(iso),
+    };
+    // Ujung akhir bulan harus sama persis dengan angka kartu.
+    if (day === daysInMonth) {
+      point.incomeReal = incomeTotal;
+      point.expenseReal = expenseTotal;
+      point.incomeAi = eomAi.income;
+      point.expenseAi = eomAi.expense;
+    }
+    dailyProjection.push(point);
+  }
+
+  const eomCategories = computeEndOfMonthCategoryTable(
+    transactions,
+    currentPeriod,
+    elapsedDays,
+    remainingDays,
+    categoryForecasts,
+    expenseProjected
+  );
+
   return {
     available: history.length > 0,
     asOf: asOfIso,
@@ -499,21 +796,9 @@ export function computeSharedForecast(
     confidenceReason,
     categoryForecasts,
     recurring,
-    endOfMonth: {
-      period: currentPeriod,
-      periodLabel: getMonthLabel(currentPeriod),
-      elapsedDays,
-      remainingDays,
-      daysInMonth,
-      incomeRecorded,
-      incomeRoutinePending,
-      incomeVariableProjected,
-      incomeTotal,
-      expenseRecorded,
-      expenseDailyAverage,
-      expenseProjected,
-      expenseTotal,
-      balanceProjected: incomeTotal - expenseTotal,
-    },
+    endOfMonth,
+    realVsAi,
+    dailyProjection,
+    eomCategories,
   };
 }

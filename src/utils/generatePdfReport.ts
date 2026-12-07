@@ -21,6 +21,7 @@ import {
 } from './calculations';
 import {
   computeNiceAxisScale,
+  displayAccountName,
   formatDateShort,
   formatMoney,
   getMonthKey,
@@ -914,7 +915,7 @@ export function generatePdfReport(input: PdfReportInput): void {
         }
         const amt = t.keluar > 0 ? t.keluar : t.masuk;
         if (amt <= 0) return;
-        const mName = normalizePaymentMethod(t.metode || 'Cash');
+        const mName = displayAccountName(normalizePaymentMethod(t.metode || 'Cash'));
         methodCountMap.set(mName, (methodCountMap.get(mName) || 0) + 1);
       });
 
