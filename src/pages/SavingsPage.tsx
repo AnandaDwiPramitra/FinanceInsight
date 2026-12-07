@@ -314,7 +314,7 @@ export const SavingsPage: React.FC = () => {
     <div className="space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
+          <h2 className="page-title">
             Target Tabungan & Estimasi Selesai
           </h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
@@ -376,15 +376,22 @@ export const SavingsPage: React.FC = () => {
           return (
             <div
               key={goal.id}
-              className="card-glass card-lift p-5 flex flex-col justify-between gap-4"
+              className="card card-lift p-5 flex flex-col justify-between gap-4"
             >
+              <div
+                className={`h-1.5 w-full rounded-full ${
+                  goal.percentage >= 100
+                    ? 'bg-gradient-to-r from-emerald-500 to-mint'
+                    : 'bg-gradient-to-r from-grape via-brand-500 to-glow'
+                }`}
+              />
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-grape/10 text-grape">
                     <Banknote className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="font-display text-base font-bold text-ink truncate">
+                    <h3 className="card-title truncate">
                       {goal.name}
                     </h3>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -424,7 +431,7 @@ export const SavingsPage: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <span
-                    className={`font-mono-num tabular-nums text-lg font-bold ${
+                    className={`font-display tabular-nums text-2xl font-bold ${
                       goal.percentage >= 100
                         ? 'text-emerald-600'
                         : 'text-brand-600'
@@ -437,7 +444,7 @@ export const SavingsPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="h-2.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
+                <div className="h-4 w-full rounded-full bg-brand-100/70 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
                       goal.percentage >= 100 ? 'bg-emerald-500' : 'bg-gradient-to-r from-brand-600 via-brand-500 to-glow'
@@ -513,7 +520,7 @@ export const SavingsPage: React.FC = () => {
                       : undefined;
                     setDepositAccount(matchedLinked ? matchedLinked.name : cashAccountName);
                   }}
-                  className="w-full min-h-[38px] rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-brand-100/60 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-3 py-2 text-sm font-semibold transition-colors cursor-pointer"
                 >
                   Catat Setoran Tabungan
                 </button>
@@ -531,9 +538,9 @@ export const SavingsPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
         >
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:card-glass p-6 shadow-xl space-y-4">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:card p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-brand-100">
-              <h3 className="font-display text-lg font-bold text-ink">
+              <h3 className="section-title">
                 {editing ? 'Edit Target Tabungan' : 'Tambah Target Tabungan'}
               </h3>
               <button
@@ -718,9 +725,9 @@ export const SavingsPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
         >
-          <div className="w-full max-w-sm card-glass p-6 shadow-xl space-y-4">
+          <div className="w-full max-w-sm card p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-brand-100">
-              <h3 className="font-display text-base font-bold text-ink">
+              <h3 className="card-title">
                 Catat Setoran Tabungan
               </h3>
               <button

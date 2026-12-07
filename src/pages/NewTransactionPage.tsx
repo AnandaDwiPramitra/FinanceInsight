@@ -16,7 +16,7 @@ export const NewTransactionPage: React.FC = () => {
           <ArrowLeft className="h-4 w-4" />
         </Link>
         <div>
-          <h2 className="font-display text-xl font-bold text-ink">
+          <h2 className="page-title">
             Tambah Transaksi Baru
           </h2>
           <p className="text-xs text-slate-500">
@@ -25,7 +25,7 @@ export const NewTransactionPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="card-glass p-5 sm:p-6">
+      <div className="card p-5 sm:p-6">
         <TransactionForm
           onSuccess={() => navigate('/transactions')}
           onCancel={() => navigate('/transactions')}

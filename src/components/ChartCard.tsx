@@ -19,10 +19,11 @@ export const ChartCard: React.FC<ChartCardProps> = ({
 }) => {
   return (
     <section
-      className="h-full card-glass p-5 flex flex-col gap-4 min-w-0"
-    >      <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-3">
+      className="h-full card-chart p-5 flex flex-col gap-4 min-w-0"
+    >
+      <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-display text-base font-semibold text-slate-900 truncate">
+          <h3 className="card-title truncate">
             {title}
           </h3>
           {subtitle && (

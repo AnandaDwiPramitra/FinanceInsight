@@ -8,7 +8,10 @@ import {
   Plus,
   Search,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { ExportDataButton } from '../components/ExportDataButton';
 import { ImportModal } from '../components/ImportModal';
@@ -215,6 +218,17 @@ export const TransactionsPage: React.FC = () => {
   const safePage = Math.min(currentPage, totalPages);
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
+  // Ringkasan periode terfilter (tampilan saja, dari daftar yang sudah difilter).
+  const periodTotals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    filtered.forEach((t) => {
+      income += t.masuk || 0;
+      expense += t.keluar || 0;
+    });
+    return { income, expense, net: income - expense };
+  }, [filtered]);
+
   const handleDelete = async (tx: Transaction) => {
     const ok = await confirmAction({
       title: 'Hapus transaksi?',
@@ -232,7 +246,7 @@ export const TransactionsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
+          <h2 className="page-title">
             Semua Transaksi
           </h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
@@ -267,9 +281,59 @@ export const TransactionsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Ringkasan periode terfilter */}
+      <section aria-label="Ringkasan transaksi" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="card-kpi p-4 sm:p-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
+              <TrendingUp className="h-4 w-4" />
+            </div>
+            <span className="text-xs sm:text-sm font-medium text-slate-500">Total Pemasukan</span>
+          </div>
+          <p className="mt-2.5 font-display tabular-nums text-xl sm:text-2xl font-bold text-emerald-600">
+            {formatMoney(periodTotals.income)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Dari {filtered.length} transaksi terfilter
+          </p>
+        </div>
+        <div className="card-kpi p-4 sm:p-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600">
+              <TrendingDown className="h-4 w-4" />
+            </div>
+            <span className="text-xs sm:text-sm font-medium text-slate-500">Total Pengeluaran</span>
+          </div>
+          <p className="mt-2.5 font-display tabular-nums text-xl sm:text-2xl font-bold text-rose-600">
+            {formatMoney(periodTotals.expense)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Dari {filtered.length} transaksi terfilter
+          </p>
+        </div>
+        <div className="card-insight p-4 sm:p-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+              <Wallet className="h-4 w-4" />
+            </div>
+            <span className="text-xs sm:text-sm font-medium text-slate-500">Selisih (Arus Kas Bersih)</span>
+          </div>
+          <p
+            className={`mt-2.5 font-display tabular-nums text-xl sm:text-2xl font-bold ${
+              periodTotals.net >= 0 ? 'text-emerald-600' : 'text-rose-600'
+            }`}
+          >
+            {formatMoney(periodTotals.net)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Pemasukan dikurangi pengeluaran
+          </p>
+        </div>
+      </section>
+
       {/* Filter & Search Bar - Only rendered when transactions exist */}
       {transactions.length > 0 && (
-        <div className="card-glass p-4 space-y-3 overflow-visible">
+        <div className="card p-4 space-y-3 overflow-visible">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full overflow-visible">
             <div className="relative flex-1 w-full">
               <Search className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -475,7 +539,7 @@ export const TransactionsPage: React.FC = () => {
       )}
 
       {/* Table Container with horizontal scroll on mobile */}
-      <div className="card-glass overflow-hidden">
+      <div className="card overflow-hidden">
         {paginated.length === 0 ? (
           <div className="p-10 text-center">
             {transactions.length === 0 ? (
@@ -503,16 +567,16 @@ export const TransactionsPage: React.FC = () => {
             <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[820px]">
               <thead className="bg-brand-50 text-slate-500 border-b border-brand-100">
                 <tr>
-                  <th className="py-3 px-4 font-semibold">Tanggal</th>
-                  <th className="py-3 px-4 font-semibold">Keterangan</th>
-                  <th className="py-3 px-4 font-semibold">Kategori</th>
-                  <th className="py-3 px-4 font-semibold">Jenis</th>
-                  <th className="py-3 px-4 font-semibold">Metode</th>
-                  <th className="py-3 px-4 font-semibold">Sumber Dana</th>
-                  <th className="py-3 px-4 font-semibold text-right">Pemasukan</th>
-                  <th className="py-3 px-4 font-semibold text-right">Pengeluaran</th>
-                  <th className="py-3 px-4 font-semibold text-right">Saldo</th>
-                  <th className="py-3 px-4 font-semibold text-right">Aksi</th>
+                  <th className="py-3.5 px-4 font-semibold">Tanggal</th>
+                  <th className="py-3.5 px-4 font-semibold">Keterangan</th>
+                  <th className="py-3.5 px-4 font-semibold">Kategori</th>
+                  <th className="py-3.5 px-4 font-semibold">Jenis</th>
+                  <th className="py-3.5 px-4 font-semibold">Metode</th>
+                  <th className="py-3.5 px-4 font-semibold">Sumber Dana</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Pemasukan</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Pengeluaran</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Saldo</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-100">
@@ -525,10 +589,10 @@ export const TransactionsPage: React.FC = () => {
                         : 'hover:bg-brand-50 '
                     }`}
                   >
-                    <td className="py-3 px-4 font-mono-num tabular-nums whitespace-nowrap text-slate-600">
+                    <td className="py-3.5 px-4 font-mono-num tabular-nums whitespace-nowrap text-slate-600">
                       {formatDateShort(tx.tanggal)}
                     </td>
-                    <td className="py-3 px-4 font-medium text-ink">
+                    <td className="py-3.5 px-4 font-medium text-ink">
                       <button
                         type="button"
                         onClick={() => navigate(`/transactions/${tx.id}`)}
@@ -537,10 +601,10 @@ export const TransactionsPage: React.FC = () => {
                         {tx.keterangan}
                       </button>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-slate-700">
+                    <td className="py-3.5 px-4 whitespace-nowrap text-slate-700">
                       {tx.kategori}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${getJenisBadgeClass(
                           tx.jenisPengeluaran
@@ -549,14 +613,14 @@ export const TransactionsPage: React.FC = () => {
                         {tx.jenisPengeluaran}
                       </span>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-slate-600">
+                    <td className="py-3.5 px-4 whitespace-nowrap text-slate-600">
                       {displayAccountName(tx.metode)}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-slate-700">
+                    <td className="py-3.5 px-4 whitespace-nowrap text-slate-700">
                       {displayAccountName(tx.akun)}
                     </td>
                     <td
-                      className={`py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${
+                      className={`py-3.5 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${
                         tx.masuk > 0
                           ? 'text-emerald-600 '
                           : 'text-slate-400  font-normal'
@@ -565,7 +629,7 @@ export const TransactionsPage: React.FC = () => {
                       {tx.masuk > 0 ? formatMoney(tx.masuk) : '-'}
                     </td>
                     <td
-                      className={`py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${
+                      className={`py-3.5 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${
                         tx.keluar > 0
                           ? 'text-rose-600 '
                           : 'text-slate-400  font-normal'
@@ -573,10 +637,10 @@ export const TransactionsPage: React.FC = () => {
                     >
                       {tx.keluar > 0 ? formatMoney(tx.keluar) : '-'}
                     </td>
-                    <td className="py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold text-brand-600">
+                    <td className="py-3.5 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold text-brand-600">
                       {formatMoney(tx.runningBalance)}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"

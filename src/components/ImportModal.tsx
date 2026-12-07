@@ -231,11 +231,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-5xl max-h-[92vh] flex flex-col rounded-t-3xl sm:card-glass shadow-xl">
+      <div className="w-full sm:max-w-5xl max-h-[92vh] flex flex-col rounded-t-3xl sm:card shadow-xl">
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-brand-100">
           <div className="flex items-center gap-2.5">
             <FileSpreadsheet className="h-5 w-5 text-slate-500" />
-            <h2 className="font-display text-lg font-bold text-ink">
+            <h2 className="section-title">
               Import Data
             </h2>
           </div>
@@ -255,7 +255,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
               <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-5 space-y-3">
                 <div className="flex items-center gap-2 text-emerald-700">
                   <CheckCircle2 className="h-5 w-5 shrink-0" />
-                  <h3 className="font-display text-base font-bold">
+                  <h3 className="card-title">
                     Import Data Selesai
                   </h3>
                 </div>
@@ -452,7 +452,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
                     <div className="rounded-2xl border border-brand-100 bg-brand-50 p-5 sm:p-6 space-y-4">
                       <div className="flex items-center gap-2">
                         <Link2 className="h-5 w-5 text-brand-500" />
-                        <h3 className="font-display text-sm font-bold text-ink">
+                        <h3 className="card-title">
                           Import Langsung dari Link Google Sheets
                         </h3>
                       </div>
@@ -835,7 +835,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
         </div>
         {showBalancingModal && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-            <div className="w-full max-w-md card-glass p-6 shadow-2xl space-y-4">
+            <div className="w-full max-w-md card p-6 shadow-2xl space-y-4">
               {balancingStep === 'cashflow' ? (
                 <>
                   <div className="flex items-center gap-3">
@@ -843,7 +843,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
                       <AlertCircle className="h-5 w-5" />
                     </div>
                     <div>
-                      <h3 className="font-display text-base font-bold text-ink">
+                      <h3 className="card-title">
                         Lakukan Saldo Balancing dari Sisa Saldo Campur?
                       </h3>
                       <p className="text-xs text-slate-500">
@@ -882,7 +882,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
                         <FileSpreadsheet className="h-5 w-5" />
                       </div>
                       <div>
-                        <h3 className="font-display text-base font-bold text-ink">
+                        <h3 className="card-title">
                           Target Tabungan
                         </h3>
                         <p className="text-xs text-slate-500">
