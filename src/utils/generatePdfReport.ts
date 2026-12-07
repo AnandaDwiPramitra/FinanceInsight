@@ -29,6 +29,11 @@ import {
 } from './formatMoney';
 import { PeriodComparison } from './insights';
 import { computeLinearProgrammingOptimization } from './linearProgrammingOptimization';
+import {
+  computeAdaptiveDailyQuotas,
+  computeSharedForecast,
+  daysInMonthOf,
+} from './forecast';
 import { computeOptimization } from './optimization';
 import { computeMovingAveragePrediction, computeLinearRegressionPrediction } from './prediction';
 
@@ -1318,6 +1323,10 @@ export function generatePdfReport(input: PdfReportInput): void {
   // pengeluaran - pakai seluruh transaksi periode terpilih, supaya bagian
   // ini (dan Bagian 6 Adaptif yang memakai alokasi yang sama) tetap
   // terisi seperti kartu Optimasi di dashboard.
+  // Dasar prediksi yang sama dengan halaman Prediksi/Optimasi/Adaptif:
+  // baseline & forecast LP memakai perkiraan bersama (shared forecast),
+  // supaya alokasi di laporan ini sama dengan di halaman.
+  const sharedForecast = computeSharedForecast(transactions);
   let adaptiveSourceTransactions =
     adaptiveMonthTransactions.length > 0 ? adaptiveMonthTransactions : transactions;
   let optimization = computeLinearProgrammingOptimization({
@@ -1325,6 +1334,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     allTransactions: transactions,
     selectedPeriod: effectiveAdaptivePeriod,
     savingsTarget: activeSavingsTarget || 300000,
+    categoryForecasts: sharedForecast.categoryForecasts,
   });
   let adaptiveUsedFallback = false;
   if (
@@ -1339,6 +1349,7 @@ export function generatePdfReport(input: PdfReportInput): void {
       allTransactions: transactions,
       selectedPeriod: effectiveAdaptivePeriod,
       savingsTarget: activeSavingsTarget || 300000,
+      categoryForecasts: sharedForecast.categoryForecasts,
     });
   }
 
@@ -1390,7 +1401,8 @@ export function generatePdfReport(input: PdfReportInput): void {
     y = getLastY(y);
 
     // Angka dasar: perkiraan pengeluaran pada tabel di atas
-    // (Moving Average) dipakai untuk membagi alokasi tiap kategori.
+    // (perkiraan bersama, sama seperti halaman) dipakai untuk membagi
+    // alokasi tiap kategori.
     drawBodyText(
       'Perkiraan pengeluaran di atas dipakai sebagai dasar pembagian alokasi tiap kategori.'
     );
@@ -1469,13 +1481,19 @@ export function generatePdfReport(input: PdfReportInput): void {
   if (optimization.allocations.length === 0) {
     drawEmptyNote();
   } else {
-    // Dasar: alokasi optimal dari Bagian 5 (Optimasi) yang dihitung
-    // dari perkiraan pengeluaran (Moving Average). Kuota di bawah ini
-    // adalah alokasi optimal HARIAN yang disesuaikan mengikuti kecepatan
-    // belanja — sisa kuota dibagi hari tersisa, bukan angka bulanan.
-    drawBodyText(
-      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Kuota di bawah ini adalah alokasi optimal harian (sisa kuota dibagi 12 hari tersisa) yang disesuaikan mengikuti kecepatan belanja.`
-    );
+    // Kalender nyata (sama seperti halaman Kontrol Harian Adaptif),
+    // bukan lagi titik pantau 18/30 hari.
+    const now = new Date();
+    const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const [effYear, effMonth] = effectiveAdaptivePeriod.split('-').map(Number);
+    const totalDays = Number.isFinite(effYear) && Number.isFinite(effMonth)
+      ? daysInMonthOf(effYear, effMonth)
+      : 30;
+    const elapsedDays =
+      effectiveAdaptivePeriod === currentPeriodKey
+        ? Math.max(1, Math.min(totalDays, now.getDate()))
+        : totalDays;
+    const remainingDays = Math.max(1, totalDays - elapsedDays);
 
     const adaptiveActualExpense = adaptiveSourceTransactions
       .filter((t) => {
@@ -1488,30 +1506,8 @@ export function generatePdfReport(input: PdfReportInput): void {
         );
       })
       .reduce((s, t) => s + t.keluar, 0);
-
-    // Titik pantau tengah bulan (sama seperti halaman Kontrol Harian Adaptif).
-    const totalDays = 30;
-    const elapsedDays = 18;
-    const remainingDays = Math.max(1, totalDays - elapsedDays);
     const remainingBudget = Math.max(0, optimization.totalOptimalAllocation - adaptiveActualExpense);
-    const adaptiveDailyLimit = Math.round(remainingBudget / remainingDays);
 
-    // Kontrol adaptif (MPC): bandingkan kecepatan belanja nyata dengan
-    // batas aman harian. Kalau belanja berjalan terlalu cepat, kuota
-    // kategori dipangkas (Wajib -2%, Fleksibel -5%). Tanpa simulasi
-    // tambahan belanja, faktor pengurang fleksibel bernilai 1.
-    const burnRate = Math.round(adaptiveActualExpense / Math.max(1, elapsedDays));
-    const isHealthyPacing = burnRate <= adaptiveDailyLimit;
-    const flexReductionRatio = 1;
-    const mpcQuotaFor = (item: { isEssential: boolean; optimalAllocation: number }) =>
-      item.isEssential
-        ? Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.98))
-        : Math.max(
-            0,
-            Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.95) * flexReductionRatio)
-          );
-
-    ensureSpace(12);
     // Belanja per kategori (dipakai untuk menghitung SISA kuota harian:
     // kuota bulanan dikurangi yang sudah dibelanjakan, baru dibagi hari
     // tersisa — sama seperti tabel di halaman Kontrol Harian Adaptif).
@@ -1530,6 +1526,43 @@ export function generatePdfReport(input: PdfReportInput): void {
         );
       }
     });
+
+    // SATU sumber dengan halaman Adaptif: pool, kunci wajib, dan
+    // distribusi kuota harian dihitung computeAdaptiveDailyQuotas.
+    const adaptiveQuotas = computeAdaptiveDailyQuotas(
+      optimization.allocations,
+      adaptiveSpentByCategory,
+      remainingBudget,
+      remainingDays
+    );
+    const {
+      unrealizedEssential,
+      dailyPool,
+      adaptiveDailyLimit,
+      wajibRemainingByCategory,
+      dailyQuotaByCategory,
+    } = adaptiveQuotas;
+    const burnRate = Math.round(adaptiveActualExpense / Math.max(1, elapsedDays));
+    const isHealthyPacing = burnRate <= adaptiveDailyLimit;
+
+    drawBodyText(
+      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Pos wajib yang belum dibayar (${formatMoney(unrealizedEssential)}) dicadangkan dulu; sisanya ${formatMoney(dailyPool)} dibagi ${remainingDays} hari tersisa menjadi batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Tabel di bawah memisahkan pos Wajib (sisa tagihan bulan ini) dan pos Fleksibel (kuota harian, jumlahnya sama persis dengan batas aman).`
+    );
+
+    const essentialAllocations = optimization.allocations.filter((a) => a.isEssential);
+    const flexAllocations = optimization.allocations.filter((a) => !a.isEssential);
+
+    // --- Tabel 1: Pos Wajib (Terkunci) — Sisa Tagihan Bulan Ini ---
+    ensureSpace(12);
+    drawSubHeading('Pos Wajib (Terkunci) - Sisa Tagihan Bulan Ini');
+    const wajibBody: string[][] = [
+      ...essentialAllocations.map((item) => [
+        sanitizePdfText(formatCategoryLabel(item.category)),
+        formatMoney(adaptiveSpentByCategory.get(item.category) || 0),
+        formatMoney(wajibRemainingByCategory.get(item.category) || 0),
+      ]),
+      ['Total pos wajib belum dibayar', '', formatMoney(unrealizedEssential)],
+    ];
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -1542,36 +1575,86 @@ export function generatePdfReport(input: PdfReportInput): void {
         cellPadding: 3,
       },
       bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
-      head: [['Kategori', 'Sifat Pos', 'Alokasi / hari', 'Kuota / hari', 'Penyesuaian / hari']],
-      body: optimization.allocations.map((item) => {
-        const adjusted = mpcQuotaFor(item);
-        const spent = adaptiveSpentByCategory.get(item.category) || 0;
-        const dailyOptimal = Math.max(0, Math.round((item.optimalAllocation - spent) / remainingDays));
-        const dailyAdjusted = Math.max(0, Math.round((adjusted - spent) / remainingDays));
-        return [
-          sanitizePdfText(formatCategoryLabel(item.category)),
-          item.isEssential ? 'Wajib' : 'Fleksibel',
-          formatMoney(dailyOptimal),
-          formatMoney(dailyAdjusted),
-          formatMoney(dailyAdjusted - dailyOptimal),
-        ];
-      }),
+      head: [['Kategori', 'Sudah Dibayar', 'Sisa Tagihan']],
+      body: wajibBody,
       columnStyles: {
         0: { fontStyle: 'bold', cellWidth: 54 },
-        1: { cellWidth: 24 },
-        2: { cellWidth: 36 },
-        3: { fontStyle: 'bold', cellWidth: 36 },
-        4: { cellWidth: 32 },
+        1: { cellWidth: 60 },
+        2: { fontStyle: 'bold', cellWidth: 60 },
       },
-      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right']),
+      didParseCell: buildAlignedParseCellHook(['left', 'right', 'right'], (data) => {
+        if (data.row.index === wajibBody.length - 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        }
+      }),
     });
     y = getLastY(y);
+    drawBodyText(
+      'Sudah dicadangkan dari sisa anggaran - tidak masuk hitungan Batas Aman Harian.'
+    );
+
+    // --- Tabel 2: Pos Fleksibel (Kuota Harian) ---
+    ensureSpace(12);
+    drawSubHeading('Pos Fleksibel (Kuota Harian)');
+    const flexBody: string[][] = [
+      ...flexAllocations.map((item) => {
+        const spent = adaptiveSpentByCategory.get(item.category) || 0;
+        const dailyBaseline = Math.max(
+          0,
+          Math.round((item.predictedForecast - spent) / remainingDays)
+        );
+        const dailyTarget = Math.max(
+          0,
+          Math.round((item.optimalAllocation - spent) / remainingDays)
+        );
+        const dailyQuota = dailyQuotaByCategory.get(item.category) || 0;
+        return [
+          sanitizePdfText(formatCategoryLabel(item.category)),
+          formatMoney(dailyBaseline),
+          formatMoney(dailyTarget),
+          formatMoney(dailyQuota),
+        ];
+      }),
+      ['Total Kuota Harian', '', '', `${formatMoney(adaptiveDailyLimit)} / hari`],
+    ];
+    autoTable(doc, {
+      startY: y,
+      margin: { left: marginX, right: marginX },
+      theme: 'striped',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 8,
+        cellPadding: 3,
+      },
+      bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
+      head: [['Kategori', 'Baseline / hari', 'Target / hari', 'Kuota / hari']],
+      body: flexBody,
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 54 },
+        1: { cellWidth: 40 },
+        2: { cellWidth: 40 },
+        3: { fontStyle: 'bold', cellWidth: 48 },
+      },
+      didParseCell: buildAlignedParseCellHook(['left', 'right', 'right', 'right'], (data) => {
+        if (data.row.index === flexBody.length - 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        }
+      }),
+    });
+    y = getLastY(y);
+    drawBodyText(
+      'Jumlah Kuota/hari di atas sama persis dengan Batas Aman Harian.'
+    );
 
     // Status pacing: kecepatan belanja nyata vs batas aman harian.
     drawBodyText(
       isHealthyPacing
-        ? `Kecepatan belanja aman: rata-rata belanja ${formatMoney(burnRate)} per hari, masih di bawah batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Kuota tiap kategori tetap memakai alokasi optimal.`
-        : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Supaya target tabungan tetap tercapai, kuota kategori Wajib dikurangi 2% dan kategori Fleksibel dikurangi 5% dari alokasi optimal (lihat kolom Kuota Disesuaikan).`
+        ? `Kecepatan belanja aman: rata-rata belanja ${formatMoney(burnRate)} per hari, masih di bawah batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Pos wajib sudah dicadangkan (${formatMoney(unrealizedEssential)}), jadi kuota harian di atas murni uang belanja fleksibel.`
+        : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Kuota harian fleksibel menyesuaikan otomatis (sisa anggaran berkurang) supaya target tabungan tetap tercapai; pos wajib tetap dicadangkan penuh.`
     );
     // Jarak ekstra sebelum judul Bagian 7 (sebelumnya judul menempel ke
     // paragraf pacing di atasnya).

@@ -802,3 +802,83 @@ export function computeSharedForecast(
     eomCategories,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Kontrol Harian Adaptif (MPC) — SATU sumber untuk halaman Adaptif & PDF
+// ---------------------------------------------------------------------------
+
+export interface AdaptiveQuotaAllocation {
+  category: string;
+  isEssential: boolean;
+  optimalAllocation: number;
+}
+
+export interface AdaptiveDailyQuotas {
+  /** Pos wajib yang belum dibayar — dicadangkan dari sisa anggaran. */
+  unrealizedEssential: number;
+  /** Sisa anggaran setelah pos wajib dicadangkan. */
+  dailyPool: number;
+  /** Batas Aman Harian di kartu atas. */
+  adaptiveDailyLimit: number;
+  /** Sisa tagihan tiap pos wajib (bulanan, bukan harian). */
+  wajibRemainingByCategory: Map<string, number>;
+  /** Kuota harian tiap pos fleksibel; jumlahnya = adaptiveDailyLimit. */
+  dailyQuotaByCategory: Map<string, number>;
+}
+
+/**
+ * Hitung kuota harian adaptif dari SATU pool yang sama dengan kartu
+ * "Batas Aman Harian": sisa anggaran dikurangi pos wajib yang belum
+ * dibayar, lalu dibagi ke tiap kategori fleksibel sebanding dengan
+ * sisa kuotanya dan dibulatkan dengan sisa terbesar (largest remainder)
+ * supaya jumlah Kuota/hari SAMA PERSIS dengan Batas Aman Harian.
+ * Dipakai halaman Kontrol Harian Adaptif dan Bagian 6 laporan PDF —
+ * jangan menghitung ulang angka ini di tempat lain.
+ */
+export function computeAdaptiveDailyQuotas(
+  allocations: AdaptiveQuotaAllocation[],
+  spentByCategory: Map<string, number>,
+  remainingBudget: number,
+  remainingDays: number
+): AdaptiveDailyQuotas {
+  const days = Math.max(1, remainingDays);
+  const wajibRemainingByCategory = new Map<string, number>();
+  let unrealizedEssential = 0;
+  for (const a of allocations) {
+    if (!a.isEssential) continue;
+    const remaining = Math.max(0, a.optimalAllocation - (spentByCategory.get(a.category) || 0));
+    wajibRemainingByCategory.set(a.category, remaining);
+    unrealizedEssential += remaining;
+  }
+  const dailyPool = Math.max(0, remainingBudget - unrealizedEssential);
+  const adaptiveDailyLimit = Math.round(dailyPool / days);
+
+  const flexAllocs = allocations.filter((a) => !a.isEssential);
+  const weights = flexAllocs.map((a) =>
+    Math.max(0, a.optimalAllocation - (spentByCategory.get(a.category) || 0))
+  );
+  const totalWeight = weights.reduce((s, w) => s + w, 0);
+  const rawDaily = flexAllocs.map((_, i) =>
+    totalWeight > 0 ? (dailyPool * weights[i]) / totalWeight / days : 0
+  );
+  const floors = rawDaily.map((r) => Math.floor(r));
+  let leftover = adaptiveDailyLimit - floors.reduce((s, f) => s + f, 0);
+  const order = rawDaily
+    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
+    .sort((a, b) => b.frac - a.frac);
+  const dailyQuotaByCategory = new Map<string, number>();
+  flexAllocs.forEach((a, i) => dailyQuotaByCategory.set(a.category, floors[i]));
+  for (const { i } of order) {
+    if (leftover <= 0) break;
+    const cat = flexAllocs[i].category;
+    dailyQuotaByCategory.set(cat, (dailyQuotaByCategory.get(cat) || 0) + 1);
+    leftover -= 1;
+  }
+  return {
+    unrealizedEssential,
+    dailyPool,
+    adaptiveDailyLimit,
+    wajibRemainingByCategory,
+    dailyQuotaByCategory,
+  };
+}
