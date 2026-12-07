@@ -624,7 +624,7 @@ export const DashboardPage: React.FC = () => {
 
       {/* Row 1: Financial Health Score (lebar) & Target Tabungan */}
       <section className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
-        <div className="h-full card-glass p-5 lg:col-span-3 flex flex-col justify-between gap-4">
+        <div className="h-full card p-5 lg:col-span-3 flex flex-col justify-between gap-4">
           <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -835,7 +835,7 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="h-full card-glass p-5 lg:col-span-2 flex flex-col justify-between gap-4">
+        <div className="h-full card p-5 lg:col-span-2 flex flex-col justify-between gap-4">
           {goalsProgress.length === 0 ? (
             <div className="flex-1 flex flex-col justify-between gap-4">
               <div className="flex items-center justify-between gap-4">
@@ -1211,7 +1211,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Optimization Summary */}
-        <div className="card-glass p-5 flex flex-col justify-between gap-4">
+        <div className="card p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1265,7 +1265,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Prediction Summary */}
-        <div className="card-glass p-5 flex flex-col justify-between gap-4">
+        <div className="card p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1333,7 +1333,7 @@ export const DashboardPage: React.FC = () => {
       <AiResultCard analysis={smartSummary} />
 
       {/* Recent Transactions */}
-      <section className="card-glass p-5 space-y-4">
+      <section className="card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="section-title">
@@ -1425,7 +1425,7 @@ export const DashboardPage: React.FC = () => {
               if (!isResettingData) setResetModalOpen(false);
             }}
           />
-          <div className="relative z-10 w-full max-w-sm card-glass p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          <div className="relative z-10 w-full max-w-sm card p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600">
               <RotateCcw className="h-6 w-6" />
             </div>

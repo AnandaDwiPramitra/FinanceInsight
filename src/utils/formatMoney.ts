@@ -257,10 +257,3 @@ export function formatDateShort(dateStr: string): string {
   if (monthIdx < 0 || monthIdx > 11 || Number.isNaN(monthIdx)) return dateStr;
   return `${d} ${MONTH_SHORT_ID[monthIdx]} ${y}`;
 }
-
-export function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
-}
