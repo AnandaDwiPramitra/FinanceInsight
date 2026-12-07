@@ -314,10 +314,10 @@ export const SavingsPage: React.FC = () => {
     <div className="space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
             Target Tabungan & Estimasi Selesai
           </h2>
-          <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs sm:text-sm text-slate-500">
             Perhitungan estimasi waktu tercapai berdasarkan laju aktual dan rekomendasi optimasi.
           </p>
         </div>
@@ -325,7 +325,7 @@ export const SavingsPage: React.FC = () => {
         <button
           type="button"
           onClick={openCreateModal}
-          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2 text-sm font-semibold transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           <span>Tambah Target</span>
@@ -333,11 +333,11 @@ export const SavingsPage: React.FC = () => {
       </div>
 
       {sortedGoals.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] p-8 text-center">
-          <p className="text-sm font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+        <div className="rounded-2xl border border-dashed border-brand-200 bg-white p-8 text-center">
+          <p className="text-sm font-semibold text-slate-800">
             Belum ada target tabungan.
           </p>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-slate-500">
             Klik &apos;+ Tambah Target&apos; untuk membuat target tabungan sesuai kebutuhan Anda.
           </p>
         </div>
@@ -346,10 +346,10 @@ export const SavingsPage: React.FC = () => {
           {sortedGoals.map((goal) => {
           const badgeClass =
             goal.status === 'Tercapai'
-              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400/90'
+              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 '
               : goal.status === 'Berjalan'
-                ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300/90'
-                : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.04] text-zinc-600 dark:text-zinc-400';
+                ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 '
+                : 'border-brand-100  bg-brand-100/60  text-slate-600 ';
 
           const shortfall = goal.shortfall;
           const avgMonthlySaved = goal.collectedAmount > 0 ? goal.collectedAmount : 150000;
@@ -376,16 +376,18 @@ export const SavingsPage: React.FC = () => {
           return (
             <div
               key={goal.id}
-              className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4"
+              className="card-glass card-lift p-5 flex flex-col justify-between gap-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Banknote className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-grape/10 text-grape">
+                    <Banknote className="h-4 w-4" />
+                  </div>
                   <div className="min-w-0">
-                    <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA] truncate">
+                    <h3 className="font-display text-base font-bold text-ink truncate">
                       {goal.name}
                     </h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span>
                         {hasDeadline ? `Target tgl ${formatDateShort(goal.targetDate)}` : 'Tanpa batas waktu (Fleksibel)'}
                       </span>
@@ -393,7 +395,7 @@ export const SavingsPage: React.FC = () => {
                         {goal.status}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                    <p className="mt-1 text-[11px] text-slate-500 truncate">
                       Disimpan di: {savingsGoalAccounts[goal.id] || cashAccountName}
                     </p>
                   </div>
@@ -404,7 +406,7 @@ export const SavingsPage: React.FC = () => {
                     type="button"
                     onClick={() => openEditModal(goal)}
                     aria-label="Edit target"
-                    className="p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA] cursor-pointer"
+                    className="p-2 rounded-lg text-slate-500 hover:bg-brand-100/60 hover:text-ink cursor-pointer"
                   >
                     <Edit2 className="h-4 w-4" />
                   </button>
@@ -412,7 +414,7 @@ export const SavingsPage: React.FC = () => {
                     type="button"
                     onClick={() => handleDelete(goal)}
                     aria-label="Hapus target"
-                    className="p-2 rounded-lg text-zinc-500 hover:bg-rose-500/10 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 cursor-pointer"
+                    className="p-2 rounded-lg text-slate-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -424,21 +426,21 @@ export const SavingsPage: React.FC = () => {
                   <span
                     className={`font-mono-num tabular-nums text-lg font-bold ${
                       goal.percentage >= 100
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
+                        ? 'text-emerald-600'
+                        : 'text-brand-600'
                     }`}
                   >
                     {formatMoney(goal.collectedAmount)}
                   </span>
-                  <span className="font-mono-num tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-mono-num tabular-nums text-xs text-slate-500">
                     / {formatMoney(goal.targetAmount)}
                   </span>
                 </div>
 
-                <div className="h-2 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+                <div className="h-2.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      goal.percentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
+                      goal.percentage >= 100 ? 'bg-emerald-500' : 'bg-gradient-to-r from-brand-600 via-brand-500 to-glow'
                     }`}
                     style={{ width: `${goal.percentage}%` }}
                   />
@@ -448,40 +450,40 @@ export const SavingsPage: React.FC = () => {
                   <span
                     className={`font-mono-num tabular-nums font-semibold ${
                       goal.percentage >= 100
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
+                        ? 'text-emerald-600'
+                        : 'text-brand-600'
                     }`}
                   >
                     {goal.percentage}% tercapai
                   </span>
-                  <span className="font-mono-num tabular-nums text-zinc-500 dark:text-zinc-400">
+                  <span className="font-mono-num tabular-nums text-slate-500">
                     Kekurangan: {formatMoney(goal.shortfall)}
                   </span>
                 </div>
 
                 {/* ETA Scenarios & Deadline Badge */}
-                <div className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B] p-3 space-y-1.5 text-xs">
+                <div className="rounded-xl border border-brand-100 bg-brand-50 p-3 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-zinc-700 dark:text-zinc-300">Estimasi Selesai:</span>
+                    <span className="font-semibold text-slate-700">Estimasi Selesai:</span>
                     <span
                       className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
                         !hasDeadline
-                          ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                          ? 'bg-brand-500/10 text-brand-600 '
                           : isOnTrack
-                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                            ? 'bg-emerald-500/10 text-emerald-600 '
+                            : 'bg-rose-500/10 text-rose-600 '
                       }`}
                     >
                       {!hasDeadline ? 'Fleksibel' : isOnTrack ? 'Tepat Waktu (On Track)' : 'Berisiko Terlambat'}
                     </span>
                   </div>
-                  <p className="text-zinc-600 dark:text-zinc-400">1. Laju Aktual: {actualEtaStr}</p>
-                  <p className="text-emerald-600 dark:text-emerald-400 font-medium">2. Laju Optimasi: {optimalEtaStr}</p>
+                  <p className="text-slate-600">1. Laju Aktual: {actualEtaStr}</p>
+                  <p className="text-emerald-600 font-medium">2. Laju Optimasi: {optimalEtaStr}</p>
                 </div>
               </div>
 
               {goal.percentage >= 100 || goal.shortfall <= 0 ? (
-                <div className="w-full min-h-[38px] flex items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                <div className="w-full min-h-[38px] flex items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700">
                   Target Sudah Tercapai (100%)
                 </div>
               ) : (
@@ -511,7 +513,7 @@ export const SavingsPage: React.FC = () => {
                       : undefined;
                     setDepositAccount(matchedLinked ? matchedLinked.name : cashAccountName);
                   }}
-                  className="w-full min-h-[38px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="w-full min-h-[38px] rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-brand-100/60 transition-colors cursor-pointer"
                 >
                   Catat Setoran Tabungan
                 </button>
@@ -529,15 +531,15 @@ export const SavingsPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
         >
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-white/[0.08]">
-              <h3 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:card-glass p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-brand-100">
+              <h3 className="font-display text-lg font-bold text-ink">
                 {editing ? 'Edit Target Tabungan' : 'Tambah Target Tabungan'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA] cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-brand-100/60 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -545,7 +547,7 @@ export const SavingsPage: React.FC = () => {
 
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
                   Nama Target
                 </label>
                 <input
@@ -557,12 +559,12 @@ export const SavingsPage: React.FC = () => {
                   }}
                   placeholder="Mis. Dana Darurat, Beli Laptop, Liburan Akhir Tahun"
                   required
-                  className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                  className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
                   Periode Acuan (YYYY-MM)
                 </label>
                 <input
@@ -570,13 +572,13 @@ export const SavingsPage: React.FC = () => {
                   value={periodKey}
                   onChange={(e) => setPeriodKey(e.target.value)}
                   placeholder="Otomatis dari judul/tanggal, atau mis. 2026-09"
-                  className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                  className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                  <label className="block text-xs font-medium text-slate-600">
                     Target Tanggal (Opsional — kosongkan jika tanpa batas waktu / fleksibel)
                   </label>
                   {targetDate && (
@@ -586,7 +588,7 @@ export const SavingsPage: React.FC = () => {
                         setTargetDate('');
                         if (formError) setFormError(null);
                       }}
-                      className="text-xs text-rose-500 dark:text-rose-400 hover:underline cursor-pointer"
+                      className="text-xs text-rose-500 hover:underline cursor-pointer"
                     >
                       Jadikan Fleksibel
                     </button>
@@ -599,9 +601,9 @@ export const SavingsPage: React.FC = () => {
                     setTargetDate(e.target.value);
                     if (formError) setFormError(null);
                   }}
-                  className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                  className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                 />
-                <label className="mt-2 inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                <label className="mt-2 inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={!targetDate}
@@ -613,14 +615,14 @@ export const SavingsPage: React.FC = () => {
                       }
                       if (formError) setFormError(null);
                     }}
-                    className="rounded border-zinc-300 dark:border-white/[0.2] text-zinc-900 focus:ring-0 cursor-pointer"
+                    className="rounded border-brand-200 text-ink focus:ring-0 cursor-pointer"
                   />
                   <span>Tanpa batas waktu (Fleksibel — ideal untuk Dana Darurat atau tabungan bebas)</span>
                 </label>
               </div>
 
               {!editing && manualAutoMatch && manualAutoMatch.amount > 0 && (
-                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 leading-relaxed">
                   Terdeteksi tabungan pada <strong>{getMonthLabel(manualAutoMatch.month)}</strong> sebesar{' '}
                   <strong className="font-mono-num tabular-nums">{formatMoney(manualAutoMatch.amount)}</strong>{' '}
                   (otomatis terhitung ke progres target).
@@ -628,7 +630,7 @@ export const SavingsPage: React.FC = () => {
               )}
 
               <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
                   Nominal Target (Rp)
                 </label>
                 <input
@@ -638,12 +640,12 @@ export const SavingsPage: React.FC = () => {
                   value={targetAmountStr}
                   onChange={(e) => setTargetAmountStr(formatThousands(e.target.value))}
                   required
-                  className="font-mono-num tabular-nums w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                  className="font-mono-num tabular-nums w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
                   Saldo Manual Awal (Opsional)
                 </label>
                 <input
@@ -652,12 +654,12 @@ export const SavingsPage: React.FC = () => {
                   placeholder="0"
                   value={manualSavedStr}
                   onChange={(e) => setManualSavedStr(formatThousands(e.target.value))}
-                  className="font-mono-num tabular-nums w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                  className="font-mono-num tabular-nums w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
                   Simpan Tabungan di (Sumber Dana)
                 </label>
                 <select
@@ -670,13 +672,13 @@ export const SavingsPage: React.FC = () => {
                     setStorageAccount(e.target.value);
                     setStorageAccountTouched(true);
                   }}
-                  className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
+                  className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                 >
-                  <option value={cashAccountName} className="bg-white dark:bg-[#121215]">
+                  <option value={cashAccountName} className="bg-white">
                     Cash (Tunai)
                   </option>
                   {nonCashAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.name} className="bg-white dark:bg-[#121215]">
+                    <option key={acc.id} value={acc.name} className="bg-white">
                       {acc.name} ({acc.type})
                     </option>
                   ))}
@@ -684,22 +686,22 @@ export const SavingsPage: React.FC = () => {
               </div>
 
               {formError && (
-                <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+                <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 leading-relaxed">
                   {formError}
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-zinc-200 dark:border-white/[0.08]">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-brand-100">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[40px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-4 py-2 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="min-h-[40px] rounded-xl border border-brand-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                  className="min-h-[40px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Simpan Target
                 </button>
@@ -716,15 +718,15 @@ export const SavingsPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-white/[0.08]">
-              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <div className="w-full max-w-sm card-glass p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-brand-100">
+              <h3 className="font-display text-base font-bold text-ink">
                 Catat Setoran Tabungan
               </h3>
               <button
                 type="button"
                 onClick={() => setDepositModalGoal(null)}
-                className="p-1 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                className="p-1 rounded-lg text-slate-500 hover:bg-brand-100/60 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -732,7 +734,7 @@ export const SavingsPage: React.FC = () => {
 
             <form onSubmit={handleQuickDeposit} className="space-y-4 text-xs sm:text-sm">
               <div>
-                <label className="block font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Nominal Setoran (Rp)
                 </label>
                 <input
@@ -742,13 +744,13 @@ export const SavingsPage: React.FC = () => {
                   value={depositAmountStr}
                   onChange={(e) => setDepositAmountStr(formatThousands(e.target.value))}
                   required
-                  className="font-mono-num tabular-nums w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                  className="font-mono-num tabular-nums w-full rounded-xl border border-brand-200 bg-white px-3.5 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 />
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="block font-medium text-zinc-700 dark:text-zinc-300">
+                  <label className="block font-medium text-slate-700">
                     Sumber Dana (Akun)
                   </label>
                   <button
@@ -762,16 +764,16 @@ export const SavingsPage: React.FC = () => {
                         setNewAccountTypeOverridden(false);
                       }
                     }}
-                    className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap cursor-pointer"
+                    className="text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap cursor-pointer"
                   >
                     {creatingNewAccount ? 'Pilih dari Daftar' : '+ Buat Sumber Dana Baru'}
                   </button>
                 </div>
 
                 {creatingNewAccount ? (
-                  <div className="rounded-xl border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-[#09090B] p-3 space-y-3">
+                  <div className="rounded-xl border border-brand-100 bg-brand-50 p-3 space-y-3">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
                         Nama Sumber Dana
                       </label>
                       <input
@@ -788,15 +790,15 @@ export const SavingsPage: React.FC = () => {
                           }
                         }}
                         placeholder="Mis. BCA, DANA, GoPay, Cash"
-                        className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 py-2 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                        className="w-full rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                       />
-                      <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <p className="mt-1 text-[11px] text-slate-500">
                         Maksimal 25 karakter ({newAccountName.length}/25)
                       </p>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
                         Jenis Sumber Dana
                       </label>
                       <select
@@ -805,7 +807,7 @@ export const SavingsPage: React.FC = () => {
                           setNewAccountType(e.target.value as AccountType);
                           setNewAccountTypeOverridden(true);
                         }}
-                        className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 py-2 text-xs sm:text-sm text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                        className="w-full rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                       >
                         <option value="Bank">Bank</option>
                         <option value="E-Wallet">E-Wallet</option>
@@ -817,13 +819,13 @@ export const SavingsPage: React.FC = () => {
                   <select
                     value={depositAccount || cashAccountName}
                     onChange={(e) => setDepositAccount(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                    className="w-full rounded-xl border border-brand-200 bg-white px-3.5 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                   >
-                    <option value={cashAccountName} className="bg-white dark:bg-[#121215]">
+                    <option value={cashAccountName} className="bg-white">
                       Tunai
                     </option>
                     {nonCashAccounts.map((a) => (
-                      <option key={a.id} value={a.name} className="bg-white dark:bg-[#121215]">
+                      <option key={a.id} value={a.name} className="bg-white">
                         {a.name} ({a.type})
                       </option>
                     ))}
@@ -831,17 +833,17 @@ export const SavingsPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-zinc-200 dark:border-white/[0.08]">
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-brand-100">
                 <button
                   type="button"
                   onClick={() => setDepositModalGoal(null)}
-                  className="min-h-[38px] rounded-xl border border-zinc-300 dark:border-white/[0.12] px-4 py-2 text-xs font-semibold text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="min-h-[38px] rounded-xl border border-brand-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[38px] rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                  className="min-h-[38px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Simpan Setoran
                 </button>
