@@ -301,10 +301,10 @@ export const DashboardPage: React.FC = () => {
       {spendingRatio >= 80 && (
         <div
           ref={notifInfoRef}
-          className={`flex flex-col gap-2 rounded-2xl border p-4 text-xs sm:text-sm ${
+          className={`flex flex-col gap-2 rounded-3xl border p-4 text-xs sm:text-sm ${
             spendingRatio >= 100
-              ? 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200'
-              : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+              ? 'border-rose-500/30 bg-rose-500/10 text-rose-800'
+              : 'border-amber-500/30 bg-amber-500/10 text-amber-800'
           }`}
         >
           <div className="flex items-center justify-between gap-2.5">
@@ -338,10 +338,10 @@ export const DashboardPage: React.FC = () => {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
           <div className="min-w-0">
-            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA]">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink">
               Ringkasan Keuangan & Business Intelligence
             </h2>
-            <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs sm:text-sm text-slate-500">
               Periode aktif: {getMonthLabel(selectedPeriod)} ·{' '}
               <span className="font-mono-num tabular-nums">{kpi.transactionCount}</span> transaksi tercatat
             </p>
@@ -351,7 +351,7 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setResetModalOpen(true)}
-              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200/80 dark:border-rose-500/20 bg-transparent px-3 text-xs sm:text-sm font-medium text-rose-600/90 dark:text-rose-400/90 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:border-rose-300 dark:hover:border-rose-500/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200/80 bg-transparent px-3 text-xs sm:text-sm font-medium text-rose-600/90 hover:bg-rose-50 hover:border-rose-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" />
               <span>Reset Data</span>
@@ -360,7 +360,7 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setTxModalOpen(true)}
-              className="h-10 flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 px-4 text-sm font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-10 flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 text-sm font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="h-4 w-4 shrink-0" />
               <span>Tambah Transaksi</span>
@@ -369,20 +369,20 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Secondary Action Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/50 p-2">
-          <div className="h-9 sm:h-10 inline-flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-zinc-700 dark:text-zinc-200 w-full sm:w-auto">
-            <Filter className="h-4 w-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-3xl border border-brand-100 bg-white/80 p-2 shadow-[0_2px_16px_rgba(67,97,238,0.06)]">
+          <div className="h-9 sm:h-10 inline-flex items-center gap-2 rounded-xl border border-brand-100 bg-white px-3 text-slate-700 w-full sm:w-auto">
+            <Filter className="h-4 w-4 text-slate-500 shrink-0" />
             <select
               aria-label="Filter Periode"
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="w-full sm:w-auto min-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none py-1 cursor-pointer"
+              className="w-full sm:w-auto min-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-slate-800 focus:outline-none py-1 cursor-pointer"
             >
               {availablePeriods.map((p) => (
                 <option
                   key={p.value}
                   value={p.value}
-                  className="bg-white dark:bg-[#121215] text-zinc-900 dark:text-zinc-200"
+                  className="bg-white text-ink"
                 >
                   {p.label}
                 </option>
@@ -394,9 +394,9 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
-              className="h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-brand-100 bg-white px-3.5 text-xs sm:text-sm font-medium text-slate-700 hover:bg-brand-100/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Upload className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              <Upload className="h-4 w-4 shrink-0 text-slate-500" />
               <span>Import Data</span>
             </button>
 
@@ -419,18 +419,18 @@ export const DashboardPage: React.FC = () => {
 
       {/* Empty State Banner if zero transactions */}
       {filteredTransactions.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] p-8 text-center">
-          <h3 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+        <div className="rounded-3xl border border-dashed border-brand-200 bg-white p-8 text-center shadow-[0_2px_16px_rgba(67,97,238,0.06)]">
+          <h3 className="font-display text-lg font-bold text-ink">
             Belum ada transaksi.
           </h3>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-sm text-slate-500">
             Import file XLSX atau CSV atau tambahkan transaksi pertama untuk mulai melihat analisis keuangan.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
-              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-sm font-semibold transition-colors"
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-sm font-semibold transition-colors"
             >
               <Upload className="h-4 w-4" />
               <span>Import Data</span>
@@ -438,7 +438,7 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setTxModalOpen(true)}
-              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-4 py-2 text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-brand-100/60 transition-colors"
             >
               <Plus className="h-4 w-4" />
               <span>Tambah Transaksi</span>
@@ -446,6 +446,56 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Hero Total Saldo */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-ink via-brand-900 to-brand-500 p-5 sm:p-6 text-white shadow-[0_16px_40px_rgba(10,17,40,0.35)]">
+        <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-glow/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-20 right-24 h-48 w-48 rounded-full bg-brand-500/30 blur-3xl" />
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-widest text-glow">
+              Total Saldo
+            </p>
+            <p className="mt-1 font-mono-num tabular-nums text-3xl sm:text-4xl font-bold tracking-tight">
+              {formatMoney(balancedBalances.liquidBalance)}
+            </p>
+            <p className="mt-1 text-xs text-white/70">
+              Tunai {formatMoney(balancedBalances.cashBalance)} · Digital{' '}
+              {formatMoney(balancedBalances.digitalBalance)} · Tabungan{' '}
+              {formatMoney(balancedBalances.seaBankBalance)}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 font-semibold text-emerald-300">
+                <ArrowUp className="h-3.5 w-3.5" />
+                +{formatMoney(kpi.totalIncome)}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 font-semibold text-rose-300">
+                <ArrowDown className="h-3.5 w-3.5" />
+                -{formatMoney(kpi.totalExpense)}
+              </span>
+              <span className="text-white/70">{getMonthLabel(selectedPeriod)}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTxModalOpen(true)}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-brand-50 transition-colors cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Tambah Transaksi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer"
+            >
+              <Upload className="h-4 w-4" />
+              <span>Import Data</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* 8 KPI Grid: 2 cols on mobile, 4 cols on xl */}
       <section aria-label="Indikator Kinerja Keuangan" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -499,24 +549,24 @@ export const DashboardPage: React.FC = () => {
           tone="warning"
         />
         {activeSavingsTarget === 0 ? (
-          <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="card-glass p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-medium text-zinc-500 dark:text-zinc-400 truncate">
+              <span className="text-xs sm:text-sm font-medium text-slate-500 truncate">
                 Target Tabungan
               </span>
-              <Target className="h-4 w-4 shrink-0 text-amber-500/80 dark:text-amber-400/80" />
+              <Target className="h-4 w-4 shrink-0 text-amber-500/80" />
             </div>
             <div className="min-w-0">
-              <p className="font-mono-num tabular-nums text-lg sm:text-xl font-bold tracking-tight truncate text-amber-600 dark:text-amber-400">
+              <p className="font-mono-num tabular-nums text-lg sm:text-xl font-bold tracking-tight truncate text-amber-600">
                 Rp0
               </p>
               <div className="mt-1 flex items-center justify-between gap-2 text-xs">
-                <span className="text-zinc-500 dark:text-zinc-400 truncate">
+                <span className="text-slate-500 truncate">
                   Belum ada target
                 </span>
                 <Link
                   to="/savings"
-                  className="font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                  className="font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
                 >
                   + Buat Target
                 </Link>
@@ -536,22 +586,22 @@ export const DashboardPage: React.FC = () => {
 
       {/* Row 1: Financial Health Score & Target Tabungan */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <div className="h-full rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+        <div className="h-full card-glass p-5 flex flex-col justify-between gap-4">
           <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <h3 className="font-display text-base font-bold text-ink">
                   Financial Health Score
                 </h3>
-                <div className="inline-flex items-center rounded-lg bg-zinc-100 dark:bg-white/[0.08] p-0.5 text-[11px] font-medium">
+                <div className="inline-flex items-center rounded-lg bg-brand-100/60 p-0.5 text-[11px] font-medium">
                   <button
                     type="button"
                     onClick={() => handleHealthModeChange('manual')}
                     className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                       healthMode === 'manual'
-                        ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-[#FAFAFA] shadow-xs font-semibold'
-                        : 'text-zinc-500 dark:text-zinc-400'
+                        ? 'bg-white text-brand-700 shadow-sm font-semibold'
+                        : 'text-slate-500'
                     }`}
                   >
                     Manual
@@ -561,8 +611,8 @@ export const DashboardPage: React.FC = () => {
                     onClick={() => handleHealthModeChange('ai')}
                     className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                       healthMode === 'ai'
-                        ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-[#FAFAFA] shadow-xs font-semibold'
-                        : 'text-zinc-500 dark:text-zinc-400'
+                        ? 'bg-white text-brand-700 shadow-sm font-semibold'
+                        : 'text-slate-500'
                     }`}
                   >
                     Bantuan AI
@@ -575,25 +625,25 @@ export const DashboardPage: React.FC = () => {
                     onClick={() => setShowHealthScoreInfo(!showHealthScoreInfo)}
                     aria-label="Penjelasan Mode Skor Kesehatan"
                     title="Penjelasan Mode Skor Kesehatan"
-                    className="w-5 h-5 rounded-full border border-zinc-300 dark:border-zinc-700 text-[11px] font-bold flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer"
+                    className="w-5 h-5 rounded-full border border-brand-200 text-[11px] font-bold flex items-center justify-center hover:bg-brand-100/60 text-slate-600 cursor-pointer"
                   >
                     ?
                   </button>
                   {showHealthScoreInfo && (
-                    <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-72 sm:w-80 z-30 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl text-xs space-y-2">
+                    <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-72 sm:w-80 z-30 p-3.5 rounded-xl border border-brand-100 bg-white shadow-xl text-xs space-y-2">
                       <div>
-                        <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
+                        <strong className="text-ink block mb-0.5">
                           Mode Manual:
                         </strong>
-                        <p className="text-zinc-600 dark:text-zinc-400 text-[11px] leading-relaxed">
+                        <p className="text-slate-600 text-[11px] leading-relaxed">
                           Skor dihitung berdasarkan standar batas belanja & target tabungan yang Anda atur sendiri.
                         </p>
                       </div>
-                      <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                        <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
+                      <div className="pt-2 border-t border-brand-100">
+                        <strong className="text-ink block mb-0.5">
                           Mode Bantuan AI:
                         </strong>
-                        <p className="text-zinc-600 dark:text-zinc-400 text-[11px] leading-relaxed">
+                        <p className="text-slate-600 text-[11px] leading-relaxed">
                           Sistem otomatis menilai kesehatan keuangan Anda berdasarkan tren naik-turun pengeluaran, prediksi bulan depan, dan kecepatan mencapai target tabungan.
                         </p>
                       </div>
@@ -602,13 +652,13 @@ export const DashboardPage: React.FC = () => {
                 </div>
 
                 {healthMode === 'ai' && aiHealthScore.isLimitedData && (
-                  <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                  <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700">
                     Skor berdasarkan data terbatas
                   </span>
                 )}
               </div>
 
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              <p className="text-xs text-slate-500 mt-1">
                 {healthMode === 'manual'
                   ? 'Kustomisasi standar toleransi belanja keinginan dan target tabungan pribadi Anda.'
                   : 'Evaluasi cerdas berbasis data historis transaksi, tren belanja MoM, dan proyeksi kas.'}
@@ -633,7 +683,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="h-2 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+          <div className="h-2 w-full rounded-full bg-brand-100/70 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getHealthScoreBarClass(
                 currentHealthScore.score
@@ -647,17 +697,17 @@ export const DashboardPage: React.FC = () => {
             {currentHealthScore.factors.map((f) => (
               <div
                 key={f.label}
-                className="flex items-center justify-between gap-2 p-2 rounded-lg border border-zinc-100 dark:border-white/[0.04] bg-zinc-50/50 dark:bg-white/[0.02]"
+                className="flex items-center justify-between gap-2 p-2 rounded-lg border border-brand-100 bg-mist/60"
               >
                 <div className="min-w-0">
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200 block truncate">
+                  <span className="font-medium text-slate-800 block truncate">
                     {f.label}
                   </span>
-                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                  <span className="text-[10px] text-slate-500 block truncate">
                     {f.detail}
                   </span>
                 </div>
-                <span className="font-mono-num tabular-nums font-bold text-zinc-900 dark:text-[#FAFAFA] shrink-0">
+                <span className="font-mono-num tabular-nums font-bold text-ink shrink-0">
                   {f.score}/{f.maxScore}
                 </span>
               </div>
@@ -666,21 +716,21 @@ export const DashboardPage: React.FC = () => {
 
           {/* Manual Sliders */}
           {healthMode === 'manual' && (
-            <div className="pt-3 border-t border-zinc-100 dark:border-white/[0.08] space-y-3">
+            <div className="pt-3 border-t border-brand-100 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <span className="text-xs font-bold text-ink">
                   Atur Standar Sehat Anda
                 </span>
-                <span className="text-[11px] text-zinc-400">Tersimpan otomatis</span>
+                <span className="text-[11px] text-slate-400">Tersimpan otomatis</span>
               </div>
 
-              <div className="space-y-3 bg-zinc-50 dark:bg-[#18181B] p-3 rounded-xl border border-zinc-200 dark:border-white/[0.08]">
+              <div className="space-y-3 bg-mist p-3 rounded-xl border border-brand-100">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-600 dark:text-zinc-400">
+                    <span className="text-slate-600">
                       Batas Maksimal Keinginan:
                     </span>
-                    <strong className="font-mono-num text-zinc-900 dark:text-[#FAFAFA]">
+                    <strong className="font-mono-num text-ink">
                       {manualMaxWants}%
                     </strong>
                   </div>
@@ -691,9 +741,9 @@ export const DashboardPage: React.FC = () => {
                     step={1}
                     value={manualMaxWants}
                     onChange={(e) => handleMaxWantsChange(Number(e.target.value))}
-                    className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
+                    className="w-full accent-brand-600 cursor-pointer"
                   />
-                  <div className="flex justify-between text-[10px] text-zinc-400">
+                  <div className="flex justify-between text-[10px] text-slate-400">
                     <span>10% (Ketat)</span>
                     <span>30% (Default)</span>
                     <span>50% (Longgar)</span>
@@ -702,10 +752,10 @@ export const DashboardPage: React.FC = () => {
 
                 <div className="space-y-1 pt-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-600 dark:text-zinc-400">
+                    <span className="text-slate-600">
                       Target Minimal Tabungan:
                     </span>
-                    <strong className="font-mono-num text-zinc-900 dark:text-[#FAFAFA]">
+                    <strong className="font-mono-num text-ink">
                       {manualMinSavings}%
                     </strong>
                   </div>
@@ -716,9 +766,9 @@ export const DashboardPage: React.FC = () => {
                     step={1}
                     value={manualMinSavings}
                     onChange={(e) => handleMinSavingsChange(Number(e.target.value))}
-                    className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
+                    className="w-full accent-brand-600 cursor-pointer"
                   />
-                  <div className="flex justify-between text-[10px] text-zinc-400">
+                  <div className="flex justify-between text-[10px] text-slate-400">
                     <span>5% (Ringan)</span>
                     <span>20% (Default)</span>
                     <span>50% (Agresif)</span>
@@ -730,14 +780,14 @@ export const DashboardPage: React.FC = () => {
 
           {/* AI 1-Sentence Analysis */}
           {healthMode === 'ai' && (
-            <div className="pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+            <div className="pt-2 border-t border-brand-100">
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 flex items-start gap-2.5">
-                <Bot className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <Bot className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
-                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide block">
+                  <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wide block">
                     Analisis Singkat AI
                   </span>
-                  <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                  <p className="text-xs text-slate-700 leading-relaxed">
                     {aiHealthScore.aiAnalysis}
                   </p>
                 </div>
@@ -747,32 +797,32 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="h-full rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+        <div className="h-full card-glass p-5 flex flex-col justify-between gap-4">
           {goalsProgress.length === 0 ? (
             <div className="flex-1 flex flex-col justify-between gap-4">
               <div className="flex items-center justify-between gap-4">
-                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <h3 className="font-display text-base font-bold text-ink">
                   {savingsCardTitle}
                 </h3>
                 <Link
                   to="/savings"
-                  className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                  className="text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
                 >
                   Kelola Target
                 </Link>
               </div>
 
-              <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 dark:border-white/[0.1] bg-zinc-50/70 dark:bg-[#18181B] px-4 py-8 text-center space-y-3">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-brand-200 bg-mist/70 px-4 py-8 text-center space-y-3">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600">
                   <Banknote className="h-5 w-5" />
                 </div>
-                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 max-w-sm mx-auto leading-relaxed">
+                <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
                   Belum ada target tabungan. Buat target untuk memantau progres tabunganmu.
                 </p>
                 <div className="pt-1">
                   <Link
                     to="/savings"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2 text-xs font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2 text-xs font-semibold transition-colors"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Buat Target</span>
@@ -820,31 +870,31 @@ export const DashboardPage: React.FC = () => {
 
               const singleStatusBadgeClass =
                 singleGoal.status === 'Tercapai'
-                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400/90'
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700'
                   : singleGoal.status === 'Berjalan'
-                    ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300/90'
-                    : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.04] text-zinc-600 dark:text-zinc-400';
+                    ? 'border-amber-500/25 bg-amber-500/10 text-amber-700'
+                    : 'border-brand-100 bg-brand-100/70 text-slate-600';
 
               return (
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                      <h3 className="font-display text-base font-bold text-ink">
                         {savingsCardTitle}
                       </h3>
-                      <p className="mt-1 text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate">
+                      <p className="mt-1 text-xs font-semibold text-slate-800 truncate">
                         {singleGoal.name}
                       </p>
-                      <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600 dark:text-amber-400">
+                      <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600">
                         {formatMoney(singleGoal.collectedAmount)}{' '}
-                        <span className="text-zinc-500 dark:text-zinc-400 font-normal">
+                        <span className="text-slate-500 font-normal">
                           / {formatMoney(singleGoal.targetAmount)}
                         </span>
                       </p>
                     </div>
                     <Link
                       to="/savings"
-                      className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                      className="text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
                     >
                       Kelola Target
                     </Link>
@@ -852,18 +902,18 @@ export const DashboardPage: React.FC = () => {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs font-semibold">
-                      <span className="text-zinc-500 dark:text-zinc-400">Progress Pencapaian</span>
+                      <span className="text-slate-500">Progress Pencapaian</span>
                       <span
                         className={`font-mono-num tabular-nums ${
                           singleGoal.percentage >= 100
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-amber-600 dark:text-amber-400'
+                            ? 'text-emerald-600'
+                            : 'text-amber-600'
                         }`}
                       >
                         {singleGoal.percentage}% tercapai
                       </span>
                     </div>
-                    <div className="h-2.5 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+                    <div className="h-2.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${
                           singleGoal.percentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
@@ -874,15 +924,15 @@ export const DashboardPage: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
-                    <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                    <div className="rounded-xl border border-brand-100 bg-mist/60 p-3">
+                      <span className="text-[11px] text-slate-500 block">
                         {isReached ? 'Surplus Target' : 'Sisa Kekurangan'}
                       </span>
                       <span
                         className={`font-mono-num tabular-nums text-sm font-bold block mt-0.5 ${
                           isReached
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-zinc-900 dark:text-[#FAFAFA]'
+                            ? 'text-emerald-600'
+                            : 'text-ink'
                         }`}
                       >
                         {isReached
@@ -890,19 +940,19 @@ export const DashboardPage: React.FC = () => {
                           : formatMoney(remainingOrSurplus)}
                       </span>
                     </div>
-                    <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                    <div className="rounded-xl border border-brand-100 bg-mist/60 p-3">
+                      <span className="text-[11px] text-slate-500 block">
                         Akumulasi dana tabungan
                       </span>
-                      <span className="font-mono-num tabular-nums text-sm font-bold text-amber-600 dark:text-amber-400 block mt-0.5">
+                      <span className="font-mono-num tabular-nums text-sm font-bold text-amber-600 block mt-0.5">
                         {formatMoney(balancedBalances.seaBankBalance)}
                       </span>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/40 dark:bg-white/[0.02] p-3.5 space-y-2.5 text-xs">
+                  <div className="rounded-xl border border-brand-100 bg-mist/50 p-3.5 space-y-2.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                      <span className="font-semibold text-slate-800">
                         Detail Target Aktif
                       </span>
                       <span
@@ -912,15 +962,15 @@ export const DashboardPage: React.FC = () => {
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <span className="text-zinc-500 dark:text-zinc-400">
+                      <span className="text-slate-500">
                         Batas tanggal:{' '}
-                        <strong className="text-zinc-800 dark:text-zinc-200 font-medium">
+                        <strong className="text-slate-800 font-medium">
                           {hasDeadline ? formatDateShort(singleGoal.targetDate) : 'Tanpa batas waktu (Fleksibel)'}
                         </strong>
                       </span>
                       <Link
                         to="/savings"
-                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1 text-[11px] font-semibold text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-brand-100/60 transition-colors whitespace-nowrap shrink-0"
                       >
                         <Plus className="h-3 w-3" />
                         <span>Catat Setoran</span>
@@ -928,24 +978,24 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#18181B] p-3.5 space-y-1.5 text-xs">
+                  <div className="rounded-xl border border-brand-100 bg-mist/70 p-3.5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                      <span className="font-semibold text-slate-800">
                         Estimasi Selesai
                       </span>
                       <span
                         className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
                           !hasDeadline
-                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                            ? 'bg-brand-100 text-brand-600'
                             : isOnTrack
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : 'bg-rose-500/10 text-rose-600'
                         }`}
                       >
                         {!hasDeadline ? 'Fleksibel' : isOnTrack ? 'Tepat Waktu' : 'Berisiko Terlambat'}
                       </span>
                     </div>
-                    <p className="text-zinc-600 dark:text-zinc-400">
+                    <p className="text-slate-600">
                       {estimateText}
                       {hasDeadline
                         ? ` · Target tgl ${formatDateShort(singleGoal.targetDate)}`
@@ -960,19 +1010,19 @@ export const DashboardPage: React.FC = () => {
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                    <h3 className="font-display text-base font-bold text-ink">
                       {savingsCardTitle}
                     </h3>
-                    <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600 dark:text-amber-400">
+                    <p className="mt-0.5 font-mono-num tabular-nums text-sm font-semibold text-amber-600">
                       {formatMoney(activeSavingsCollected)}{' '}
-                      <span className="text-zinc-500 dark:text-zinc-400 font-normal">
+                      <span className="text-slate-500 font-normal">
                         / {formatMoney(activeSavingsTarget)}
                       </span>
                     </p>
                   </div>
                   <Link
                     to="/savings"
-                    className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                    className="text-xs font-semibold text-brand-600 hover:underline whitespace-nowrap shrink-0"
                   >
                     Kelola Target
                   </Link>
@@ -980,18 +1030,18 @@ export const DashboardPage: React.FC = () => {
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="text-zinc-500 dark:text-zinc-400">Progress Pencapaian</span>
+                    <span className="text-slate-500">Progress Pencapaian</span>
                     <span
                       className={`font-mono-num tabular-nums ${
                         activeSavingsPercentage >= 100
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-amber-600 dark:text-amber-400'
+                          ? 'text-emerald-600'
+                          : 'text-amber-600'
                       }`}
                     >
                       {activeSavingsPercentage}% tercapai
                     </span>
                   </div>
-                  <div className="h-2.5 w-full rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+                  <div className="h-2.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-300 ${
                         activeSavingsPercentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
@@ -1002,8 +1052,8 @@ export const DashboardPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                  <div className="rounded-xl border border-brand-100 bg-mist/60 p-3">
+                    <span className="text-[11px] text-slate-500 block">
                       {activeSavingsCollected >= activeSavingsTarget
                         ? 'Surplus Target'
                         : 'Sisa Kekurangan'}
@@ -1011,8 +1061,8 @@ export const DashboardPage: React.FC = () => {
                     <span
                       className={`font-mono-num tabular-nums text-sm font-bold block mt-0.5 ${
                         activeSavingsCollected >= activeSavingsTarget
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-zinc-900 dark:text-[#FAFAFA]'
+                          ? 'text-emerald-600'
+                          : 'text-ink'
                       }`}
                     >
                       {activeSavingsCollected >= activeSavingsTarget
@@ -1020,45 +1070,45 @@ export const DashboardPage: React.FC = () => {
                         : formatMoney(Math.max(0, activeSavingsTarget - activeSavingsCollected))}
                     </span>
                   </div>
-                  <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3">
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                  <div className="rounded-xl border border-brand-100 bg-mist/60 p-3">
+                    <span className="text-[11px] text-slate-500 block">
                       Akumulasi dana tabungan
                     </span>
-                    <span className="font-mono-num tabular-nums text-sm font-bold text-amber-600 dark:text-amber-400 block mt-0.5">
+                    <span className="font-mono-num tabular-nums text-sm font-bold text-amber-600 block mt-0.5">
                       {formatMoney(balancedBalances.seaBankBalance)}
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+              <div className="space-y-2 pt-2 border-t border-brand-100">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                  <span className="font-semibold text-slate-800">
                     Daftar Target Aktif
                   </span>
-                  <span className="text-[11px] text-zinc-400">{goalsProgress.length} target</span>
+                  <span className="text-[11px] text-slate-400">{goalsProgress.length} target</span>
                 </div>
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-0.5">
                   {goalsProgress.map((g) => (
                     <div
                       key={g.id}
-                      className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/40 dark:bg-white/[0.02] p-2.5 space-y-1.5"
+                      className="rounded-xl border border-brand-100 bg-mist/50 p-2.5 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-zinc-900 dark:text-[#FAFAFA] truncate">
+                        <span className="font-medium text-ink truncate">
                           {g.name}
                         </span>
                         <span
                           className={`font-mono-num tabular-nums text-[11px] font-semibold shrink-0 ${
                             g.percentage >= 100
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-amber-600 dark:text-amber-400'
+                              ? 'text-emerald-600'
+                              : 'text-amber-600'
                           }`}
                         >
                           {g.percentage}%
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-zinc-200/70 dark:bg-white/[0.08] overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
                         <div
                           className={`h-full rounded-full ${
                             g.percentage >= 100 ? 'bg-emerald-500' : 'bg-amber-500'
@@ -1066,7 +1116,7 @@ export const DashboardPage: React.FC = () => {
                           style={{ width: `${Math.min(100, g.percentage)}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500">
                         <span className="font-mono-num">
                           {formatMoney(g.collectedAmount)} / {formatMoney(g.targetAmount)}
                         </span>
@@ -1081,9 +1131,9 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
 
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+          <p className="text-xs text-slate-500 pt-2 border-t border-brand-100">
             Alokasi tabungan otomatis dihitung dari transaksi kategori{' '}
-            <strong className="text-amber-600 dark:text-amber-400">tabungan</strong> pada periode terkait.
+            <strong className="text-amber-600">tabungan</strong> pada periode terkait.
           </p>
         </div>
       </section>
@@ -1094,26 +1144,26 @@ export const DashboardPage: React.FC = () => {
       {/* Adaptive Insights + Optimization + Prediction Summary */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Adaptive Insights */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+        <div className="card-glass p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h3 className="font-display text-base font-bold text-ink">
                 Adaptive Financial Insights
               </h3>
               <Link
                 to="/analysis"
-                className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-slate-600 hover:text-brand-600 hover:underline whitespace-nowrap"
               >
                 Detail BI
               </Link>
             </div>
-            <div className="divide-y divide-zinc-100 dark:divide-white/[0.08]">
+            <div className="divide-y divide-brand-100">
               {insights.slice(0, 3).map((ins) => (
                 <div key={ins.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <p className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                  <p className="text-xs font-semibold text-ink">
                     {ins.title}
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
                     {ins.message}
                   </p>
                 </div>
@@ -1123,25 +1173,25 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Optimization Summary */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+        <div className="card-glass p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-zinc-500" />
-                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <SlidersHorizontal className="h-4 w-4 text-slate-500" />
+                <h3 className="font-display text-base font-bold text-ink">
                   Optimasi Keuangan
                 </h3>
               </div>
               <Link
                 to="/optimization"
-                className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-slate-600 hover:text-brand-600 hover:underline whitespace-nowrap"
               >
                 Buka
               </Link>
             </div>
 
             {optimization.isOverLimit ? (
-              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300/90 flex items-start gap-2">
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 flex items-start gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>
                   Pengeluaran telah melewati batas rekomendasi sebesar{' '}
@@ -1152,15 +1202,15 @@ export const DashboardPage: React.FC = () => {
               </div>
             ) : (
               <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-slate-500">
                   Batas Pengeluaran Tersisa
                 </p>
-                <p className="font-mono-num tabular-nums text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                <p className="font-mono-num tabular-nums text-2xl font-bold text-emerald-600 mt-1">
                   {formatMoney(optimization.remainingSpendingLimit)}
                 </p>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-slate-500">
                   Batas harian disarankan:{' '}
-                  <strong className="font-mono-num tabular-nums text-sky-600 dark:text-sky-400">
+                  <strong className="font-mono-num tabular-nums text-brand-600">
                     {formatMoney(optimization.dailySpendingLimit)}
                   </strong>{' '}
                   ({optimization.remainingDays} hari tersisa)
@@ -1169,7 +1219,7 @@ export const DashboardPage: React.FC = () => {
             )}
 
             {optimization.recommendations[0] && (
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+              <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-brand-100">
                 {optimization.recommendations[0].detail}
               </p>
             )}
@@ -1177,18 +1227,18 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Prediction Summary */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 flex flex-col justify-between gap-4">
+        <div className="card-glass p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
-                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <TrendingUp className="h-4 w-4 text-slate-500" />
+                <h3 className="font-display text-base font-bold text-ink">
                   Prediksi (MA {Math.max(1, Math.min(3, prediction.monthsCount))} Bulan)
                 </h3>
               </div>
               <Link
                 to="/prediction"
-                className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-slate-600 hover:text-brand-600 hover:underline whitespace-nowrap"
               >
                 Detail
               </Link>
@@ -1197,38 +1247,38 @@ export const DashboardPage: React.FC = () => {
             {prediction.available ? (
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-zinc-500 dark:text-zinc-400">Prediksi Pemasukan</span>
-                  <span className="font-mono-num tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-slate-500">Prediksi Pemasukan</span>
+                  <span className="font-mono-num tabular-nums font-semibold text-emerald-600">
                     {formatMoney(prediction.predictedIncome)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-zinc-500 dark:text-zinc-400">Prediksi Pengeluaran</span>
-                  <span className="font-mono-num tabular-nums font-semibold text-rose-600 dark:text-rose-400">
+                  <span className="text-slate-500">Prediksi Pengeluaran</span>
+                  <span className="font-mono-num tabular-nums font-semibold text-rose-600">
                     {formatMoney(prediction.predictedExpense)}
                   </span>
                 </div>
-                <div className="flex justify-between pt-1.5 border-t border-zinc-100 dark:border-white/[0.08]">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                <div className="flex justify-between pt-1.5 border-t border-brand-100">
+                  <span className="font-medium text-slate-700">
                     Proyeksi Saldo
                   </span>
                   <span
                     className={`font-mono-num tabular-nums font-bold ${
                       prediction.predictedBalance >= 0
-                        ? 'text-sky-600 dark:text-sky-400'
-                        : 'text-rose-600 dark:text-rose-400'
+                        ? 'text-brand-600'
+                        : 'text-rose-600'
                     }`}
                   >
                     {formatMoney(prediction.predictedBalance)}
                   </span>
                 </div>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
+                <p className="text-[11px] text-slate-500 pt-1">
                   {prediction.note}
                 </p>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B] p-3.5 text-xs text-zinc-600 dark:text-zinc-400 space-y-1">
-                <p className="font-semibold text-zinc-800 dark:text-[#FAFAFA]">
+              <div className="rounded-xl border border-dashed border-brand-100 bg-mist p-3.5 text-xs text-slate-600 space-y-1">
+                <p className="font-semibold text-slate-800">
                   Prediksi belum tersedia.
                 </p>
                 <p>
@@ -1245,20 +1295,20 @@ export const DashboardPage: React.FC = () => {
       <AiResultCard analysis={smartSummary} />
 
       {/* Recent Transactions */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
+      <section className="card-glass p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            <h3 className="font-display text-base font-bold text-ink">
               Transaksi Terbaru
             </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-slate-500">
               Klik baris transaksi untuk melihat rincian dan saldo kronologis
             </p>
           </div>
           <div className="flex items-center gap-3">
             <Link
               to="/transactions"
-              className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline whitespace-nowrap"
+              className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-slate-700 hover:text-brand-600 hover:underline whitespace-nowrap"
             >
               <span>Lihat Semua Transaksi</span>
               <ArrowRight className="h-4 w-4" />
@@ -1267,11 +1317,11 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {recentTransactions.length === 0 ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
+          <p className="text-sm text-slate-500 py-4 text-center">
             Belum ada transaksi pada periode terpilih.
           </p>
         ) : (
-          <div className="divide-y divide-zinc-100 dark:divide-white/[0.08]">
+          <div className="divide-y divide-brand-100">
             {recentTransactions.map((tx) => {
               const isIncome = tx.masuk > 0;
               return (
@@ -1279,11 +1329,11 @@ export const DashboardPage: React.FC = () => {
                   key={tx.id}
                   type="button"
                   onClick={() => navigate(`/transactions/${tx.id}`)}
-                  className="w-full py-3 flex items-center justify-between gap-4 text-left hover:bg-zinc-50 dark:hover:bg-white/[0.03] px-2 -mx-2 rounded-xl transition-colors"
+                  className="w-full py-3 flex items-center justify-between gap-4 text-left hover:bg-brand-100/40 px-2 -mx-2 rounded-xl transition-colors"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-[#FAFAFA] truncate">
+                      <p className="text-sm font-semibold text-ink truncate">
                         {tx.keterangan}
                       </p>
                       <span
@@ -1294,7 +1344,7 @@ export const DashboardPage: React.FC = () => {
                         {tx.jenisPengeluaran}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                    <p className="mt-0.5 text-xs text-slate-500 truncate">
                       {formatDateShort(tx.tanggal)} · {formatCategoryLabel(tx.kategori)} ·{' '}
                       {displayAccountName(normalizePaymentMethod(tx.metode))} · {displayAccountName(tx.akun)}
                     </p>
@@ -1303,14 +1353,14 @@ export const DashboardPage: React.FC = () => {
                     <p
                       className={`font-mono-num tabular-nums text-sm font-semibold ${
                         isIncome
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
+                          ? 'text-emerald-600'
+                          : 'text-rose-600'
                       }`}
                     >
                       {isIncome ? '+' : '-'}
                       {formatMoney(isIncome ? tx.masuk : tx.keluar)}
                     </p>
-                    <p className="font-mono-num tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <p className="font-mono-num tabular-nums text-[11px] text-slate-500">
                       Saldo {formatMoney(tx.runningBalance)}
                     </p>
                   </div>
@@ -1337,15 +1387,15 @@ export const DashboardPage: React.FC = () => {
               if (!isResettingData) setResetModalOpen(false);
             }}
           />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#18181B] p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+          <div className="relative z-10 w-full max-w-sm card-glass p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600">
               <RotateCcw className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h3 className="text-base font-bold text-ink">
                 Apakah Anda ingin reset data?
               </h3>
-              <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
                 Perhatian: Semua data di akun Anda akan terhapus.
               </p>
             </div>
@@ -1354,7 +1404,7 @@ export const DashboardPage: React.FC = () => {
                 type="button"
                 disabled={isResettingData}
                 onClick={() => setResetModalOpen(false)}
-                className="flex-1 min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-xl border border-brand-200 bg-white text-sm font-semibold text-slate-700 hover:bg-brand-100/60 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 Batal
               </button>
