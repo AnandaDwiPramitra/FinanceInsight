@@ -71,7 +71,7 @@ import {
 } from '../utils/calculations';
 import { computePeriodComparison, generateFinancialInsights, PeriodComparison } from '../utils/insights';
 import { computeOptimization } from '../utils/optimization';
-import { computeMovingAveragePrediction } from '../utils/prediction';
+import { computeSharedForecast, SharedForecast } from '../utils/forecast';
 import { validateFinanceDataset } from '../utils/validation';
 import { formatMoney, getMonthLabel, MONTH_LOOKUP } from '../utils/formatMoney';
 import { useAuth } from './AuthContext';
@@ -558,6 +558,11 @@ interface FinanceContextValue {
   periodComparison: PeriodComparison;
   optimization: OptimizationResult;
   prediction: PredictionResult;
+  /** Satu sumber perhitungan prediksi (hybrid + regresi) untuk semua halaman. */
+  sharedForecast: SharedForecast;
+  /** Target tabungan aman maksimal dari Optimasi yang diterapkan ke Adaptif. */
+  safeSavingsOverride: number | null;
+  setSafeSavingsOverride: (value: number | null) => void;
   healthScore: HealthScoreResult;
   validationReport: DatasetValidationReport;
   lastImportSummary: ImportSummary | null;
@@ -642,6 +647,35 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (user) {
           localStorage.setItem(`${AUTO_BALANCE_KEY}_${user.id}`, String(enabled));
         }
+      } catch {}
+    },
+    [user]
+  );
+
+  // Target tabungan aman maksimal dari halaman Optimasi yang diterapkan ke
+  // halaman Adaptif (tombol "Gunakan Batas Aman Maksimal"). Disimpan per
+  // pengguna di localStorage; null = pakai target tabungan aktif biasa.
+  const [safeSavingsOverride, setSafeSavingsOverrideState] = useState<number | null>(null);
+  useEffect(() => {
+    if (!user) {
+      setSafeSavingsOverrideState(null);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`fi_safe_savings_override_${user.id}`);
+      setSafeSavingsOverrideState(raw ? Number(raw) || null : null);
+    } catch {
+      setSafeSavingsOverrideState(null);
+    }
+  }, [user]);
+  const setSafeSavingsOverride = useCallback(
+    (value: number | null) => {
+      setSafeSavingsOverrideState(value);
+      if (!user) return;
+      try {
+        const key = `fi_safe_savings_override_${user.id}`;
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, String(Math.max(0, Math.round(value))));
       } catch {}
     },
     [user]
@@ -1973,24 +2007,68 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [filteredTransactions, selectedPeriod, savingsSummary.activeTargetAmount]
   );
 
-  const prediction = useMemo(
-    () =>
-      computeMovingAveragePrediction(transactions, {
-        cash: accountSummary.cashBalance,
-        shopeePay: accountSummary.shopeePayBalance,
-        seaBank: accountSummary.seaBankBalance,
-        digital: accountSummary.digitalBalance,
-        total: accountSummary.totalAccountBalance,
-      }),
-    [
-      transactions,
-      accountSummary.cashBalance,
-      accountSummary.shopeePayBalance,
-      accountSummary.seaBankBalance,
-      accountSummary.digitalBalance,
-      accountSummary.totalAccountBalance,
-    ]
+  // SATU sumber perhitungan prediksi untuk semua halaman (Prediksi,
+  // Optimasi, Adaptif, Analisis). Angka yang sama tampil di mana-mana.
+  const sharedForecast = useMemo(
+    () => computeSharedForecast(transactions),
+    [transactions]
   );
+
+  const prediction = useMemo((): PredictionResult => {
+    const f = sharedForecast;
+    const currentAccounts = {
+      cash: accountSummary.cashBalance,
+      shopeePay: accountSummary.shopeePayBalance,
+      seaBank: accountSummary.seaBankBalance,
+      digital: accountSummary.digitalBalance,
+      total: accountSummary.totalAccountBalance,
+    };
+    const full = f.history.filter((m) => !m.isPartial);
+    const incomeVals = full.map((m) => m.income);
+    const expenseVals = full.map((m) => m.expense);
+    const incomeMin = incomeVals.length > 0 ? Math.min(...incomeVals) : f.nextMonthIncome;
+    const incomeMax = incomeVals.length > 0 ? Math.max(...incomeVals) : f.nextMonthIncome;
+    const expenseMin = expenseVals.length > 0 ? Math.min(...expenseVals) : f.nextMonthExpense;
+    const expenseMax = expenseVals.length > 0 ? Math.max(...expenseVals) : f.nextMonthExpense;
+    const savingsBasis = full.length > 0 ? full : f.history;
+    const estimatedSavings = Math.round(
+      savingsBasis.reduce((s, m) => s + m.savings, 0) / Math.max(1, savingsBasis.length)
+    );
+    const liquidBuffer = currentAccounts.cash + currentAccounts.digital;
+    const worstCaseCashWithBuffer = liquidBuffer + (incomeMin - expenseMax);
+    let negativeBalanceReason: string | undefined;
+    if (liquidBuffer + f.nextMonthBalance < 0) {
+      negativeBalanceReason = `Pengeluaran prediksi (${formatMoney(f.nextMonthExpense)}) melebihi pemasukan prediksi (${formatMoney(f.nextMonthIncome)}), dan sisa kas likuid berjalan (${formatMoney(liquidBuffer)}) belum mencukupi untuk menutup proyeksi defisit tersebut.`;
+    } else if (worstCaseCashWithBuffer < 0) {
+      negativeBalanceReason = `Pada skenario rentang bawah (pemasukan ${formatMoney(incomeMin)} vs pengeluaran ${formatMoney(expenseMax)}), potensi defisit sebesar ${formatMoney(Math.abs(incomeMin - expenseMax))} melebihi penyangga saldo kas berjalan (${formatMoney(liquidBuffer)}).`;
+    }
+    return {
+      available: f.available,
+      isLimited: f.fullMonthsCount < 3,
+      confidenceLevel: f.confidenceLevel,
+      confidenceReason: f.confidenceReason,
+      monthsCount: f.history.length,
+      fullMonthsCount: f.fullMonthsCount,
+      history: f.history,
+      predictedIncome: f.nextMonthIncome,
+      predictedExpense: f.nextMonthExpense,
+      predictedBalance: f.nextMonthBalance,
+      estimatedSavings,
+      incomeRange: { min: incomeMin, max: incomeMax },
+      expenseRange: { min: expenseMin, max: expenseMax },
+      balanceRange: { min: incomeMin - expenseMax, max: incomeMax - expenseMin },
+      currentAccounts,
+      assumptions: [
+        `Pemasukan bulan depan (Hybrid): rutin terjadwal ${formatMoney(f.nextMonthIncomeRoutine)} + non-rutin hasil Regresi Linear ${formatMoney(f.nextMonthIncomeVariable)}.`,
+        `Pengeluaran bulan depan adalah jumlah prediksi Regresi Linear per kategori (${f.categoryForecasts.length} kategori).`,
+        `Sisa saldo kas likuid berjalan ${formatMoney(liquidBuffer)} diperhitungkan sebagai penyangga.`,
+      ],
+      negativeBalanceReason,
+      note: f.available
+        ? `Prediksi Hybrid bulan depan (${f.nextPeriodLabel}) — keyakinan ${f.confidenceLevel}.`
+        : 'Prediksi belum tersedia. Catat transaksi minimal 1 bulan dulu.',
+    };
+  }, [sharedForecast, accountSummary]);
 
   const validationReport = useMemo(
     () =>
@@ -2065,6 +2143,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     periodComparison,
     optimization,
     prediction,
+    sharedForecast,
+    safeSavingsOverride,
+    setSafeSavingsOverride,
     healthScore,
     validationReport,
     lastImportSummary,
