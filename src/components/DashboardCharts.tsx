@@ -17,7 +17,6 @@ import {
   YAxis,
 } from 'recharts';
 import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
 import { TrendDataPoint } from '../utils/calculations';
 import { computeNiceAxisScale, formatMoney } from '../utils/formatMoney';
@@ -276,7 +275,7 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
         ref={trackRef}
         onDoubleClick={onReset}
         title="Seret pegangan kiri/kanan untuk zoom tanggal, atau klik ganda untuk Reset Zoom"
-        className="relative h-8 w-full rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B] overflow-hidden"
+        className="relative h-8 w-full rounded-lg border border-zinc-200 bg-zinc-50 overflow-hidden"
       >
         <svg
           viewBox="0 0 100 24"
@@ -297,7 +296,7 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="absolute top-0 bottom-0 bg-zinc-900/10 dark:bg-white/[0.08] border-x-2 border-zinc-900 dark:border-[#FAFAFA] cursor-grab active:cursor-grabbing"
+          className="absolute top-0 bottom-0 bg-zinc-900/10 border-x-2 border-zinc-900 cursor-grab active:cursor-grabbing"
         >
           <div
             role="slider"
@@ -311,7 +310,7 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
             onPointerCancel={handlePointerUp}
             className="absolute -left-2 top-0 bottom-0 w-4 flex items-center justify-center cursor-ew-resize"
           >
-            <span className="h-4 w-1.5 rounded-sm bg-zinc-900 dark:bg-[#FAFAFA]" />
+            <span className="h-4 w-1.5 rounded-sm bg-zinc-900" />
           </div>
           <div
             role="slider"
@@ -325,12 +324,12 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
             onPointerCancel={handlePointerUp}
             className="absolute -right-2 top-0 bottom-0 w-4 flex items-center justify-center cursor-ew-resize"
           >
-            <span className="h-4 w-1.5 rounded-sm bg-zinc-900 dark:bg-[#FAFAFA]" />
+            <span className="h-4 w-1.5 rounded-sm bg-zinc-900" />
           </div>
         </div>
       </div>
 
-      <div className="mt-1 flex items-center justify-between text-[11px] font-mono-num tabular-nums text-zinc-500 dark:text-zinc-400">
+      <div className="mt-1 flex items-center justify-between text-[11px] font-mono-num tabular-nums text-zinc-500">
         <span>{data[0]?.label}</span>
         <span>
           Aktif: {data[safeStart]?.label} – {data[safeEnd]?.label}
@@ -367,7 +366,7 @@ const renderHorizontalCategoryBarLabel = (props: BarLabelRenderProps) => {
       y={textY}
       textAnchor="start"
       dominantBaseline="central"
-      className="fill-zinc-900 dark:fill-[#FAFAFA] font-mono-num tabular-nums text-[11px] font-bold pointer-events-none"
+      className="fill-zinc-900 font-mono-num tabular-nums text-[11px] font-bold pointer-events-none"
     >
       {text}
     </text>
@@ -391,7 +390,7 @@ const renderVerticalActivityBarLabel = (props: BarLabelRenderProps) => {
       y={textY}
       textAnchor="middle"
       dominantBaseline="auto"
-      className="fill-zinc-900 dark:fill-[#FAFAFA] font-mono-num tabular-nums text-[11px] font-bold pointer-events-none"
+      className="fill-zinc-900 font-mono-num tabular-nums text-[11px] font-bold pointer-events-none"
     >
       {text}
     </text>
@@ -416,7 +415,7 @@ const renderHorizontalAccountBarLabel = (props: BarLabelRenderProps) => {
       y={textY}
       textAnchor="start"
       dominantBaseline="central"
-      className="fill-zinc-900 dark:fill-[#FAFAFA] font-mono-num tabular-nums text-[11px] font-bold pointer-events-none"
+      className="fill-zinc-900 font-mono-num tabular-nums text-[11px] font-bold pointer-events-none"
     >
       {text}
     </text>
@@ -470,7 +469,7 @@ const renderPaymentPieLabel = ({
       y={y}
       textAnchor={x >= cx ? 'start' : 'end'}
       dominantBaseline="central"
-      className="fill-zinc-800 dark:fill-[#FAFAFA] font-mono tabular-nums text-[10px] font-semibold pointer-events-none"
+      className="fill-zinc-800 font-mono tabular-nums text-[10px] font-semibold pointer-events-none"
     >
       {formatPercentId(pctVal)}
     </text>
@@ -478,8 +477,7 @@ const renderPaymentPieLabel = ({
 };
 
 export const TrendChartCard: React.FC = () => {
-  const { theme } = useAuth();
-  const isDark = theme === 'dark';
+  const isDark = false;
   const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(161,161,170,0.22)';
   const axisStroke = isDark ? '#52525B' : '#A1A1AA';
   const axisTickColor = isDark ? '#A1A1AA' : '#52525B';
@@ -690,7 +688,7 @@ export const TrendChartCard: React.FC = () => {
               onClick={() => zoomByFactor('in', 0.5)}
               disabled={!canZoomIn}
               aria-label="Zoom In grafik Tren Keuangan"
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <ZoomIn className="h-3.5 w-3.5" />
               <span>Zoom In (+)</span>
@@ -700,7 +698,7 @@ export const TrendChartCard: React.FC = () => {
               onClick={() => zoomByFactor('out', 0.5)}
               disabled={!canZoomOut}
               aria-label="Zoom Out grafik Tren Keuangan"
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <ZoomOut className="h-3.5 w-3.5" />
               <span>Zoom Out (-)</span>
@@ -710,7 +708,7 @@ export const TrendChartCard: React.FC = () => {
               onClick={handleResetZoom}
               disabled={!isZoomed}
               aria-label="Reset Zoom grafik Tren Keuangan"
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Reset Zoom</span>
@@ -852,7 +850,7 @@ export const TrendChartCard: React.FC = () => {
             onChangeRange={(s, e) => setZoomRange(clampRange(s, e))}
             onReset={handleResetZoom}
           />
-          <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1.5 text-[11px] text-zinc-500">
             Gunakan tombol kontrol di atas, scroll mouse, seret area grafik, atau geser slider rentang tanggal di bawah grafik untuk memperbesar detail.
           </p>
         </>
@@ -862,8 +860,7 @@ export const TrendChartCard: React.FC = () => {
 };
 
 export const MoneyActivityChartCard: React.FC = () => {
-  const { theme } = useAuth();
-  const isDark = theme === 'dark';
+  const isDark = false;
   const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(161,161,170,0.22)';
   const axisStroke = isDark ? '#52525B' : '#A1A1AA';
   const axisTickColor = isDark ? '#A1A1AA' : '#52525B';
@@ -926,8 +923,7 @@ interface DashboardChartsProps {
 }
 
 export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow = true }) => {
-  const { theme } = useAuth();
-  const isDark = theme === 'dark';
+  const isDark = false;
   const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(161,161,170,0.22)';
   const axisStroke = isDark ? '#52525B' : '#A1A1AA';
   const axisTickColor = isDark ? '#A1A1AA' : '#52525B';
@@ -1090,10 +1086,10 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             </ResponsiveContainer>
           </div>
           {paymentMethodWithPct.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-2 border-t border-zinc-100 dark:border-white/[0.08] text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-2 border-t border-zinc-100 text-xs">
               {paymentMethodWithPct.map((row, idx) => (
                 <div key={row.name} className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400 truncate">
+                  <span className="inline-flex items-center gap-1.5 text-zinc-600 truncate">
                     <span
                       className="h-2.5 w-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: PAYMENT_COLORS[idx % PAYMENT_COLORS.length] }}
@@ -1102,7 +1098,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
                       {row.name} ({formatPercentId(row.percentage)})
                     </span>
                   </span>
-                  <span className="font-mono-num tabular-nums font-semibold text-zinc-900 dark:text-[#FAFAFA] shrink-0">
+                  <span className="font-mono-num tabular-nums font-semibold text-zinc-900 shrink-0">
                     {formatMoney(row.value)}
                   </span>
                 </div>
@@ -1162,17 +1158,17 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
             </ResponsiveContainer>
           </div>
           {needsVsWantsData.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-100 dark:border-white/[0.08] text-xs">
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-100 text-xs">
               {needsVsWantsData.map((row) => {
                 const lower = row.name.toLowerCase();
                 const valueClass = lower.includes('kebutuhan')
-                  ? 'text-emerald-600 dark:text-emerald-400'
+                  ? 'text-emerald-600'
                   : lower.includes('keinginan')
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-zinc-900 dark:text-[#FAFAFA]';
+                    ? 'text-amber-600'
+                    : 'text-zinc-900';
                 return (
                   <div key={row.name} className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 truncate">
+                    <span className="inline-flex items-center gap-1.5 text-zinc-500 truncate">
                       <span
                         className="h-2.5 w-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: getNeedsWantsColor(row.name) }}
@@ -1237,36 +1233,36 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-zinc-100 dark:border-white/[0.08] text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-zinc-100 text-xs">
             <div>
-              <span className="text-zinc-500 dark:text-zinc-400 block">Uang Tunai</span>
-              <span className="font-mono-num tabular-nums font-semibold text-teal-600 dark:text-teal-400">
+              <span className="text-zinc-500 block">Uang Tunai</span>
+              <span className="font-mono-num tabular-nums font-semibold text-teal-600">
                 {formatMoney(cashBalance)}
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 dark:text-zinc-400 block">Saldo Digital</span>
-              <span className="font-mono-num tabular-nums font-semibold text-indigo-600 dark:text-indigo-400">
+              <span className="text-zinc-500 block">Saldo Digital</span>
+              <span className="font-mono-num tabular-nums font-semibold text-indigo-600">
                 {formatMoney(digitalExSavings)}
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 dark:text-zinc-400 block">Sisa Kas Likuid</span>
-              <span className="font-mono-num tabular-nums font-semibold text-sky-600 dark:text-sky-400">
+              <span className="text-zinc-500 block">Sisa Kas Likuid</span>
+              <span className="font-mono-num tabular-nums font-semibold text-sky-600">
                 {formatMoney(liquidExSavings)}
               </span>
             </div>
             {hasSavingsAccount && (
               <div>
-                <span className="text-zinc-500 dark:text-zinc-400 block">Tabungan (SeaBank)</span>
-                <span className="font-mono-num tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                <span className="text-zinc-500 block">Tabungan (SeaBank)</span>
+                <span className="font-mono-num tabular-nums font-semibold text-amber-600">
                   {formatMoney(seaBankBalance)}
                 </span>
               </div>
             )}
             <div className="col-span-2 sm:col-span-1">
-              <span className="text-zinc-500 dark:text-zinc-400 block">Total Aset</span>
-              <span className="font-mono-num tabular-nums font-semibold text-violet-600 dark:text-violet-400">
+              <span className="text-zinc-500 block">Total Aset</span>
+              <span className="font-mono-num tabular-nums font-semibold text-violet-600">
                 {formatMoney(totalAccountBalance)}
               </span>
             </div>
