@@ -697,7 +697,7 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   doc.setFontSize(13.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('LAPORAN KEUANGAN & ANALISIS KINERJA', marginX + 4, y + 9);
+  doc.text('LAPORAN KEUANGAN & BUSINESS INTELLIGENCE', marginX + 4, y + 9);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
