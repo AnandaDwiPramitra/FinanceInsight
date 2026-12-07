@@ -540,21 +540,52 @@ function loadLocalReceiptMetaMap(userId: string): {
 
 function saveLocalReceiptMetaMap(userId: string, txs: Transaction[]): void {
   try {
-    const byId: Record<string, ReceiptMetaEntry> = {};
-    const bySig: Record<string, ReceiptMetaEntry> = {};
+    // Gabungkan dengan peta yang sudah tersimpan, JANGAN dibangun ulang
+    // dari nol: foto struk hanya hidup di localStorage (kolom
+    // receipt_image tidak ikut terkirim ke Supabase), dan id transaksi
+    // berubah setiap sinkronisasi (Supabase memberi id baru). Kalau peta
+    // dibangun ulang dari daftar transaksi yang fotonya belum ditempel
+    // ulang, foto yang tadinya ada akan hilang permanen.
+    const existing = loadLocalReceiptMetaMap(userId);
+    const byId: Record<string, ReceiptMetaEntry> = { ...existing.byId };
+    const bySig: Record<string, ReceiptMetaEntry> = { ...existing.bySig };
+
+    const currentIds = new Set(txs.map((t) => String(t.id)));
+    const currentSigs = new Set(txs.map((t) => getReceiptSigKey(t)));
+
     txs.forEach((t) => {
       const hasImg = Boolean(t.receiptImage);
       const hasItems = Array.isArray(t.receiptItems) && t.receiptItems.length > 0;
+      const sig = getReceiptSigKey(t);
       if (hasImg || hasItems) {
         const entry: ReceiptMetaEntry = {
           ...(hasImg ? { receiptImage: t.receiptImage } : {}),
           ...(hasItems ? { receiptItems: t.receiptItems } : {}),
         };
         byId[String(t.id)] = entry;
-        bySig[getReceiptSigKey(t)] = entry;
+        bySig[sig] = entry;
+      } else {
+        // Transaksi ini ada tapi fotonya tidak ikut di objek saat ini
+        // (mis. baru dimuat dari Supabase sebelum foto ditempel ulang):
+        // pertahankan foto lama dari peta berdasarkan tanda tangan, dan
+        // perbaiki kunci id-nya ke id transaksi saat ini.
+        const kept = bySig[sig];
+        if (kept) {
+          byId[String(t.id)] = kept;
+        }
       }
     });
-    if (Object.keys(byId).length === 0) {
+
+    // Buang entri yang tidak lagi cocok dengan transaksi mana pun
+    // (mis. transaksi sudah dihapus).
+    Object.keys(byId).forEach((k) => {
+      if (!currentIds.has(k)) delete byId[k];
+    });
+    Object.keys(bySig).forEach((k) => {
+      if (!currentSigs.has(k)) delete bySig[k];
+    });
+
+    if (Object.keys(byId).length === 0 && Object.keys(bySig).length === 0) {
       localStorage.removeItem(`${RECEIPT_META_MAP_PREFIX}${userId}`);
       localStorage.removeItem(`${RECEIPT_IMAGE_MAP_PREFIX}${userId}`);
     } else {

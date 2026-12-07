@@ -814,6 +814,25 @@ async function runBrowserTesseractOcr(params: {
   }
 }
 
+export function sumReceiptItemPrices(items: string[]): number {
+  // Jumlahkan harga item dari format "(Rp26.000)" / "(2x · Rp30.000)".
+  // Dipakai sebagai fallback nominal saat total struk 0 (mis. voucher
+  // menanggung seluruhnya) tapi harga tiap item masih terbaca.
+  let total = 0;
+  for (const item of items || []) {
+    const matches = String(item).match(/Rp\s*([\d.,]+)/gi);
+    if (!matches || matches.length === 0) continue;
+    const last = matches[matches.length - 1];
+    const digits = last.replace(/[^\d]/g, '');
+    if (!digits) continue;
+    const val = Number(digits);
+    if (Number.isFinite(val) && val > 0 && val <= 100_000_000) {
+      total += Math.round(val);
+    }
+  }
+  return total;
+}
+
 export async function scanReceiptImage(params: {
   file: File;
   caption?: string;
@@ -894,7 +913,16 @@ export function saveScannedReceiptTransaction(
   finance: ReceiptSaveFinanceHandle,
   receiptImage?: string
 ): { ok: boolean; transaction?: Transaction; badge?: string; error?: string } {
-  const amount = Math.max(0, Math.round(Number(receipt.amount) || 0));
+  // Kalau total struk 0 (mis. voucher menanggung seluruhnya) tapi harga
+  // item terbaca, pakai jumlah harga item sebagai nominal.
+  const itemPriceTotal = sumReceiptItemPrices(receipt.items || []);
+  const effectiveAmount = Math.max(
+    0,
+    Math.round(Number(receipt.amount) || 0) > 0
+      ? Math.round(Number(receipt.amount) || 0)
+      : itemPriceTotal
+  );
+  const amount = effectiveAmount;
   if (amount <= 0) {
     return { ok: false, error: 'Nominal transaksi harus lebih dari Rp0.' };
   }
