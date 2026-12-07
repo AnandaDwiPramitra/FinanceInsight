@@ -23,7 +23,7 @@ import {
   isSavingsTransaction,
   resolveTransactionPeriodKey,
 } from '../utils/calculations';
-import { formatDateShort, formatMoney, getMonthLabel } from '../utils/formatMoney';
+import { displayAccountName, formatDateShort, formatMoney, getMonthLabel } from '../utils/formatMoney';
 
 export const AccountsPage: React.FC = () => {
   const {
@@ -149,7 +149,7 @@ export const AccountsPage: React.FC = () => {
     }
     const ok = await confirmAction({
       title: 'Hapus sumber dana?',
-      message: `Sumber dana "${acc.name}" akan dihapus dari daftar. Catatan transaksi historis tetap tersimpan.`,
+      message: `Sumber dana "${displayAccountName(acc.name)}" akan dihapus dari daftar. Catatan transaksi historis tetap tersimpan.`,
       confirmLabel: 'Hapus',
       destructive: true,
     });
@@ -285,7 +285,7 @@ export const AccountsPage: React.FC = () => {
                     <Icon className="h-4 w-4 text-zinc-500 shrink-0" />
                     <div className="min-w-0">
                       <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA] truncate">
-                        {acc.name}
+                        {displayAccountName(acc.name)}
                       </h3>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                         {acc.type} · <span className="font-mono-num tabular-nums">{acc.transactionCount}</span> transaksi
