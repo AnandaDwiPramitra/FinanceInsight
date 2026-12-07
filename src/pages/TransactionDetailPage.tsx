@@ -22,7 +22,7 @@ export const TransactionDetailPage: React.FC = () => {
   // jangan langsung vonis "tidak ditemukan" — tampilkan layar muat dulu.
   if (!tx && isDataLoading) {
     return (
-      <div className="max-w-xl mx-auto card-glass p-8 text-center space-y-4">
+      <div className="max-w-xl mx-auto card p-8 text-center space-y-4">
         <Loader2 className="h-6 w-6 animate-spin text-slate-400 mx-auto" />
         <p className="text-sm text-slate-500">
           Memuat transaksi...
@@ -33,8 +33,8 @@ export const TransactionDetailPage: React.FC = () => {
 
   if (!tx) {
     return (
-      <div className="max-w-xl mx-auto card-glass p-8 text-center space-y-4">
-        <h2 className="font-display text-lg font-bold text-ink">
+      <div className="max-w-xl mx-auto card p-8 text-center space-y-4">
+        <h2 className="section-title">
           Transaksi tidak ditemukan
         </h2>
         <p className="text-sm text-slate-500">
@@ -78,7 +78,7 @@ export const TransactionDetailPage: React.FC = () => {
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h2 className="font-display text-xl font-bold text-ink">
+            <h2 className="page-title">
               Detail Transaksi
             </h2>
             <p className="text-xs text-slate-500">
@@ -107,7 +107,7 @@ export const TransactionDetailPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="card-glass p-6 space-y-6">
+      <div className="card p-6 space-y-6">
         <div className="pb-5 border-b border-brand-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <span
@@ -119,16 +119,16 @@ export const TransactionDetailPage: React.FC = () => {
             >
               {tx.tipe}
             </span>
-            <h3 className="font-display text-xl font-bold text-ink mt-1.5">
+            <h3 className="section-title mt-1.5">
               {tx.keterangan}
             </h3>
           </div>
           <div className="sm:text-right">
             <p
-              className={`font-mono-num tabular-nums text-2xl font-bold ${
+              className={`text-hero-amount ${
                 isIncome
-                  ? 'text-emerald-600 '
-                  : 'text-rose-600 '
+                  ? 'text-emerald-600'
+                  : 'text-rose-600'
               }`}
             >
               {isIncome ? `+${formatMoney(tx.masuk)}` : `-${formatMoney(tx.keluar)}`}
@@ -197,11 +197,11 @@ export const TransactionDetailPage: React.FC = () => {
       </div>
 
       {tx.receiptItems && tx.receiptItems.length > 0 && (
-        <div className="card-glass p-6 space-y-3">
+        <div className="card p-6 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShoppingBag className="h-4 w-4 text-slate-500" />
-              <h3 className="font-display text-sm font-semibold text-ink">
+              <h3 className="card-title">
                 Rincian Belanjaan
               </h3>
             </div>
@@ -229,11 +229,11 @@ export const TransactionDetailPage: React.FC = () => {
       )}
 
       {tx.receiptImage && (
-        <div className="card-glass p-6 space-y-3">
+        <div className="card p-6 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4 text-slate-500" />
-              <h3 className="font-display text-sm font-semibold text-ink">
+              <h3 className="card-title">
                 Foto Bon / Struk
               </h3>
             </div>
