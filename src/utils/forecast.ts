@@ -373,7 +373,7 @@ export interface EndOfMonthForecast {
 }
 
 // ---------------------------------------------------------------------------
-// Perbandingan Prediksi Real vs Prediksi AI
+// Perbandingan Prediksi Real & AI (Hybrid)
 // ---------------------------------------------------------------------------
 
 export interface RealVsAiTriple {
@@ -638,7 +638,7 @@ export function computeSharedForecast(
     balanceProjected: incomeTotal - expenseTotal,
   };
 
-  // --- Prediksi Real vs Prediksi AI ---
+  // --- Prediksi Real & AI (Hybrid) ---
   // AI akhir bulan: regresi atas total bulanan bulan-bulan penuh,
   // dievaluasi untuk bulan berjalan; tidak boleh di bawah realisasi.
   const aiIncomeFull = regressionOrAverage(fullMonths.map((m) => m.income)).value;
