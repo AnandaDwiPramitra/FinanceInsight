@@ -5,7 +5,7 @@ import { formatMoney, getMonthKey } from '../utils/formatMoney';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
 import { InfoHelp } from '../components/InfoHelp';
-import { daysInMonthOf } from '../utils/forecast';
+import { daysInMonthOf, computeAdaptiveDailyQuotas } from '../utils/forecast';
 
 export const AdaptivePage: React.FC = () => {
   const {
@@ -90,14 +90,15 @@ export const AdaptivePage: React.FC = () => {
     }
   });
 
-  // KUNCI pos Wajib (Essential) yang belum terealisasi: uang untuk tagihan
-  // / transportasi wajib yang belum dibayar bulan ini harus dicadangkan
-  // dulu, sebelum sisa anggaran dibagi ke kuota harian.
-  const unrealizedEssential = optimization.allocations
-    .filter((a) => a.isEssential)
-    .reduce((s, a) => s + Math.max(0, a.optimalAllocation - (spentByCategory.get(a.category) || 0)), 0);
-  const dailyPool = Math.max(0, remainingBudget - unrealizedEssential);
-  const adaptiveDailyLimit = Math.round(dailyPool / remainingDays);
+  // SATU sumber dengan laporan PDF (Bagian 6): pool, kunci wajib, dan
+  // distribusi kuota harian dihitung computeAdaptiveDailyQuotas.
+  const adaptiveQuotas = computeAdaptiveDailyQuotas(
+    optimization.allocations,
+    spentByCategory,
+    remainingBudget,
+    remainingDays
+  );
+  const { unrealizedEssential, dailyPool, adaptiveDailyLimit, dailyQuotaByCategory } = adaptiveQuotas;
   // Proyeksi besok (t+1): pool yang sama dibagi sisa hari setelah hari ini.
   const tomorrowDailyLimit = Math.round(dailyPool / Math.max(1, remainingDays - 1));
   const baseTomorrowDailyLimit = Math.round(
@@ -109,36 +110,8 @@ export const AdaptivePage: React.FC = () => {
 
   const isHealthyPacing = burnRate <= adaptiveDailyLimit;
 
-  // Kuota harian fleksibel — SATU sumber dengan kartu Batas Aman Harian:
-  // dailyPool yang sama dibagi ke tiap kategori fleksibel sebanding
-  // dengan sisa kuotanya (optimal − sudah dibelanjakan), lalu dibulatkan
-  // dengan metode sisa terbesar (largest remainder) supaya jumlah
-  // Kuota/hari SAMA PERSIS dengan Batas Aman Harian (tanpa selisih
-  // pembulatan per baris). Faktor 0,95/0,98 dan flexReductionRatio
-  // dihapus: keduanya memangkas tabel tapi bukan kartu atas, sehingga
-  // jumlah tabel dan kartu atas tidak pernah cocok.
   const essentialAllocations = optimization.allocations.filter((a) => a.isEssential);
   const flexAllocations = optimization.allocations.filter((a) => !a.isEssential);
-  const flexWeights = flexAllocations.map((a) =>
-    Math.max(0, a.optimalAllocation - (spentByCategory.get(a.category) || 0))
-  );
-  const totalFlexWeight = flexWeights.reduce((s, w) => s + w, 0);
-  const rawFlexDaily = flexAllocations.map((a, i) =>
-    totalFlexWeight > 0 ? (dailyPool * flexWeights[i]) / totalFlexWeight / remainingDays : 0
-  );
-  const flexDailyFloors = rawFlexDaily.map((r) => Math.floor(r));
-  let flexLeftover = adaptiveDailyLimit - flexDailyFloors.reduce((s, f) => s + f, 0);
-  const flexOrder = rawFlexDaily
-    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
-    .sort((a, b) => b.frac - a.frac);
-  const dailyQuotaByCategory = new Map<string, number>();
-  flexAllocations.forEach((a, i) => dailyQuotaByCategory.set(a.category, flexDailyFloors[i]));
-  for (const { i } of flexOrder) {
-    if (flexLeftover <= 0) break;
-    const cat = flexAllocations[i].category;
-    dailyQuotaByCategory.set(cat, (dailyQuotaByCategory.get(cat) || 0) + 1);
-    flexLeftover -= 1;
-  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
@@ -358,7 +331,7 @@ export const AdaptivePage: React.FC = () => {
                 ) : (
                   essentialAllocations.map((item) => {
                     const spent = spentByCategory.get(item.category) || 0;
-                    const remaining = Math.max(0, item.optimalAllocation - spent);
+                    const remaining = adaptiveQuotas.wajibRemainingByCategory.get(item.category) || 0;
                     return (
                       <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
                         <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
