@@ -777,10 +777,10 @@ export const AiFinanceAssistant: React.FC = () => {
       {isOpen && (
         <section
           aria-label="AI Finance Assistant"
-          className={`fixed z-50 flex flex-col overflow-hidden card-glass shadow-2xl transition-all duration-200 ${panelSizeClasses}`}
+          className={`fixed z-50 flex flex-col overflow-hidden card shadow-2xl transition-all duration-200 ${panelSizeClasses}`}
         >
           {/* Header */}
-          <div className="flex items-center justify-between gap-3 border-b border-brand-100 bg-brand-50/80 px-4 py-3">
+          <div className="flex items-center justify-between gap-3 border-b border-brand-100 bg-mist px-4 py-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-ink to-brand-500 text-white shadow-[0_4px_12px_rgba(67,97,238,0.35)]">
                 <Sparkles className="h-4 w-4" />
@@ -922,7 +922,7 @@ export const AiFinanceAssistant: React.FC = () => {
           </div>
 
           {/* Quick Suggestions + Input */}
-          <div className="border-t border-brand-100 bg-brand-50/70 px-3.5 pt-2.5 pb-3">
+          <div className="border-t border-brand-100 bg-mist px-3.5 pt-2.5 pb-3">
             {isRecording && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-700">
                 <div className="flex items-center gap-2 min-w-0">
