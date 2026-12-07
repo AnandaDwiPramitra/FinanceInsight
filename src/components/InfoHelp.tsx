@@ -115,7 +115,7 @@ export const InfoHelp: React.FC<{
           aria-label={label}
           aria-expanded={open}
           title={label}
-          className="w-5 h-5 rounded-full border border-zinc-300 dark:border-zinc-700 text-[11px] font-bold flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer"
+          className="w-5 h-5 rounded-full border border-brand-200 text-[11px] font-bold flex items-center justify-center hover:bg-brand-100/60 text-slate-600 cursor-pointer"
         >
           ?
         </button>
@@ -124,18 +124,18 @@ export const InfoHelp: React.FC<{
         <span
           ref={popRef}
           style={{ top: pos.top, left: pos.left }}
-          className="fixed z-50 block w-[280px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-lg text-left"
+          className="fixed z-50 block w-[280px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-brand-100 bg-white shadow-xl text-left"
         >
           <span className="block p-3.5 space-y-2">
-            <span className="block font-semibold text-xs text-zinc-900 dark:text-[#FAFAFA] leading-snug">
+            <span className="block font-semibold text-xs text-slate-900 leading-snug">
               {title}
             </span>
-            <span className="block text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+            <span className="block text-xs text-slate-700 leading-relaxed">
               {text}
             </span>
             {formula && (
-              <span className="block rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed whitespace-normal break-words">
-                <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">{formulaLabel} </span>
+              <span className="block rounded-lg bg-mist border border-brand-100 px-2.5 py-2 text-xs text-slate-800 leading-relaxed whitespace-normal break-words">
+                <span className="font-semibold text-slate-900">{formulaLabel} </span>
                 {formula}
               </span>
             )}

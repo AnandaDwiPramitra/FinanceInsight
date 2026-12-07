@@ -124,12 +124,12 @@ export const AdaptivePage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="inline-flex items-center rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-bold text-sky-600 dark:text-sky-400">
+            <span className="inline-flex items-center rounded-lg border border-brand-500/30 bg-brand-500/10 px-2.5 py-1 text-xs font-bold text-brand-600">
               <Bot className="h-3.5 w-3.5 mr-1.5" />
               Kontrol Otomatis Real-Time
             </span>
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
                 Kontrol Harian Adaptif
               </h2>
               <button
@@ -137,29 +137,29 @@ export const AdaptivePage: React.FC = () => {
                 onClick={() => setCaraKerjaOpen(true)}
                 aria-label="Cara Kerja Kontrol Harian"
                 title="Cara Kerja Kontrol Harian"
-                className="h-7 w-7 rounded-full border border-zinc-700/50 hover:bg-zinc-800/40 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-zinc-700 dark:text-zinc-300"
+                className="h-7 w-7 rounded-full border border-brand-200 hover:bg-brand-100/60 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-slate-700"
               >
                 ?
               </button>
             </div>
           </div>
-          <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs sm:text-sm text-slate-500">
             Batas aman belanja harian yang otomatis menyesuaikan sisa anggaran Anda.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-3 min-h-[42px] self-start sm:self-auto">
-          <Activity className="h-4 w-4 text-zinc-500" />
+        <div className="flex items-center gap-2 rounded-xl border border-brand-200 bg-white px-3 min-h-[42px] self-start sm:self-auto">
+          <Activity className="h-4 w-4 text-slate-500" />
           <select
             aria-label="Filter Periode Adaptif"
             value={effectivePeriod}
             onChange={(e) => setSelectedPeriod(e.target.value)}
-            className="bg-transparent text-sm font-medium text-zinc-900 dark:text-[#FAFAFA] focus:outline-none py-1.5 cursor-pointer"
+            className="bg-transparent text-sm font-medium text-slate-900 focus:outline-none py-1.5 cursor-pointer"
           >
             {availablePeriods
               .filter((p) => p.value !== 'all')
               .map((p) => (
-                <option key={p.value} value={p.value} className="bg-white dark:bg-[#121215]">
+                <option key={p.value} value={p.value} className="bg-white">
                   {p.label}
                 </option>
               ))}
@@ -167,9 +167,9 @@ export const AdaptivePage: React.FC = () => {
         </div>
       </div>
 
-      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
+      <section className="card-glass p-5 space-y-3">
         <div className="relative flex items-center gap-2">
-          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h3 className="font-display text-base font-bold text-slate-900">
             Dasar Perhitungan Harian
           </h3>
           <InfoHelp
@@ -180,39 +180,40 @@ export const AdaptivePage: React.FC = () => {
           />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Batas Aman Harian</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-ink via-brand-900 to-brand-500 p-4 text-white shadow-[0_8px_24px_rgba(10,17,40,0.30)]">
+            <div className="pointer-events-none absolute -right-6 -top-8 h-20 w-20 rounded-full bg-glow/30 blur-2xl" />
+            <span className="relative text-xs text-white/70">Batas Aman Harian</span>
+            <p className="relative font-mono-num tabular-nums text-lg font-bold text-white mt-1">
               {formatMoney(adaptiveDailyLimit)} / hari
             </p>
-            <span className="text-[11px] text-zinc-400 mt-0.5 block">
+            <span className="relative text-[11px] text-white/70 mt-0.5 block">
               untuk {remainingDays} hari tersisa · pos wajib terkunci {formatMoney(unrealizedEssential)}
             </span>
           </div>
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Rata-rata Belanja Harian</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
+            <span className="text-xs text-slate-500">Rata-rata Belanja Harian</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 mt-1">
               {formatMoney(burnRate)} / hari
             </p>
-            <span className="text-[11px] text-zinc-400 mt-0.5 block">s.d. hari ke-{elapsedDays}</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">s.d. hari ke-{elapsedDays}</span>
           </div>
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Sisa Anggaran</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
+            <span className="text-xs text-slate-500">Sisa Anggaran</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
               {formatMoney(remainingBudget)}
             </p>
-            <span className="text-[11px] text-zinc-400 mt-0.5 block">menuju target tabungan</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">menuju target tabungan</span>
           </div>
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Realisasi Pengeluaran</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-zinc-900 dark:text-[#FAFAFA] mt-1">
+            <span className="text-xs text-slate-500">Realisasi Pengeluaran</span>
+            <p className="font-mono-num tabular-nums text-lg font-bold text-slate-900 mt-1">
               {formatMoney(actualExpense)}
             </p>
-            <span className="text-[11px] text-zinc-400 mt-0.5 block">pengeluaran bulan ini</span>
+            <span className="text-[11px] text-slate-400 mt-0.5 block">pengeluaran bulan ini</span>
           </div>
         </div>
         {unrealizedEssential > remainingBudget && (
-          <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800">
             Pos wajib yang belum dibayar ({formatMoney(unrealizedEssential)}) melebihi sisa anggaran ({formatMoney(remainingBudget)}) — batas harian Rp0. Tahan belanja fleksibel atau turunkan target tabungan di Optimasi.
           </p>
         )}
@@ -221,8 +222,8 @@ export const AdaptivePage: React.FC = () => {
       {/* Adaptive Status Banner */}
       <div className={`rounded-2xl border p-5 flex items-start gap-4 ${
         isHealthyPacing
-          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-          : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
+          : 'border-amber-500/30 bg-amber-500/10 text-amber-800'
       }`}>
         <ShieldCheck className="h-6 w-6 shrink-0 mt-0.5" />
         <div className="space-y-1">
@@ -238,11 +239,11 @@ export const AdaptivePage: React.FC = () => {
       </div>
 
       {/* Simulator Belanja Hari Ini Slider */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
+      <section className="card-glass p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h3 className="font-display text-base font-bold text-slate-900">
                 Simulator Tambahan Pengeluaran Hari Ini
               </h3>
               <InfoHelp
@@ -252,11 +253,11 @@ export const AdaptivePage: React.FC = () => {
                 formula="Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)"
               />
             </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-slate-500">
               Uji dampak belanja hari ini ke batas besok
             </p>
           </div>
-          <span className="font-mono-num tabular-nums text-sm font-bold text-rose-600 dark:text-rose-400">
+          <span className="font-mono-num tabular-nums text-sm font-bold text-rose-600">
             +{formatMoney(extraExpenseSim)}
           </span>
         </div>
@@ -267,18 +268,18 @@ export const AdaptivePage: React.FC = () => {
           step={10000}
           value={extraExpenseSim}
           onChange={(e) => setExtraExpenseSim(Number(e.target.value) || 0)}
-          className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
+          className="w-full accent-brand-600 cursor-pointer"
         />
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
           <span>
             Batas besok (t+1):{' '}
-            <span className="font-mono-num tabular-nums font-bold text-sky-600 dark:text-sky-400">
+            <span className="font-mono-num tabular-nums font-bold text-brand-600">
               {formatMoney(tomorrowDailyLimit)}/hari
             </span>{' '}
             untuk {Math.max(0, remainingDays - 1)} hari tersisa
           </span>
           {extraExpenseSim > 0 && (
-            <span className="font-medium text-amber-600 dark:text-amber-400">
+            <span className="font-medium text-amber-600">
               Turun {formatMoney(Math.abs(tomorrowDelta))}/hari dibanding tanpa simulasi
             </span>
           )}
@@ -286,10 +287,10 @@ export const AdaptivePage: React.FC = () => {
       </section>
 
       {/* Re-balancing Quota Table */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
+      <section className="card-glass p-5 space-y-4">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            <h3 className="font-display text-base font-bold text-slate-900">
               Penyesuaian Kuota Kategori Otomatis
             </h3>
             <InfoHelp
@@ -299,29 +300,29 @@ export const AdaptivePage: React.FC = () => {
               formula="Σ Kuota/hari Fleksibel = Batas Aman Harian · Wajib = Sisa Tagihan Bulan Ini"
             />
           </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="text-xs text-slate-500">
             Pos wajib terkunci sebagai tagihan bulan ini; pos fleksibel dibagi per hari untuk {remainingDays} hari tersisa.
           </p>
         </div>
 
         {/* Pos Wajib (Terkunci): dibayar per termin/bulan, bukan per hari */}
         <div className="space-y-2">
-          <h4 className="text-sm font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h4 className="text-sm font-bold text-slate-900">
             Pos Wajib (Terkunci) — Sisa Tagihan Bulan Ini
           </h4>
-          <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
+          <div className="overflow-x-auto rounded-xl border border-brand-100">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead className="bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-white/[0.08]">
+              <thead className="bg-mist text-slate-600 border-b border-brand-100">
                 <tr>
                   <th className="py-3 px-4 font-medium">Kategori</th>
                   <th className="py-3 px-4 font-medium text-right">Sudah Dibayar</th>
                   <th className="py-3 px-4 font-medium text-right">Sisa Tagihan</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
+              <tbody className="divide-y divide-brand-100/70">
                 {essentialAllocations.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-6 text-center text-zinc-500">
+                    <td colSpan={3} className="py-6 text-center text-slate-500">
                       Tidak ada pos wajib bulan ini.
                     </td>
                   </tr>
@@ -330,17 +331,17 @@ export const AdaptivePage: React.FC = () => {
                     const spent = spentByCategory.get(item.category) || 0;
                     const remaining = adaptiveQuotas.wajibRemainingByCategory.get(item.category) || 0;
                     return (
-                      <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
-                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                      <tr key={item.category} className="hover:bg-brand-50/60">
+                        <td className="py-3 px-4 font-medium text-slate-900">
                           {item.category}
-                          <span className="ml-2 inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25">
+                          <span className="ml-2 inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
                             Wajib · Terkunci
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700 dark:text-zinc-300">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                           {formatMoney(spent)}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-slate-900">
                           {formatMoney(remaining)}
                         </td>
                       </tr>
@@ -348,31 +349,31 @@ export const AdaptivePage: React.FC = () => {
                   })
                 )}
               </tbody>
-              <tfoot className="border-t border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B]">
+              <tfoot className="border-t border-brand-100 bg-mist">
                 <tr>
-                  <td className="py-3 px-4 font-bold text-zinc-900 dark:text-[#FAFAFA]" colSpan={2}>
+                  <td className="py-3 px-4 font-bold text-slate-900" colSpan={2}>
                     Total pos wajib belum dibayar
                   </td>
-                  <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-slate-900">
                     {formatMoney(unrealizedEssential)}
                   </td>
                 </tr>
               </tfoot>
             </table>
           </div>
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[11px] text-slate-400">
             Sudah dicadangkan dari sisa anggaran — tidak masuk hitungan Batas Aman Harian.
           </p>
         </div>
 
         {/* Pos Fleksibel: kuota harian, jumlahnya = Batas Aman Harian */}
         <div className="space-y-2">
-          <h4 className="text-sm font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h4 className="text-sm font-bold text-slate-900">
             Pos Fleksibel (Kuota Harian)
           </h4>
-          <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
+          <div className="overflow-x-auto rounded-xl border border-brand-100">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead className="bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-white/[0.08]">
+              <thead className="bg-mist text-slate-600 border-b border-brand-100">
                 <tr>
                   <th className="py-3 px-4 font-medium">Kategori</th>
                   <th className="py-3 px-4 font-medium text-right">Baseline / hari</th>
@@ -380,10 +381,10 @@ export const AdaptivePage: React.FC = () => {
                   <th className="py-3 px-4 font-medium text-right">Kuota / hari</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
+              <tbody className="divide-y divide-brand-100/70">
                 {flexAllocations.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-6 text-center text-zinc-500">
+                    <td colSpan={4} className="py-6 text-center text-slate-500">
                       Belum ada data alokasi.
                     </td>
                   </tr>
@@ -400,17 +401,17 @@ export const AdaptivePage: React.FC = () => {
                     );
                     const dailyQuota = dailyQuotaByCategory.get(item.category) || 0;
                     return (
-                      <tr key={item.category} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
-                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                      <tr key={item.category} className="hover:bg-brand-50/60">
+                        <td className="py-3 px-4 font-medium text-slate-900">
                           {item.category}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-700 dark:text-zinc-300">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                           {formatMoney(dailyBaseline)}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-zinc-900 dark:text-[#FAFAFA]">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-900">
                           {formatMoney(dailyTarget)}
                         </td>
-                        <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-sky-600 dark:text-sky-400">
+                        <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-brand-600">
                           {formatMoney(dailyQuota)}
                         </td>
                       </tr>
@@ -418,19 +419,19 @@ export const AdaptivePage: React.FC = () => {
                   })
                 )}
               </tbody>
-              <tfoot className="border-t border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B]">
+              <tfoot className="border-t border-brand-100 bg-mist">
                 <tr>
-                  <td className="py-3 px-4 font-bold text-zinc-900 dark:text-[#FAFAFA]" colSpan={3}>
+                  <td className="py-3 px-4 font-bold text-slate-900" colSpan={3}>
                     Total Kuota Harian
                   </td>
-                  <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-sky-600 dark:text-sky-400">
+                  <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-brand-600">
                     {formatMoney(adaptiveDailyLimit)} / hari
                   </td>
                 </tr>
               </tfoot>
             </table>
           </div>
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[11px] text-slate-400">
             Jumlah Kuota/hari di atas sama persis dengan Batas Aman Harian di kartu atas.
           </p>
         </div>
