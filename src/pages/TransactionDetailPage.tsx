@@ -1,22 +1,35 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Edit2, Image as ImageIcon, Maximize2, ShoppingBag, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Edit2, Image as ImageIcon, Loader2, Maximize2, ShoppingBag, Trash2, X } from 'lucide-react';
 import { TransactionFormModal } from '../components/TransactionForm';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
-import { formatDateShort, formatMoney } from '../utils/formatMoney';
+import { displayAccountName, formatDateShort, formatMoney } from '../utils/formatMoney';
 import { getJenisBadgeClass } from '../utils/semanticColors';
 
 export const TransactionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { transactionsWithBalance, deleteTransaction } = useFinance();
+  const { transactionsWithBalance, deleteTransaction, isDataLoading } = useFinance();
   const { showToast, confirmAction } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [receiptZoomOpen, setReceiptZoomOpen] = useState(false);
 
   const txId = Number(id);
   const tx = transactionsWithBalance.find((item) => item.id === txId);
+
+  // Data masih dimuat (mis. setelah pindah aplikasi dan sesi disegarkan):
+  // jangan langsung vonis "tidak ditemukan" — tampilkan layar muat dulu.
+  if (!tx && isDataLoading) {
+    return (
+      <div className="max-w-xl mx-auto rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-8 text-center space-y-4">
+        <Loader2 className="h-6 w-6 animate-spin text-zinc-400 mx-auto" />
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+          Memuat transaksi...
+        </p>
+      </div>
+    );
+  }
 
   if (!tx) {
     return (
@@ -154,11 +167,11 @@ export const TransactionDetailPage: React.FC = () => {
           </div>
           <div>
             <dt className="text-xs text-zinc-500 dark:text-zinc-400">Metode Pembayaran</dt>
-            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{tx.metode}</dd>
+            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{displayAccountName(tx.metode)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Akun</dt>
-            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{tx.akun}</dd>
+            <dt className="text-xs text-zinc-500 dark:text-zinc-400">Sumber Dana</dt>
+            <dd className="font-medium text-zinc-900 dark:text-[#FAFAFA] mt-0.5">{displayAccountName(tx.akun)}</dd>
           </div>
           <div>
             <dt className="text-xs text-zinc-500 dark:text-zinc-400">Rincian Nominal</dt>

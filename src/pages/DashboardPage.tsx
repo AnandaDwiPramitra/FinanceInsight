@@ -34,7 +34,7 @@ import {
   normalizePaymentMethod,
   rebalanceLiquidBalances,
 } from '../services/importService';
-import { formatDateShort, formatMoney, getMonthLabel } from '../utils/formatMoney';
+import { displayAccountName, formatDateShort, formatMoney, getMonthLabel } from '../utils/formatMoney';
 import { computeAiHealthScore, computeManualHealthScore } from '../utils/calculations';
 import {
   getHealthScoreBarClass,
@@ -1296,7 +1296,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
                     <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 truncate">
                       {formatDateShort(tx.tanggal)} · {formatCategoryLabel(tx.kategori)} ·{' '}
-                      {normalizePaymentMethod(tx.metode)} · {tx.akun}
+                      {displayAccountName(normalizePaymentMethod(tx.metode))} · {displayAccountName(tx.akun)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">

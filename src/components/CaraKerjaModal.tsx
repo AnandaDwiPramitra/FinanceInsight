@@ -52,15 +52,16 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
       ],
     },
     prediksi: {
-      title: 'Prediksi Keuangan (Regresi Linear)',
-      subtitle: 'Pemodelan Tren Statistik Masa Depan',
-      desc: 'Pemasukan diprediksi secara Hybrid: pemasukan rutin diambil langsung dari jadwal hasil auto-tracking (kepastian tinggi), pemasukan non-rutin diprediksi dengan Regresi Linear. Pengeluaran diprediksi per kategori dengan Regresi Linear, lalu dijumlah.',
+      title: 'Prediksi Keuangan (Real vs AI)',
+      subtitle: 'Fakta Berjalan vs Model Regresi Linear',
+      desc: 'Dua cara memprediksi ditampilkan berdampingan. Prediksi Real menghitung dari fakta: realisasi + run-rate harian + jadwal pemasukan rutin yang sudah terkunci. Prediksi AI menghitung dari pola: Regresi Linear atas histori multi-bulan (pemasukan Hybrid + regresi per kategori untuk pengeluaran).',
       formulas: [
-        'Prediksi Pemasukan = Rutin Terjadwal + Regresi Non-Rutin',
-        'Prediksi Pengeluaran = Σ Prediksi Regresi Linear per Kategori',
+        'Prediksi Real = Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin',
+        'Prediksi AI (Pemasukan) = Rutin Terjadwal + Regresi Non-Rutin',
+        'Prediksi AI (Pengeluaran) = Σ Prediksi Regresi Linear per Kategori',
         'Persamaan Garis Tren: y = a + bx',
         'Koefisien Determinasi R² = 1 - (SS_residual / SS_total)',
-        'Akhir Bulan Ini = Tercatat + Rutin Belum Cair + Proyeksi Non-Rutin',
+        'MoM % = ((Bulan Ini − Bulan Lalu) / Bulan Lalu) × 100',
       ],
     },
     optimasi: {

@@ -25,7 +25,7 @@ import {
   scanReceiptImage,
   sendFinanceAssistantMessage,
 } from '../services/aiChatService';
-import { formatMoney } from '../utils/formatMoney';
+import { displayAccountName, formatMoney } from '../utils/formatMoney';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -159,7 +159,7 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
         <div className="space-y-1 text-zinc-700 dark:text-zinc-300 font-mono-num tabular-nums">
           <p className="font-medium text-zinc-900 dark:text-[#FAFAFA]">{edited.description}</p>
           <p>
-            {edited.type} · {formatMoney(edited.amount)} · {edited.account} · {edited.date}
+            {edited.type} · {formatMoney(edited.amount)} · {displayAccountName(edited.account)} · {edited.date}
           </p>
         </div>
       ) : (
@@ -250,7 +250,7 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
               >
                 {mergedAccounts.map((accName) => (
                   <option key={accName} value={accName}>
-                    {accName}
+                    {displayAccountName(accName)}
                   </option>
                 ))}
               </select>
