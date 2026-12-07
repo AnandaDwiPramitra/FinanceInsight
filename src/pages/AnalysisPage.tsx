@@ -133,6 +133,9 @@ export const AnalysisPage: React.FC = () => {
                     Descriptive Analytics
                   </strong>
                   Menjelaskan apa yang sudah terjadi berdasarkan data transaksi Anda.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Arus Kas Bersih = Pemasukan − Pengeluaran
+                  </span>
                 </div>
               )}
             </div>
@@ -172,6 +175,9 @@ export const AnalysisPage: React.FC = () => {
                     Diagnostic Analytics
                   </strong>
                   Menjelaskan penyebab atau faktor yang memengaruhi kondisi keuangan Anda.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Kebutuhan % vs Keinginan % dari total pengeluaran konsumsi
+                  </span>
                 </div>
               )}
             </div>
@@ -213,6 +219,9 @@ export const AnalysisPage: React.FC = () => {
                     Predictive Analytics
                   </strong>
                   Menjelaskan perkiraan kondisi keuangan berikutnya berdasarkan pola data sebelumnya.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Pemasukan = Rutin + Regresi Non-Rutin · Pengeluaran = Σ Regresi per Kategori
+                  </span>
                 </div>
               )}
             </div>
@@ -220,7 +229,7 @@ export const AnalysisPage: React.FC = () => {
           <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
             {prediction.available
               ? `Proyeksi bulan berikutnya: Pemasukan ${formatMoney(prediction.predictedIncome)}, Pengeluaran ${formatMoney(prediction.predictedExpense)}.`
-              : 'Prediksi membutuhkan minimal 2 periode data historis.'}
+              : 'Prediksi membutuhkan minimal 1 bulan data transaksi.'}
           </p>
         </div>
 
@@ -250,6 +259,9 @@ export const AnalysisPage: React.FC = () => {
                     Prescriptive Analytics
                   </strong>
                   Menjelaskan saran tindakan berdasarkan hasil analisis dan prediksi.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Batas Aman Harian = (Sisa Anggaran − Pos Wajib) ÷ Sisa Hari
+                  </span>
                 </div>
               )}
             </div>
@@ -329,7 +341,7 @@ export const AnalysisPage: React.FC = () => {
               Laporan Eksekutif & Ringkasan Kinerja ({getMonthLabel(selectedPeriod)})
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Tabel ringkasan komprehensif untuk pelaporan manajemen dan audit keuangan
+              Ringkasan kinerja periode ini
             </p>
           </div>
         </div>

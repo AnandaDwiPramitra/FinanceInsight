@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { useToast } from '../context/ToastContext';
 import { formatMoney } from '../utils/formatMoney';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
-import { computeMovingAveragePrediction } from '../utils/prediction';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
+import { InfoHelp } from '../components/InfoHelp';
 import { isSavingsTransaction, isTransferTransaction } from '../utils/calculations';
 
 export const OptimizationPage: React.FC = () => {
@@ -14,10 +15,13 @@ export const OptimizationPage: React.FC = () => {
     activeSavingsTarget,
     budgets,
     deleteBudgetLimit,
+    sharedForecast,
+    safeSavingsOverride,
+    setSafeSavingsOverride,
   } = useFinance();
+  const { showToast } = useToast();
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
-  const [showDasarInfo, setShowDasarInfo] = useState(false);
   const [customTarget, setCustomTarget] = useState<string>('');
 
   const effectiveTarget =
@@ -25,20 +29,27 @@ export const OptimizationPage: React.FC = () => {
       ? Math.max(0, Math.round(Number(customTarget) || 0))
       : activeSavingsTarget || 300000;
 
+  // LP memakai perkiraan per kategori dari sumber yang sama dengan halaman
+  // Prediksi — jadi "Baseline per Kategori" di sini sama persis.
   const opt = computeLinearProgrammingOptimization({
     transactions: filteredTransactions.length > 0 ? filteredTransactions : transactions,
     allTransactions: transactions,
     selectedPeriod: 'latest',
     savingsTarget: effectiveTarget,
+    categoryForecasts: sharedForecast.categoryForecasts,
   });
 
-  // Dasar optimasi: prediksi Moving Average yang sama dipakai di dalam
-  // computeLinearProgrammingOptimization (allTransactions = transactions).
-  // Ditampilkan eksplisit supaya halaman ini memuat prediksi yang
-  // menjadi dasarnya, bukan hanya hasil alokasinya.
-  const maPrediction = computeMovingAveragePrediction(transactions);
-
   const isTargetTooHigh = opt.savingsTarget > opt.totalPotentialSavings * 1.5 && opt.savingsTarget > 1000000;
+  const shortfall = Math.max(0, opt.savingsTarget - opt.maxSafeSavings);
+
+  const handleUseMaxSafe = () => {
+    setCustomTarget(String(opt.maxSafeSavings));
+    setSafeSavingsOverride(opt.maxSafeSavings);
+    showToast({
+      type: 'success',
+      title: `Batas aman maksimal diterapkan ke Adaptif: ${formatMoney(opt.maxSafeSavings)}`,
+    });
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
@@ -79,45 +90,46 @@ export const OptimizationPage: React.FC = () => {
         </div>
       )}
 
-      {/* Dasar Prediksi — prediksi bulan depan yang dipakai sebagai dasar optimasi */}
+      {/* Dasar Prediksi — angka yang sama dengan halaman Prediksi */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
         <div className="relative flex items-center gap-2">
           <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
             Dasar Prediksi Bulan Depan
           </h3>
-          <button
-            type="button"
-            onClick={() => setShowDasarInfo(!showDasarInfo)}
-            aria-label="Keterangan Dasar Prediksi"
-            title="Keterangan Dasar Prediksi"
-            className="w-5 h-5 rounded-full border border-zinc-300 dark:border-zinc-700 text-xs flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer shrink-0"
-          >
-            ?
-          </button>
-          {showDasarInfo && (
-            <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 z-30 p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed">
-              Alokasi di bawah dihitung dari prediksi ini (rata-rata beberapa bulan terakhir).
-            </div>
-          )}
+          <InfoHelp
+            label="Penjelasan Dasar Prediksi"
+            title="Dasar Prediksi Bulan Depan"
+            plain="Alokasi di bawah dihitung dari prediksi ini. Angkanya sama persis dengan halaman Prediksi, karena berasal dari perhitungan yang sama."
+            formula="Pemasukan Hybrid = Rutin + Regresi Non-Rutin · Pengeluaran = Σ Regresi per Kategori"
+          />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pemasukan</span>
             <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-              {formatMoney(maPrediction.predictedIncome)}
+              {formatMoney(sharedForecast.nextMonthIncome)}
             </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">
+              Rutin {formatMoney(sharedForecast.nextMonthIncomeRoutine)} + Non-rutin {formatMoney(sharedForecast.nextMonthIncomeVariable)}
+            </span>
           </div>
           <div>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">Prediksi Pengeluaran</span>
             <p className="font-mono-num tabular-nums text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
-              {formatMoney(maPrediction.predictedExpense)}
+              {formatMoney(sharedForecast.nextMonthExpense)}
             </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">
+              Jumlah prediksi {sharedForecast.categoryForecasts.length} kategori
+            </span>
           </div>
           <div>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">Proyeksi Saldo</span>
-            <p className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${maPrediction.predictedBalance >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
-              {formatMoney(maPrediction.predictedBalance)}
+            <p className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${sharedForecast.nextMonthBalance >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+              {formatMoney(sharedForecast.nextMonthBalance)}
             </p>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">
+              {sharedForecast.nextMonthBalance >= 0 ? 'Surplus' : 'Defisit'}
+            </span>
           </div>
         </div>
       </section>
@@ -154,11 +166,19 @@ export const OptimizationPage: React.FC = () => {
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-              Simulasi Target Tabungan Bulanan
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                Simulasi Target Tabungan Bulanan
+              </h3>
+              <InfoHelp
+                label="Penjelasan Simulasi Target Tabungan"
+                title="Simulasi Target Tabungan"
+                plain="Coba-coba target tabungan: alokasi tiap kategori langsung dihitung ulang. Pos wajib hampir tidak dipangkas (maks 5%), pos fleksibel dipangkas proporsional sampai 50%."
+                formula="Alokasi = Forecast − Hemat · Hemat maks = 5% wajib + 50% fleksibel"
+              />
+            </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Ubah nilai di bawah untuk langsung memperbarui alokasi anggaran secara real-time
+              Ubah nilai, alokasi ikut berubah
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -216,11 +236,37 @@ export const OptimizationPage: React.FC = () => {
         {/* Dynamic Status Banner */}
         {opt.isFeasible ? (
           <div role="status" className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3.5 text-xs sm:text-sm text-emerald-800 dark:text-emerald-200">
-            Simulasi aktif: Target tabungan {formatMoney(opt.savingsTarget)} tercapai dengan efisiensi pos fleksibel sebesar {opt.efficiencyPercentage}%.
+            Target tabungan {formatMoney(opt.savingsTarget)} tercapai · efisiensi pos fleksibel {opt.efficiencyPercentage}%.
           </div>
         ) : (
-          <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs sm:text-sm text-amber-800 dark:text-amber-200">
-            Target {formatMoney(opt.savingsTarget)} melebihi batas aman pemangkasan pos fleksibel; menampilkan penghematan maksimal yang aman sebesar {formatMoney(opt.maxSafeSavings)}.
+          <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3.5 space-y-2.5">
+            <p className="text-xs sm:text-sm text-amber-800 dark:text-amber-200">
+              Target {formatMoney(opt.savingsTarget)} melebihi batas aman · kekurangan {formatMoney(shortfall)} · maks aman {formatMoney(opt.maxSafeSavings)}.
+            </p>
+            <button
+              type="button"
+              onClick={handleUseMaxSafe}
+              className="inline-flex items-center rounded-lg bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+            >
+              Gunakan Batas Aman Maksimal
+            </button>
+          </div>
+        )}
+        {safeSavingsOverride !== null && (
+          <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3.5 text-xs sm:text-sm text-sky-800 dark:text-sky-200 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Batas aman maksimal {formatMoney(safeSavingsOverride)} sedang diterapkan ke Adaptif.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSafeSavingsOverride(null);
+                showToast({ type: 'info', title: 'Penerapan batas aman ke Adaptif dibatalkan' });
+              }}
+              className="font-semibold underline underline-offset-2 cursor-pointer"
+            >
+              Batalkan
+            </button>
           </div>
         )}
       </section>
@@ -228,11 +274,19 @@ export const OptimizationPage: React.FC = () => {
       {/* Alokasi Optimal Table */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
         <div>
-          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-            Rekomendasi Pembagian Alokasi Anggaran
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              Rekomendasi Pembagian Alokasi Anggaran
+            </h3>
+            <InfoHelp
+              label="Penjelasan Alokasi Anggaran"
+              title="Alokasi Anggaran (Program Linear)"
+              plain="Pembagian uang tiap kategori supaya target tabungan tercapai. Pos wajib dijaga tetap jalan, yang dipangkas terutama pos fleksibel."
+              formula="Maksimalkan tabungan · Wajib ≥ 95% forecast · Fleksibel ≥ 50% forecast"
+            />
+          </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Perhitungan rekomendasi alokasi pos pengeluaran agar target tabungan tercapai
+            Baseline dari prediksi yang sama dengan halaman Prediksi
           </p>
         </div>
 
@@ -291,11 +345,19 @@ export const OptimizationPage: React.FC = () => {
       {budgets.length > 0 && (
         <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
           <div>
-            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-              Batas Anggaran Aktif
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                Batas Anggaran Aktif
+              </h3>
+              <InfoHelp
+                label="Penjelasan Batas Anggaran Aktif"
+                title="Batas Anggaran Aktif"
+                plain="Batas belanja bulanan yang kamu pasang sendiri per kategori. Bar menunjukkan sudah terpakai berapa dari batasnya."
+                formula="Terpakai / Batas × 100%"
+              />
+            </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Batas pengeluaran bulanan yang aktif untuk memantau konsumsi tiap kategori
+              Batas pengeluaran bulanan tiap kategori
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

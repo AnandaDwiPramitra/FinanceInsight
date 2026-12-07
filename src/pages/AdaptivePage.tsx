@@ -4,6 +4,8 @@ import { useFinance } from '../context/FinanceContext';
 import { formatMoney, getMonthKey } from '../utils/formatMoney';
 import { computeLinearProgrammingOptimization } from '../utils/linearProgrammingOptimization';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
+import { InfoHelp } from '../components/InfoHelp';
+import { daysInMonthOf } from '../utils/forecast';
 
 export const AdaptivePage: React.FC = () => {
   const {
@@ -13,11 +15,11 @@ export const AdaptivePage: React.FC = () => {
     setSelectedPeriod,
     availablePeriods,
     activeSavingsTarget,
+    sharedForecast,
+    safeSavingsOverride,
   } = useFinance();
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
-  const [showDasarInfo, setShowDasarInfo] = useState(false);
-  const [showKuotaInfo, setShowKuotaInfo] = useState(false);
   const [extraExpenseSim, setExtraExpenseSim] = useState<number>(0);
 
   // Default to latest active month if 'all' is selected so remaining days are > 0
@@ -38,7 +40,8 @@ export const AdaptivePage: React.FC = () => {
     transactions: monthTransactions.length > 0 ? monthTransactions : transactions,
     allTransactions: transactions,
     selectedPeriod: effectivePeriod,
-    savingsTarget: activeSavingsTarget || 300000,
+    savingsTarget: safeSavingsOverride ?? activeSavingsTarget ?? 300000,
+    categoryForecasts: sharedForecast.categoryForecasts,
   });
 
   const actualExpense = monthTransactions
@@ -55,24 +58,25 @@ export const AdaptivePage: React.FC = () => {
 
   const totalActualWithExtra = actualExpense + extraExpenseSim;
 
-  const totalDays = 30;
-  const elapsedDays = 18; // Mid-month monitoring point
+  // Kalender nyata (bukan hardcode): hari berjalan & sisa hari bulan ini.
+  const now = new Date();
+  const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const [effYear, effMonth] = effectivePeriod.split('-').map(Number);
+  const totalDays = Number.isFinite(effYear) && Number.isFinite(effMonth)
+    ? daysInMonthOf(effYear, effMonth)
+    : 30;
+  const elapsedDays =
+    effectivePeriod === currentPeriodKey
+      ? Math.max(1, Math.min(totalDays, now.getDate()))
+      : totalDays;
   const remainingDays = Math.max(1, totalDays - elapsedDays);
 
   const targetAlloc = optimization.totalOptimalAllocation;
   const sisaAnggaranSebelumSimulasi = Math.max(0, targetAlloc - actualExpense);
   const remainingBudget = Math.max(0, sisaAnggaranSebelumSimulasi - extraExpenseSim);
-  const adaptiveDailyLimit = Math.round(remainingBudget / remainingDays);
-  const burnRate = Math.round(totalActualWithExtra / Math.max(1, elapsedDays));
-
-  const isHealthyPacing = burnRate <= adaptiveDailyLimit;
-
-  const flexibleAllocations = optimization.allocations.filter((a) => !a.isEssential);
-  const totalFlexibleOptimal = flexibleAllocations.reduce((sum, a) => sum + a.optimalAllocation, 0);
 
   // Belanja per kategori bulan ini (dipakai untuk menghitung SISA kuota
-  // harian: kuota bulanan dikurangi yang sudah dibelanjakan, baru dibagi
-  // hari tersisa — supaya angka harian tidak melebih-lebihkan sisa uang).
+  // harian dan pos wajib yang belum terealisasi).
   const spentByCategory = new Map<string, number>();
   monthTransactions.forEach((t) => {
     const katLower = t.kategori.toLowerCase();
@@ -85,6 +89,29 @@ export const AdaptivePage: React.FC = () => {
       spentByCategory.set(t.kategori, (spentByCategory.get(t.kategori) || 0) + t.keluar);
     }
   });
+
+  // KUNCI pos Wajib (Essential) yang belum terealisasi: uang untuk tagihan
+  // / transportasi wajib yang belum dibayar bulan ini harus dicadangkan
+  // dulu, sebelum sisa anggaran dibagi ke kuota harian.
+  const unrealizedEssential = optimization.allocations
+    .filter((a) => a.isEssential)
+    .reduce((s, a) => s + Math.max(0, a.optimalAllocation - (spentByCategory.get(a.category) || 0)), 0);
+  const dailyPool = Math.max(0, remainingBudget - unrealizedEssential);
+  const adaptiveDailyLimit = Math.round(dailyPool / remainingDays);
+  // Proyeksi besok (t+1): pool yang sama dibagi sisa hari setelah hari ini.
+  const tomorrowDailyLimit = Math.round(dailyPool / Math.max(1, remainingDays - 1));
+  const baseTomorrowDailyLimit = Math.round(
+    Math.max(0, sisaAnggaranSebelumSimulasi - unrealizedEssential) / Math.max(1, remainingDays - 1)
+  );
+  const tomorrowDelta = tomorrowDailyLimit - baseTomorrowDailyLimit;
+
+  const burnRate = Math.round(totalActualWithExtra / Math.max(1, elapsedDays));
+
+  const isHealthyPacing = burnRate <= adaptiveDailyLimit;
+
+  const flexibleAllocations = optimization.allocations.filter((a) => !a.isEssential);
+  const totalFlexibleOptimal = flexibleAllocations.reduce((sum, a) => sum + a.optimalAllocation, 0);
+
   const flexReductionRatio = totalFlexibleOptimal > 0
     ? Math.max(0.1, 1 - (extraExpenseSim / totalFlexibleOptimal))
     : 1;
@@ -143,30 +170,17 @@ export const AdaptivePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Dasar Perhitungan Harian — angka harian yang dipakai simulator & pacing.
-          Angka bulanan (prediksi, target tabungan, alokasi optimal) adalah bahan
-          pembentuk batas harian, jadi dipindah ke balik ikon "?". */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
         <div className="relative flex items-center gap-2">
           <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
             Dasar Perhitungan Harian
           </h3>
-          <button
-            type="button"
-            onClick={() => setShowDasarInfo(!showDasarInfo)}
-            aria-label="Keterangan Dasar Perhitungan"
-            title="Keterangan Dasar Perhitungan"
-            className="w-5 h-5 rounded-full border border-zinc-300 dark:border-zinc-700 text-xs flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer shrink-0"
-          >
-            ?
-          </button>
-          {showDasarInfo && (
-            <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 z-30 p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed">
-              Batas aman harian = (Total Alokasi Optimal − Realisasi) ÷ hari tersisa.
-              Bulan ini: Prediksi Pengeluaran {formatMoney(optimization.totalForecastedExpense)},
-              Target Tabungan {formatMoney(optimization.savingsTarget)}, Total Alokasi Optimal {formatMoney(optimization.totalOptimalAllocation)}.
-            </div>
-          )}
+          <InfoHelp
+            label="Penjelasan Dasar Perhitungan Harian"
+            title="Batas Aman Harian (MPC)"
+            plain="Uang aman harian dihitung dari sisa anggaran, setelah pos wajib yang belum dibayar dicadangkan dulu. Jadi kuota harianmu murni uang belanja, bukan uang tagihan."
+            formula={`Batas = (Sisa Anggaran ${formatMoney(remainingBudget)} − Pos Wajib Belum Dibayar ${formatMoney(unrealizedEssential)}) ÷ ${remainingDays} hari`}
+          />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
@@ -174,7 +188,9 @@ export const AdaptivePage: React.FC = () => {
             <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
               {formatMoney(adaptiveDailyLimit)} / hari
             </p>
-            <span className="text-[11px] text-zinc-400 mt-0.5 block">untuk {remainingDays} hari tersisa</span>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">
+              untuk {remainingDays} hari tersisa · pos wajib terkunci {formatMoney(unrealizedEssential)}
+            </span>
           </div>
           <div>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">Rata-rata Belanja Harian</span>
@@ -198,6 +214,11 @@ export const AdaptivePage: React.FC = () => {
             <span className="text-[11px] text-zinc-400 mt-0.5 block">pengeluaran bulan ini</span>
           </div>
         </div>
+        {unrealizedEssential > remainingBudget && (
+          <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+            Pos wajib yang belum dibayar ({formatMoney(unrealizedEssential)}) melebihi sisa anggaran ({formatMoney(remainingBudget)}) — batas harian Rp0. Tahan belanja fleksibel atau turunkan target tabungan di Optimasi.
+          </p>
+        )}
       </section>
 
       {/* Adaptive Status Banner */}
@@ -223,11 +244,19 @@ export const AdaptivePage: React.FC = () => {
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-              Simulator Tambahan Pengeluaran Hari Ini
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                Simulator Tambahan Pengeluaran Hari Ini
+              </h3>
+              <InfoHelp
+                label="Penjelasan Simulator Pengeluaran Hari Ini"
+                title="Simulator Tambahan Pengeluaran"
+                plain="Geser untuk mencoba: kalau hari ini kamu belanja sekian, berapa batas aman besok sampai akhir bulan? Angka besok langsung berubah."
+                formula="Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)"
+              />
+            </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Uji bagaimana tambahan pengeluaran saat ini mengoreksi batas aman hari esok
+              Uji dampak belanja hari ini ke batas besok
             </p>
           </div>
           <span className="font-mono-num tabular-nums text-sm font-bold text-rose-600 dark:text-rose-400">
@@ -243,6 +272,20 @@ export const AdaptivePage: React.FC = () => {
           onChange={(e) => setExtraExpenseSim(Number(e.target.value) || 0)}
           className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
         />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+          <span>
+            Batas besok (t+1):{' '}
+            <span className="font-mono-num tabular-nums font-bold text-sky-600 dark:text-sky-400">
+              {formatMoney(tomorrowDailyLimit)}/hari
+            </span>{' '}
+            untuk {Math.max(0, remainingDays - 1)} hari tersisa
+          </span>
+          {extraExpenseSim > 0 && (
+            <span className="font-medium text-amber-600 dark:text-amber-400">
+              Turun {formatMoney(Math.abs(tomorrowDelta))}/hari dibanding tanpa simulasi
+            </span>
+          )}
+        </div>
       </section>
 
       {/* Re-balancing Quota Table */}
@@ -252,25 +295,16 @@ export const AdaptivePage: React.FC = () => {
             <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
               Penyesuaian Kuota Kategori Otomatis
             </h3>
-            <button
-              type="button"
-              onClick={() => setShowKuotaInfo(!showKuotaInfo)}
-              aria-label="Cara Kerja Kuota Harian"
-              className="h-6 w-6 rounded-full border border-zinc-700/50 hover:bg-zinc-800/40 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-zinc-700 dark:text-zinc-300"
-            >
-              ?
-            </button>
+            <InfoHelp
+              label="Penjelasan Kuota Harian per Kategori"
+              title="Kuota Harian per Kategori"
+              plain="Sisa jatah tiap kategori bulan ini dibagi sisa hari. Kalau kecepatan belanjamu di atas batas aman, kuota fleksibel otomatis dikurangi sedikit."
+              formula="Kuota/hari = (Kuota Bulanan − Sudah Dibelanjakan) ÷ Sisa Hari"
+            />
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
             Kuota harian per kategori untuk {remainingDays} hari tersisa.
           </p>
-          {showKuotaInfo && (
-            <div className="mt-2 rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
-              Angka harian = (kuota bulanan − yang sudah dibelanjakan bulan ini) ÷{' '}
-              {remainingDays} hari tersisa. Kuota bulanan berasal dari perkiraan dan alokasi
-              optimal bulan ini.
-            </div>
-          )}
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/[0.08]">
