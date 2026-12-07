@@ -21,7 +21,6 @@ import {
 } from './calculations';
 import {
   computeNiceAxisScale,
-  displayAccountName,
   formatDateShort,
   formatMoney,
   getMonthKey,
@@ -35,7 +34,7 @@ import {
   daysInMonthOf,
 } from './forecast';
 import { computeOptimization } from './optimization';
-import { computeMovingAveragePrediction, computeLinearRegressionPrediction } from './prediction';
+import { computeMovingAveragePrediction } from './prediction';
 
 export interface PdfReportInput {
   selectedPeriod: string;
@@ -918,9 +917,16 @@ export function generatePdfReport(input: PdfReportInput): void {
         if (isTransferTransaction(t) || isSavingsTransaction(t)) {
           return;
         }
-        const amt = t.keluar > 0 ? t.keluar : t.masuk;
-        if (amt <= 0) return;
-        const mName = displayAccountName(normalizePaymentMethod(t.metode || 'Cash'));
+        // Hitungnya harus sama dengan nominal tabel (hanya PENGELUARAN —
+        // lihat buildPaymentMethodData): pemasukan ikut terhitung akan
+        // menggelembungkan jumlah, mis. 27 pemasukan rutin tunai dan
+        // bunga SeaBank ikut masuk hitungan.
+        if (t.tipe !== 'Pengeluaran' || t.keluar <= 0) return;
+        // Kunci peta harus sama dengan nama di unifiedPaymentMethods
+        // (hasil normalizePaymentMethod: 'Cash', 'ShopeePay', 'QRIS').
+        // Dulu memakai displayAccountName di sini sehingga 'Cash' jadi
+        // 'Tunai' dan tidak pernah cocok — jumlah transaksi Cash selalu 0.
+        const mName = normalizePaymentMethod(t.metode || 'Cash');
         methodCountMap.set(mName, (methodCountMap.get(mName) || 0) + 1);
       });
 
@@ -1191,18 +1197,27 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   // =========================================================
   // 4. PREDIKSI KEUANGAN BULAN DEPAN
+  // (Satu sumber dengan halaman Prediksi/Optimasi/Adaptif: model Hybrid
+  // dari computeSharedForecast. Dulu bagian ini memakai regresi total
+  // sehingga pemasukan bulan depan tidak cocok dengan halaman.)
   // =========================================================
+  // Dihitung di awal Bagian 4 supaya Bagian 4, 5, dan 7 memakai objek
+  // yang sama (bukan dihitung ulang per bagian).
+  const sharedForecast = computeSharedForecast(transactions);
   drawSectionHeading('4. Prediksi Keuangan Bulan Depan');
-  drawMethodNote('Prediksi (Regresi)');
+  drawMethodNote('Prediksi AI (Hybrid)');
 
-  const regPrediction = computeLinearRegressionPrediction(transactions);
-  if (!regPrediction.available) {
+  const nextAi = sharedForecast.realVsAi.nextAi;
+  if (!sharedForecast.available) {
     drawEmptyNote(
       transactions.length === 0
         ? 'Belum ada data pada bagian ini'
-        : `Belum ada data pada bagian ini (${regPrediction.confidenceReason})`
+        : `Belum ada data pada bagian ini (${sharedForecast.confidenceReason})`
     );
   } else {
+    drawBodyText(
+      'Model Hybrid yang sama dengan halaman Prediksi: pemasukan rutin terjadwal + regresi non-rutin; pengeluaran = jumlah regresi tiap kategori.'
+    );
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -1218,10 +1233,10 @@ export function generatePdfReport(input: PdfReportInput): void {
       head: [['Prediksi Pemasukan', 'Prediksi Pengeluaran', 'Proyeksi Saldo Bersih', 'Tingkat Keyakinan']],
       body: [
         [
-          `${formatMoney(regPrediction.predictedIncome)} (Akurasi ${(regPrediction.r2Income * 100).toFixed(0)}%)`,
-          `${formatMoney(regPrediction.predictedExpense)} (Akurasi ${(regPrediction.r2Expense * 100).toFixed(0)}%)`,
-          formatMoney(regPrediction.predictedBalance),
-          regPrediction.confidenceLevel,
+          formatMoney(nextAi.income),
+          formatMoney(nextAi.expense),
+          formatMoney(nextAi.balance),
+          sharedForecast.confidenceLevel,
         ],
       ],
       columnStyles: {
@@ -1234,7 +1249,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     });
     y = getLastY(y);
 
-    if (regPrediction.categoryTrends.length > 0) {
+    if (sharedForecast.categoryForecasts.length > 0) {
       ensureSpace(12);
       autoTable(doc, {
         startY: y,
@@ -1249,7 +1264,7 @@ export function generatePdfReport(input: PdfReportInput): void {
         },
         bodyStyles: { fontSize: 7.8, textColor: [30, 41, 59], cellPadding: 3 },
         head: [['Kategori Belanja', 'Pengeluaran Utama', 'Proyeksi Bulan Depan', 'Arah Tren']],
-        body: regPrediction.categoryTrends.map((ct) => [
+        body: sharedForecast.categoryForecasts.map((ct) => [
           sanitizePdfText(formatCategoryLabel(ct.category)),
           formatMoney(ct.baseline),
           formatMoney(ct.predicted),
@@ -1325,8 +1340,8 @@ export function generatePdfReport(input: PdfReportInput): void {
   // terisi seperti kartu Optimasi di dashboard.
   // Dasar prediksi yang sama dengan halaman Prediksi/Optimasi/Adaptif:
   // baseline & forecast LP memakai perkiraan bersama (shared forecast),
-  // supaya alokasi di laporan ini sama dengan di halaman.
-  const sharedForecast = computeSharedForecast(transactions);
+  // supaya alokasi di laporan ini sama dengan di halaman. Objeknya sudah
+  // dihitung di awal Bagian 4 dan dipakai ulang di sini.
   let adaptiveSourceTransactions =
     adaptiveMonthTransactions.length > 0 ? adaptiveMonthTransactions : transactions;
   let optimization = computeLinearProgrammingOptimization({
@@ -1377,7 +1392,7 @@ export function generatePdfReport(input: PdfReportInput): void {
       head: [
         [
           'Perkiraan Pengeluaran (Dasar)',
-          'Target Tabungan Optimal',
+          'Target Tabungan',
           'Total Alokasi Belanja',
           'Potensi Penghematan',
         ],
@@ -1406,6 +1421,16 @@ export function generatePdfReport(input: PdfReportInput): void {
     drawBodyText(
       'Perkiraan pengeluaran di atas dipakai sebagai dasar pembagian alokasi tiap kategori.'
     );
+
+    // Peringatan yang sama dengan halaman Optimasi: target di atas belum
+    // tentu aman. Kalau melebihi batas aman maksimal, tulis kekurangannya
+    // supaya pembaca tidak mengira target itu sudah tercapai.
+    if (optimization.savingsTarget > optimization.maxSafeSavings) {
+      drawBodyText(
+        `Target ${formatMoney(optimization.savingsTarget)} melebihi batas aman · kekurangan ${formatMoney(optimization.savingsTarget - optimization.maxSafeSavings)} · maks aman ${formatMoney(optimization.maxSafeSavings)}.`,
+        true
+      );
+    }
 
     ensureSpace(12);
     autoTable(doc, {
@@ -1718,16 +1743,17 @@ export function generatePdfReport(input: PdfReportInput): void {
   drawSubHeading('Kondisi Keuangan');
   drawBodyText(smartSummary.kondisiKeuangan);
 
-  // Prediksi: hanya info yang BELUM ada di Bagian 4 (rentang proyeksi
-  // & tingkat keyakinan). Angka prediksi titiknya tidak diulang —
-  // sudah ada lengkap di Bagian 4. Penjelasan defisit (bila ada)
-  // tidak ditulis di sini karena sudah menjadi butir di "Risiko &
-  // Peringatan" di bawah.
+  // Prediksi: angka titiknya sama dengan Bagian 4 (model Hybrid yang sama
+  // dengan halaman Prediksi) supaya tidak ada dua versi angka di laporan
+  // ini. Dulu memakai rentang Moving Average (min–maks bulan penuh
+  // terakhir) yang menyesatkan: pengeluaran bulan depan Rp841.850 berada
+  // di luar rentang itu, dan keyakinannya ("Rendah") bertentangan dengan
+  // halaman ("Tinggi").
   drawSubHeading('Prediksi');
   drawBodyText(
-    maPrediction.available
-      ? `Tingkat keyakinan ${maPrediction.confidenceLevel} (${maPrediction.fullMonthsCount} bulan penuh, ${maPrediction.monthsCount} total periode). Rentang proyeksi bulan depan: pemasukan ${formatMoney(maPrediction.incomeRange.min)}–${formatMoney(maPrediction.incomeRange.max)}, pengeluaran ${formatMoney(maPrediction.expenseRange.min)}–${formatMoney(maPrediction.expenseRange.max)}, saldo ${formatMoney(maPrediction.balanceRange.min)}–${formatMoney(maPrediction.balanceRange.max)}. ${maPrediction.confidenceReason}`
-      : `Prediksi belum tersedia karena baru terdapat ${maPrediction.monthsCount} periode data historis (${maPrediction.fullMonthsCount} bulan penuh).`
+    sharedForecast.available
+      ? `Tingkat keyakinan ${sharedForecast.confidenceLevel}. ${sharedForecast.confidenceReason} Prediksi bulan depan (Hybrid): pemasukan ${formatMoney(sharedForecast.realVsAi.nextAi.income)}, pengeluaran ${formatMoney(sharedForecast.realVsAi.nextAi.expense)}, saldo ${formatMoney(sharedForecast.realVsAi.nextAi.balance)}${sharedForecast.realVsAi.nextAi.balance < 0 ? ' (defisit — pengeluaran diprediksi melebihi pemasukan)' : ''}.`
+      : `Prediksi belum tersedia karena belum ada data historis yang cukup.`
   );
 
   // Risiko: buang butir yang sudah muncul di bagian lain — peringatan
@@ -1741,6 +1767,14 @@ export function generatePdfReport(input: PdfReportInput): void {
     if ([...section3InsightTitles].some((t) => r.includes(t))) return false;
     return true;
   });
+  // Defisit bulan depan (model Hybrid) adalah risiko nyata yang tidak
+  // ditangkap Moving Average — penyangga saldo menutupinya sehingga
+  // risiko MA kosong, padahal halaman Optimasi menampilkan "Defisit".
+  if (sharedForecast.available && sharedForecast.realVsAi.nextAi.balance < 0) {
+    uniqueRisiko.unshift(
+      `Proyeksi bulan depan defisit ${formatMoney(Math.abs(sharedForecast.realVsAi.nextAi.balance))}: pengeluaran ${formatMoney(sharedForecast.realVsAi.nextAi.expense)} diprediksi melebihi pemasukan ${formatMoney(sharedForecast.realVsAi.nextAi.income)}.`
+    );
+  }
   drawBulletList(
     uniqueRisiko.length > 0
       ? uniqueRisiko
@@ -1748,7 +1782,15 @@ export function generatePdfReport(input: PdfReportInput): void {
   );
 
   drawSubHeading('Rekomendasi Tindakan');
-  drawBulletList(smartSummary.rekomendasi);
+  // Saring rekomendasi yang sudah tidak berlaku: "alokasikan surplus
+  // untuk menutup kekurangan target" bertentangan dengan tabel target
+  // Bagian 2 kalau target sebenarnya sudah 100% tercapai (terkumpul
+  // dihitung dari saldo akun termasuk bunga, sedangkan rekomendasi itu
+  // memakai setoran transaksi saja sehingga masih melihat kekurangan).
+  const rekomendasiTindakan = smartSummary.rekomendasi.filter(
+    (r) => !(activeSavingsCollected >= activeSavingsTarget && r.startsWith('Segera alokasikan surplus'))
+  );
+  drawBulletList(rekomendasiTindakan);
 
   // Target Tabungan: tanpa anak kalimat "jaga pengeluaran harian di
   // bawah ..." — angka batas harian itu sudah ada di Bagian 5 (Optimasi).
