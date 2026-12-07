@@ -159,11 +159,132 @@ export const AccountsPage: React.FC = () => {
     }
   };
 
+  // Kartu akun digital-wallet: aksen per jenis + bar proporsi terhadap total saldo.
+  const renderAccountCard = (acc: (typeof accountsWithBalance)[number]) => {
+    const Icon =
+      acc.type === 'Cash' ? Wallet : acc.type === 'Bank' ? CreditCard : Smartphone;
+    const isCash =
+      acc.type === 'Cash' || acc.name.trim().toLowerCase() === 'cash';
+    const isSavingsAcc =
+      acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan');
+    const sharePct =
+      totalAccountBalance > 0
+        ? Math.round((acc.currentBalance / totalAccountBalance) * 100)
+        : 0;
+
+    return (
+      <div
+        key={acc.id}
+        className="min-w-0 card card-lift p-5 flex flex-col justify-between gap-4"
+      >
+        <div
+          className={`h-1.5 w-full rounded-full ${
+            isSavingsAcc
+              ? 'bg-gradient-to-r from-grape via-brand-500 to-glow'
+              : 'bg-gradient-to-r from-brand-600 via-brand-500 to-glow'
+          }`}
+        />
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                isSavingsAcc
+                  ? 'bg-grape/10 text-grape'
+                  : 'bg-brand-50 text-brand-600'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="card-title truncate">
+                {displayAccountName(acc.name)}
+              </h3>
+              <p className="text-xs text-slate-500 truncate">
+                {acc.type} · <span className="font-mono-num tabular-nums">{acc.transactionCount}</span> transaksi
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => openEditModal(acc)}
+              aria-label={`Edit sumber dana ${acc.name}`}
+              className="p-2 rounded-lg text-slate-500 hover:bg-brand-100/60 hover:text-ink cursor-pointer"
+            >
+              <Edit2 className="h-4 w-4" />
+            </button>
+            {!isCash && (
+              <button
+                type="button"
+                onClick={() => handleDelete(acc)}
+                aria-label={`Hapus sumber dana ${acc.name}`}
+                className="p-2 rounded-lg text-slate-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <p className="text-xs text-slate-500">Saldo Saat Ini</p>
+          <p
+            className={`font-mono-num tabular-nums text-xl font-bold mt-0.5 ${
+              acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan')
+                ? 'text-amber-600'
+                : 'text-brand-600'
+            }`}
+          >
+            {formatMoney(acc.currentBalance)}
+          </p>
+          <p className="mt-1 font-mono-num tabular-nums text-xs text-slate-500">
+            Awal {formatMoney(acc.initialBalance)} ·{' '}
+            <span className="text-emerald-600">
+              Masuk {formatMoney(acc.totalIn)}
+            </span>{' '}
+            ·{' '}
+            <span className="text-rose-600">
+              Keluar {formatMoney(acc.totalOut)}
+            </span>
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span>Proporsi dari total saldo</span>
+            <span className="font-mono-num tabular-nums font-semibold text-slate-700">{sharePct}%</span>
+          </div>
+          <div className="h-2 w-full rounded-full bg-brand-100/70 overflow-hidden">
+            <div
+              className={`h-full rounded-full ${
+                isSavingsAcc
+                  ? 'bg-gradient-to-r from-grape via-brand-500 to-glow'
+                  : 'bg-gradient-to-r from-brand-600 via-brand-500 to-glow'
+              }`}
+              style={{ width: `${sharePct}%` }}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            navigate('/transactions', { state: { selectedAccount: acc.name } })
+          }
+          className="w-full min-h-[38px] rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-brand-100/60 transition-colors cursor-pointer"
+        >
+          Lihat Transaksi Sumber Dana
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
+          <h2 className="page-title">
             Manajemen Sumber Dana Keuangan
           </h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
@@ -199,39 +320,80 @@ export const AccountsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        <div className="card-glass p-4">
-          <span className="text-xs text-slate-500">Uang Tunai</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
-            {formatMoney(cashBalance)}
-          </p>
-        </div>
-        <div className="card-glass p-4">
-          <span className="text-xs text-slate-500">Saldo Digital</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
-            {formatMoney(digitalBalance)}
-          </p>
-        </div>
-        <div className="card-glass p-4">
-          <span className="text-xs text-slate-500">Sisa Saldo (Kas Likuid)</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
+      {/* Ringkasan: Kas Likuid vs Tabungan */}
+      <section aria-label="Ringkasan sumber dana" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="card p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="card-title">Kas Likuid</h3>
+            <span className="inline-flex items-center rounded-md border border-brand-100 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">
+              Tunai + Digital
+            </span>
+          </div>
+          <p className="mt-2 font-display tabular-nums text-2xl font-bold text-brand-600">
             {formatMoney(liquidBalance)}
           </p>
+          <div className="mt-3 space-y-2.5">
+            <div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500">Uang Tunai</span>
+                <span className="font-mono-num tabular-nums font-semibold text-ink">{formatMoney(cashBalance)}</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-brand-500"
+                  style={{ width: `${liquidBalance > 0 ? Math.round((cashBalance / liquidBalance) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500">Saldo Digital</span>
+                <span className="font-mono-num tabular-nums font-semibold text-ink">{formatMoney(digitalBalance)}</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-glow"
+                  style={{ width: `${liquidBalance > 0 ? Math.round((digitalBalance / liquidBalance) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="card-glass p-4">
-          <span className="text-xs text-slate-500">Total Tabungan</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 mt-1">
+        <div className="card p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="card-title">Total Tabungan</h3>
+            <span className="inline-flex items-center rounded-md border border-grape/20 bg-grape/10 px-2 py-0.5 text-[11px] font-medium text-grape">
+              Rekening Bank
+            </span>
+          </div>
+          <p className="mt-2 font-display tabular-nums text-2xl font-bold text-amber-600">
             {formatMoney(bankBalance)}
           </p>
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500">Proporsi dari total saldo</span>
+              <span className="font-mono-num tabular-nums font-semibold text-ink">
+                {totalAccountBalance > 0 ? Math.round((bankBalance / totalAccountBalance) * 100) : 0}%
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 w-full rounded-full bg-brand-100/70 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-grape via-brand-500 to-glow"
+                style={{ width: `${totalAccountBalance > 0 ? Math.round((bankBalance / totalAccountBalance) * 100) : 0}%` }}
+              />
+            </div>
+          </div>
         </div>
-        <div className="card-glass p-4 col-span-2 sm:col-span-1">
-          <span className="text-xs text-slate-500">Total Semua Sumber Dana</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 mt-1">
+        <div className="card-insight p-5">
+          <h3 className="card-title">Total Semua Sumber Dana</h3>
+          <p className="mt-2 font-display tabular-nums text-2xl font-bold text-emerald-600">
             {formatMoney(totalAccountBalance)}
           </p>
+          <p className="mt-3 text-xs text-slate-500">
+            Kas likuid {formatMoney(liquidBalance)} + tabungan {formatMoney(bankBalance)}
+          </p>
         </div>
-      </div>
+      </section>
 
       {/* Account Cards */}
       {(() => {
@@ -267,106 +429,31 @@ export const AccountsPage: React.FC = () => {
           );
         }
 
+        const liquidAccounts = visibleAccounts.filter(
+          (acc) => !(acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan'))
+        );
+        const savingsAccounts = visibleAccounts.filter(
+          (acc) => acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan')
+        );
+
         return (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {visibleAccounts.map((acc) => {
-              const Icon =
-                acc.type === 'Cash' ? Wallet : acc.type === 'Bank' ? CreditCard : Smartphone;
-              const isCash =
-                acc.type === 'Cash' || acc.name.trim().toLowerCase() === 'cash';
-              const isSavingsAcc =
-                acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan');
-
-            return (
-              <div
-                key={acc.id}
-                className="min-w-0 card-glass card-lift p-5 flex flex-col justify-between gap-4"
-              >
-                <div
-                  className={`h-1.5 w-full rounded-full ${
-                    isSavingsAcc
-                      ? 'bg-gradient-to-r from-grape via-brand-500 to-glow'
-                      : 'bg-gradient-to-r from-brand-600 via-brand-500 to-glow'
-                  }`}
-                />
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                        isSavingsAcc
-                          ? 'bg-grape/10 text-grape'
-                          : 'bg-brand-50 text-brand-600'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-display text-base font-bold text-ink truncate">
-                        {displayAccountName(acc.name)}
-                      </h3>
-                      <p className="text-xs text-slate-500 truncate">
-                        {acc.type} · <span className="font-mono-num tabular-nums">{acc.transactionCount}</span> transaksi
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(acc)}
-                      aria-label={`Edit sumber dana ${acc.name}`}
-                      className="p-2 rounded-lg text-slate-500 hover:bg-brand-100/60 hover:text-ink cursor-pointer"
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </button>
-                    {!isCash && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(acc)}
-                        aria-label={`Hapus sumber dana ${acc.name}`}
-                        className="p-2 rounded-lg text-slate-500 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
+          <div className="space-y-8">
+            {liquidAccounts.length > 0 && (
+              <section aria-label="Kas likuid">
+                <h3 className="section-title mb-3">Kas Likuid</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {liquidAccounts.map((acc) => renderAccountCard(acc))}
                 </div>
-
-                <div>
-                  <p className="text-xs text-slate-500">Saldo Saat Ini</p>
-                  <p
-                    className={`font-mono-num tabular-nums text-xl font-bold mt-0.5 ${
-                      acc.type === 'Bank' || acc.name.toLowerCase().includes('tabungan')
-                        ? 'text-amber-600 '
-                        : 'text-brand-600 '
-                    }`}
-                  >
-                    {formatMoney(acc.currentBalance)}
-                  </p>
-                  <p className="mt-1 font-mono-num tabular-nums text-xs text-slate-500">
-                    Awal {formatMoney(acc.initialBalance)} ·{' '}
-                    <span className="text-emerald-600">
-                      Masuk {formatMoney(acc.totalIn)}
-                    </span>{' '}
-                    ·{' '}
-                    <span className="text-rose-600">
-                      Keluar {formatMoney(acc.totalOut)}
-                    </span>
-                  </p>
+              </section>
+            )}
+            {savingsAccounts.length > 0 && (
+              <section aria-label="Tabungan">
+                <h3 className="section-title mb-3">Tabungan</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {savingsAccounts.map((acc) => renderAccountCard(acc))}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate('/transactions', { state: { selectedAccount: acc.name } })
-                  }
-                  className="w-full min-h-[38px] rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-brand-100/60 transition-colors cursor-pointer"
-                >
-                  Lihat Transaksi Sumber Dana
-                </button>
-              </div>
-            );
-            })}
+              </section>
+            )}
           </div>
         );
       })()}
@@ -378,9 +465,9 @@ export const AccountsPage: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
         >
-          <div className="w-full max-w-md card-glass p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md card p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-ink">
+              <h3 className="card-title">
                 {editing ? 'Edit Sumber Dana' : 'Tambah Sumber Dana Baru'}
               </h3>
               <button
