@@ -54,12 +54,13 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
     prediksi: {
       title: 'Prediksi Keuangan (Regresi Linear)',
       subtitle: 'Pemodelan Tren Statistik Masa Depan',
-      desc: 'Menggunakan pemodelan matematis Regresi Linear di seluruh bulan historis penuh untuk memproyeksikan tren pemasukan, pengeluaran konsumsi, dan sisa saldo bulan depan beserta koefisien determinasi akurasi tren (R²).',
+      desc: 'Pemasukan diprediksi secara Hybrid: pemasukan rutin diambil langsung dari jadwal hasil auto-tracking (kepastian tinggi), pemasukan non-rutin diprediksi dengan Regresi Linear. Pengeluaran diprediksi per kategori dengan Regresi Linear, lalu dijumlah.',
       formulas: [
+        'Prediksi Pemasukan = Rutin Terjadwal + Regresi Non-Rutin',
+        'Prediksi Pengeluaran = Σ Prediksi Regresi Linear per Kategori',
         'Persamaan Garis Tren: y = a + bx',
-        'Slope (b) = [N(Σxy) - (Σx)(Σy)] / [N(Σx²) - (Σx)²]',
-        'Intercept (a) = [Σy - b(Σx)] / N',
         'Koefisien Determinasi R² = 1 - (SS_residual / SS_total)',
+        'Akhir Bulan Ini = Tercatat + Rutin Belum Cair + Proyeksi Non-Rutin',
       ],
     },
     optimasi: {
@@ -69,17 +70,19 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
       formulas: [
         'Fungsi Tujuan: Maksimalkan Z = Prediksi Pemasukan - Σ x_i (Target Tabungan)',
         'Kendala Pos Wajib (Essential): x_i ≥ 0.95 * Baseline Regresi',
-        'Kendala Pos Fleksibel (Diskresioner): x_i = 0.70 * Baseline Regresi (atau pangkas optimal)',
+        'Kendala Pos Fleksibel: pemangkasan maks 50% dari forecast (x_i ≥ 0.50 * forecast)',
+        'Batas Aman Maksimal = hemat wajar pos wajib (5%) + pangkas maks pos fleksibel (50%)',
       ],
     },
     adaptif: {
       title: 'Kontrol Harian Adaptif (Model Predictive Control / MPC)',
       subtitle: 'Siklus Kontrol Tertutup Real-Time',
-      desc: 'Siklus kontrol tertutup yang menggabungkan basis Prediksi Regresi Linear dan target Program Linear dengan data pengeluaran aktual mid-month, mendeteksi deviasi belanja secara dinamis, dan menghitung ulang kuota aman harian (Rp/hari) untuk sisa hari.',
+      desc: 'Siklus kontrol tertutup yang menggabungkan basis Prediksi Regresi Linear dan target Program Linear dengan data pengeluaran aktual bulan berjalan, mendeteksi deviasi belanja secara dinamis, dan menghitung ulang kuota aman harian (Rp/hari) untuk sisa hari.',
       formulas: [
         'Burn Rate Aktual = Total Pengeluaran Aktual / Hari Terlewati',
-        'Sisa Anggaran = Target Anggaran Bulan Ini - Pengeluaran Aktual - Simulasi Tambahan',
-        'Batas Kuota Harian Adaptif (Safe-to-Spend) = Sisa Anggaran / Sisa Hari',
+        'Sisa Anggaran = Total Alokasi Optimal - Pengeluaran Aktual - Simulasi Tambahan',
+        'Pos Wajib Belum Terealisasi = Σ (Alokasi Wajib - Sudah Dibelanjakan), min 0',
+        'Batas Aman Harian = (Sisa Anggaran - Pos Wajib Belum Terealisasi) / Sisa Hari',
       ],
     },
   };
