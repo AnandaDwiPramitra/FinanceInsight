@@ -63,7 +63,7 @@ export const OptimizationPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+              <h2 className="page-title">
                 Optimasi Anggaran
               </h2>
               <button
@@ -85,15 +85,15 @@ export const OptimizationPage: React.FC = () => {
 
       {/* Warning Notice if target is extremely high */}
       {isTargetTooHigh && (
-        <div role="alert" className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-xs sm:text-sm text-amber-800">
+        <div role="alert" className="card-alert p-4 text-xs sm:text-sm text-amber-800">
           Target tabungan melebihi batas pangkas pos fleksibel; menampilkan penghematan maksimal yang aman.
         </div>
       )}
 
       {/* Dasar Prediksi — angka yang sama dengan halaman Prediksi */}
-      <section className="card-glass p-5 space-y-3">
+      <section className="card p-5 space-y-3">
         <div className="relative flex items-center gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900">
+          <h3 className="section-title">
             Dasar Prediksi Bulan Depan
           </h3>
           <InfoHelp
@@ -106,7 +106,7 @@ export const OptimizationPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <span className="text-xs text-slate-500">Prediksi Pemasukan</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 mt-1">
+            <p className="font-mono-num tabular-nums text-xl font-bold text-emerald-600 mt-1">
               {formatMoney(sharedForecast.nextMonthIncome)}
             </p>
             <span className="text-[11px] text-slate-400 mt-0.5 block">
@@ -115,7 +115,7 @@ export const OptimizationPage: React.FC = () => {
           </div>
           <div>
             <span className="text-xs text-slate-500">Prediksi Pengeluaran</span>
-            <p className="font-mono-num tabular-nums text-lg font-bold text-rose-600 mt-1">
+            <p className="font-mono-num tabular-nums text-xl font-bold text-rose-600 mt-1">
               {formatMoney(sharedForecast.nextMonthExpense)}
             </p>
             <span className="text-[11px] text-slate-400 mt-0.5 block">
@@ -124,7 +124,7 @@ export const OptimizationPage: React.FC = () => {
           </div>
           <div>
             <span className="text-xs text-slate-500">Proyeksi Saldo</span>
-            <p className={`font-mono-num tabular-nums text-lg font-bold mt-1 ${sharedForecast.nextMonthBalance >= 0 ? 'text-brand-600' : 'text-rose-600'}`}>
+            <p className={`font-mono-num tabular-nums text-xl font-bold mt-1 ${sharedForecast.nextMonthBalance >= 0 ? 'text-brand-600' : 'text-rose-600'}`}>
               {formatMoney(sharedForecast.nextMonthBalance)}
             </p>
             <span className="text-[11px] text-slate-400 mt-0.5 block">
@@ -134,27 +134,28 @@ export const OptimizationPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="card-glass card-lift p-4">
+      {/* Summary Strip — Target Tabungan sebagai angka utama */}
+      <div className="grid grid-cols-2 lg:grid-cols-12 gap-4">
+        <div className="card-kpi p-4 card-lift lg:col-span-3">
           <span className="text-xs text-slate-500">Pemasukan yang Dibutuhkan</span>
           <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 mt-1">
             {formatMoney(opt.totalForecastedExpense + opt.savingsTarget + 500000)}
           </p>
         </div>
-        <div className="card-glass card-lift p-4">
-          <span className="text-xs text-slate-500">Target Tabungan</span>
-          <p className="font-mono-num tabular-nums text-lg font-bold text-amber-600 mt-1">
+        <div className="card relative overflow-hidden p-4 card-lift lg:col-span-3">
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 to-amber-500" />
+          <span className="text-xs font-semibold text-amber-700">Target Tabungan</span>
+          <p className="font-mono-num tabular-nums text-[22px] leading-tight font-bold text-amber-600 mt-1">
             {formatMoney(opt.savingsTarget)}
           </p>
         </div>
-        <div className="card-glass card-lift p-4">
+        <div className="card-kpi p-4 card-lift lg:col-span-3">
           <span className="text-xs text-slate-500">Batas Maksimal Pengeluaran</span>
           <p className="font-mono-num tabular-nums text-lg font-bold text-brand-600 mt-1">
             {formatMoney(opt.totalOptimalAllocation)}
           </p>
         </div>
-        <div className="card-glass card-lift p-4">
+        <div className="card-kpi p-4 card-lift lg:col-span-3">
           <span className="text-xs text-slate-500">Total Potensi Penghematan</span>
           <p className="font-mono-num tabular-nums text-lg font-bold text-emerald-600 mt-1">
             {formatMoney(opt.totalPotentialSavings)}
@@ -163,25 +164,30 @@ export const OptimizationPage: React.FC = () => {
       </div>
 
       {/* Interactive Savings Target Simulation Input with Quick Presets & Status Banner */}
-      <section className="card-glass p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-slate-900">
-                Simulasi Target Tabungan Bulanan
-              </h3>
-              <InfoHelp
-                label="Penjelasan Simulasi Target Tabungan"
-                title="Simulasi Target Tabungan"
-                text="Hitung otomatis batas belanja baru di tiap kategori jika kamu mengubah nominal target tabungan bulanan."
-                formula="Alokasi = Forecast − Hemat · Hemat maks = 5% wajib + 50% fleksibel"
-              />
-            </div>
-            <p className="text-xs text-slate-500">
-              Ubah nilai, alokasi ikut berubah
-            </p>
+      <section className="card p-5 space-y-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="section-title">
+              Simulasi Target Tabungan Bulanan
+            </h3>
+            <InfoHelp
+              label="Penjelasan Simulasi Target Tabungan"
+              title="Simulasi Target Tabungan"
+              text="Hitung otomatis batas belanja baru di tiap kategori jika kamu mengubah nominal target tabungan bulanan."
+              formula="Alokasi = Forecast − Hemat · Hemat maks = 5% wajib + 50% fleksibel"
+            />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs text-slate-500">
+            Ubah nilai, alokasi ikut berubah
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Panel kontrol simulasi */}
+          <div className="lg:col-span-5 rounded-2xl border border-brand-100 bg-mist/50 p-4 space-y-3">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
+              Target Tabungan Baru
+            </span>
             <input
               type="number"
               step="50000"
@@ -189,49 +195,51 @@ export const OptimizationPage: React.FC = () => {
               value={customTarget}
               onChange={(e) => setCustomTarget(e.target.value)}
               placeholder={String(activeSavingsTarget || 300000)}
-              className="rounded-xl border border-brand-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 w-40"
+              className="rounded-xl border border-brand-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 w-full"
             />
             <button
               type="button"
               onClick={() => {
                 if (!customTarget) setCustomTarget(String(activeSavingsTarget || 300000));
               }}
-              className="rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 hover:opacity-90 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer shadow-xs"
+              className="w-full inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 hover:opacity-90 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer shadow-xs"
             >
               Terapkan
             </button>
-            <div className="flex items-center gap-1">
+            <div className="grid grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setCustomTarget('100000')}
-                className="rounded-lg border border-brand-100 bg-mist px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
+                className="rounded-lg border border-brand-100 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
               >
                 Rp100rb
               </button>
               <button
                 type="button"
                 onClick={() => setCustomTarget('250000')}
-                className="rounded-lg border border-brand-100 bg-mist px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
+                className="rounded-lg border border-brand-100 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
               >
                 Rp250rb
               </button>
               <button
                 type="button"
                 onClick={() => setCustomTarget('500000')}
-                className="rounded-lg border border-brand-100 bg-mist px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
+                className="rounded-lg border border-brand-100 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
               >
                 Rp500rb
               </button>
               <button
                 type="button"
                 onClick={() => setCustomTarget('900000')}
-                className="rounded-lg border border-brand-100 bg-mist px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
+                className="rounded-lg border border-brand-100 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-brand-50 cursor-pointer"
               >
                 Rp900rb
               </button>
             </div>
           </div>
-        </div>
+
+          {/* Panel hasil simulasi */}
+          <div className="lg:col-span-7 space-y-3">
 
         {/* Dynamic Status Banner */}
         {opt.isFeasible ? (
@@ -269,13 +277,15 @@ export const OptimizationPage: React.FC = () => {
             </button>
           </div>
         )}
+          </div>
+        </div>
       </section>
 
       {/* Alokasi Optimal Table */}
-      <section className="card-glass p-5 space-y-4">
+      <section className="card p-5 space-y-4">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="font-display text-base font-bold text-slate-900">
+            <h3 className="section-title">
               Rekomendasi Pembagian Alokasi Anggaran
             </h3>
             <InfoHelp
@@ -327,8 +337,16 @@ export const OptimizationPage: React.FC = () => {
                       <td className="py-3 px-4 font-mono-num tabular-nums text-right text-slate-700">
                         {formatMoney(item.baselineExpense)}
                       </td>
-                      <td className="py-3 px-4 font-mono-num tabular-nums text-right font-semibold text-slate-900">
-                        {formatMoney(item.optimalAllocation)}
+                      <td className="py-3 px-4 text-right">
+                        <span className="font-mono-num tabular-nums font-semibold text-slate-900">
+                          {formatMoney(item.optimalAllocation)}
+                        </span>
+                        <span className="mt-1.5 block h-1.5 w-24 ml-auto rounded-full bg-brand-100 overflow-hidden">
+                          <span
+                            className="block h-full rounded-full bg-brand-500"
+                            style={{ width: `${item.baselineExpense > 0 ? Math.min(100, Math.round((item.optimalAllocation / item.baselineExpense) * 100)) : 0}%` }}
+                          />
+                        </span>
                       </td>
                       <td className="py-3 px-4 font-mono-num tabular-nums text-right font-bold text-emerald-600">
                         {formatMoney(item.potentialSaving)}
@@ -343,10 +361,10 @@ export const OptimizationPage: React.FC = () => {
       </section>
 
       {budgets.length > 0 && (
-        <section className="card-glass p-5 space-y-4">
+        <section className="card p-5 space-y-4">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-base font-bold text-slate-900">
+              <h3 className="section-title">
                 Batas Anggaran Aktif
               </h3>
               <InfoHelp
@@ -397,7 +415,7 @@ export const OptimizationPage: React.FC = () => {
               return (
                 <div
                   key={b.id}
-                  className="rounded-xl border border-brand-100 bg-mist/60 card-lift p-4 space-y-2.5"
+                  className="card-kpi card-lift p-4 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-sm text-slate-900 truncate">
