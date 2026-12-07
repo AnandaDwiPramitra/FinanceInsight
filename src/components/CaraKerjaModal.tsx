@@ -52,9 +52,9 @@ export const CaraKerjaModal: React.FC<CaraKerjaModalProps> = ({
       ],
     },
     prediksi: {
-      title: 'Prediksi Keuangan (Real vs AI)',
-      subtitle: 'Fakta Berjalan vs Model Regresi Linear',
-      desc: 'Dua cara memprediksi ditampilkan berdampingan. Prediksi Real menghitung dari fakta: realisasi + run-rate harian + jadwal pemasukan rutin yang sudah terkunci. Prediksi AI menghitung dari pola: Regresi Linear atas histori multi-bulan (pemasukan Hybrid + regresi per kategori untuk pengeluaran).',
+      title: 'Prediksi Keuangan (Real & AI Hybrid)',
+      subtitle: 'Fakta Berjalan + Model Regresi Linear (Hybrid)',
+      desc: 'Dua cara memprediksi yang saling melengkapi ditampilkan berdampingan. Prediksi Real menghitung dari fakta: realisasi + run-rate harian + jadwal pemasukan rutin yang sudah terkunci. Prediksi AI menghitung dari pola: Regresi Linear atas histori multi-bulan (pemasukan Hybrid + regresi per kategori untuk pengeluaran).',
       formulas: [
         'Prediksi Real = Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin',
         'Prediksi AI (Pemasukan) = Rutin Terjadwal + Regresi Non-Rutin',
