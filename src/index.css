@@ -1,5 +1,44 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+
+/* FinanceInsight — Deep Blue FinTech (putih-biru) design tokens */
+@theme {
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3a86ef;
+  --color-brand-600: #4361ee;
+  --color-brand-700: #3651d6;
+  --color-brand-800: #2f3e9e;
+  --color-brand-900: #1c2541;
+  --color-ink: #0a1128;
+  --color-mist: #f4f7fe;
+  --color-mint: #06d6a0;
+  --color-coral: #ef476f;
+  --color-grape: #7209b7;
+  --color-glow: #4cc9f0;
+}
+
+@layer components {
+  /* Kartu putih kaca: border biru muda + shadow lembut */
+  .card-glass {
+    border-radius: 1.5rem;
+    border: 1px solid #dbeafe;
+    background: #ffffff;
+    box-shadow: 0 2px 16px rgba(67, 97, 238, 0.06);
+  }
+  /* Hover lift + glow biru */
+  .card-lift {
+    transition:
+      transform 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .card-lift:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 32px rgba(67, 97, 238, 0.16);
+  }
+}
 
 @layer base {
   :root {
@@ -12,10 +51,6 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     color-scheme: light;
-  }
-
-  html.dark {
-    color-scheme: dark;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -70,20 +105,6 @@ input::selection,
 textarea::selection {
   background-color: rgba(14, 165, 233, 0.25);
   color: #09090b;
-}
-
-.dark ::selection,
-html.dark ::selection {
-  background-color: rgba(56, 189, 248, 0.35) !important;
-  color: #fafafa !important;
-}
-
-.dark input::selection,
-.dark textarea::selection,
-html.dark input::selection,
-html.dark textarea::selection {
-  background-color: rgba(56, 189, 248, 0.35) !important;
-  color: #fafafa !important;
 }
 
 /* Print Isolation & A4 Pagination Rules */
