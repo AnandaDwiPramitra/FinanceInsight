@@ -1100,9 +1100,9 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:card-glass p-5 sm:p-6 shadow-xl">
+      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:card p-5 sm:p-6 shadow-xl">
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-brand-100">
-          <h2 className="font-display text-lg font-bold text-ink">
+          <h2 className="section-title">
             {initialData ? 'Edit Transaksi' : 'Tambah Transaksi Baru'}
           </h2>
           <button
