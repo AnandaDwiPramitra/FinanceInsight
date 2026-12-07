@@ -296,7 +296,7 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="absolute top-0 bottom-0 bg-zinc-900/10 border-x-2 border-zinc-900 cursor-grab active:cursor-grabbing"
+          className="absolute top-0 bottom-0 bg-brand-600/10 border-x-2 border-brand-600 cursor-grab active:cursor-grabbing"
         >
           <div
             role="slider"
@@ -310,7 +310,7 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
             onPointerCancel={handlePointerUp}
             className="absolute -left-2 top-0 bottom-0 w-4 flex items-center justify-center cursor-ew-resize"
           >
-            <span className="h-4 w-1.5 rounded-sm bg-zinc-900" />
+            <span className="h-4 w-1.5 rounded-sm bg-brand-600" />
           </div>
           <div
             role="slider"
@@ -324,7 +324,7 @@ const TimelineRangeSlider: React.FC<TimelineRangeSliderProps> = ({
             onPointerCancel={handlePointerUp}
             className="absolute -right-2 top-0 bottom-0 w-4 flex items-center justify-center cursor-ew-resize"
           >
-            <span className="h-4 w-1.5 rounded-sm bg-zinc-900" />
+            <span className="h-4 w-1.5 rounded-sm bg-brand-600" />
           </div>
         </div>
       </div>

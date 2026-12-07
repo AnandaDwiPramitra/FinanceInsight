@@ -294,7 +294,7 @@ export const PredictionPage: React.FC = () => {
                 onClick={() => setCaraKerjaOpen(true)}
                 aria-label="Cara Kerja Prediksi"
                 title="Cara Kerja Prediksi"
-                className="h-7 w-7 rounded-full border border-zinc-700/50 hover:bg-zinc-800/40 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-zinc-700"
+                className="h-7 w-7 rounded-full border border-brand-200 hover:bg-brand-100/60 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-slate-600"
               >
                 ?
               </button>
@@ -861,7 +861,7 @@ export const PredictionPage: React.FC = () => {
                           type="button"
                           disabled={confirmingId === s.id}
                           onClick={() => handleConfirmRoutine(s)}
-                          className="inline-flex items-center gap-1.5 self-start rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 self-start rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>Sudah Cair? Catat</span>

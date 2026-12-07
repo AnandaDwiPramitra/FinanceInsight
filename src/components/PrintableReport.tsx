@@ -106,11 +106,11 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
       disabled={isDownloading}
       aria-label="Unduh Laporan PDF"
       title="Unduh Laporan Eksekutif (PDF)"
-      className={`h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+      className={`h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs sm:text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
         fullWidth ? 'w-full' : ''
       }`}
     >
-      <FileDown className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+      <FileDown className="h-4 w-4 shrink-0 text-zinc-500" />
       <span>{isDownloading ? 'Menyiapkan PDF...' : 'Unduh Laporan'}</span>
     </button>
   );

@@ -12,9 +12,9 @@ export const ProfilePage: React.FC = () => {
   // Tampilan dibuat ramah untuk orang tua / mata yang kurang awas:
   // - Nama & email HANYA tampil sekali (di samping avatar), tidak ganda.
   // - Edit profil memakai tombol BESAR berlabel jelas "Edit Profil"
-  //   (ikon pensil + teks, selebar kartu), BUKAN ikon pensil kecil.
+  // (ikon pensil + teks, selebar kartu), BUKAN ikon pensil kecil.
   // - Kolom password baru & konfirmasi TIDAK muncul sebelum user menekan
-  //   tombol besar "Ubah Password".
+  // tombol besar "Ubah Password".
   const { user, updateProfileInfo, changePassword, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -104,34 +104,34 @@ export const ProfilePage: React.FC = () => {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
-        <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-[#FAFAFA]">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
           Profil Pengguna
         </h2>
-        <p className="mt-1 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="mt-1 text-xs sm:text-sm text-slate-500">
           Kelola informasi akun dan keamanan profil Anda
         </p>
       </div>
 
       {/* Kartu 1 — Profil. Nama & email tampil SEKALI di sini. */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-4">
+      <div className="card-glass p-6 space-y-4">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-[#18181B] text-zinc-600 dark:text-zinc-400">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-brand-100 bg-brand-100/60 text-brand-600">
             <UserIcon className="h-7 w-7" />
           </div>
           <div className="min-w-0">
-            <p className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA] truncate">
+            <p className="font-display text-lg font-bold text-slate-900 truncate">
               {user?.name}
             </p>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 truncate">
+            <p className="text-sm text-slate-500 truncate">
               {user?.email}
             </p>
           </div>
         </div>
 
         {isEditingProfile ? (
-          <form onSubmit={handleProfileSubmit} className="space-y-4 pt-2 border-t border-zinc-200 dark:border-white/[0.08]">
+          <form onSubmit={handleProfileSubmit} className="space-y-4 pt-2 border-t border-brand-100">
             <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Nama
               </label>
               <input
@@ -139,12 +139,12 @@ export const ProfilePage: React.FC = () => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-                className="w-full min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-base text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                className="w-full min-h-[48px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-base text-slate-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Email
               </label>
               <input
@@ -152,7 +152,7 @@ export const ProfilePage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="w-full min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-base text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                className="w-full min-h-[48px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-base text-slate-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
               />
             </div>
 
@@ -160,7 +160,7 @@ export const ProfilePage: React.FC = () => {
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-base font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-base font-semibold disabled:opacity-60 transition-colors cursor-pointer"
               >
                 <Save className="h-5 w-5" />
                 <span>{savingProfile ? 'Menyimpan...' : 'Simpan Profil'}</span>
@@ -168,7 +168,7 @@ export const ProfilePage: React.FC = () => {
               <button
                 type="button"
                 onClick={cancelEditProfile}
-                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] px-5 py-2 text-base font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-white px-5 py-2 text-base font-semibold text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
                 <span>Batal</span>
@@ -179,7 +179,7 @@ export const ProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsEditingProfile(true)}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-zinc-900 dark:border-[#FAFAFA] bg-white dark:bg-[#121215] px-5 py-2 text-base font-bold text-zinc-900 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-brand-600 bg-white px-5 py-2 text-base font-bold text-brand-600 hover:bg-brand-50 transition-colors cursor-pointer"
           >
             <Pencil className="h-5 w-5" />
             <span>Edit Profil</span>
@@ -189,30 +189,30 @@ export const ProfilePage: React.FC = () => {
 
       {/* Kartu 2 — Keamanan (Password). Kolom password tersembunyi sampai
           user menekan tombol besar "Ubah Password". */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-4">
+      <div className="card-glass p-6 space-y-4">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-[#18181B] text-zinc-600 dark:text-zinc-400">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-brand-100 bg-brand-100/60 text-brand-600">
             <Lock className="h-7 w-7" />
           </div>
           <div>
-            <p className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+            <p className="font-display text-lg font-bold text-slate-900">
               Keamanan
             </p>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            <p className="text-sm text-slate-500">
               Ubah password akun Anda
             </p>
           </div>
         </div>
 
-        <p className="text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p className="text-sm leading-relaxed text-slate-500">
           Kalau kamu login dengan Google, akunmu belum punya password. Mengatur password di sini akan
           menambahkan password, sehingga kamu juga bisa login dengan email + password.
         </p>
 
         {isChangingPassword ? (
-          <div className="space-y-4 pt-2 border-t border-zinc-200 dark:border-white/[0.08]">
+          <div className="space-y-4 pt-2 border-t border-brand-100">
             <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Password Baru
               </label>
               <input
@@ -221,12 +221,12 @@ export const ProfilePage: React.FC = () => {
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Minimal 6 karakter"
                 autoComplete="new-password"
-                className="w-full min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-base text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                className="w-full min-h-[48px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Konfirmasi Password Baru
               </label>
               <input
@@ -235,7 +235,7 @@ export const ProfilePage: React.FC = () => {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Ketik ulang password baru"
                 autoComplete="new-password"
-                className="w-full min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-base text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                className="w-full min-h-[48px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
               />
             </div>
 
@@ -244,7 +244,7 @@ export const ProfilePage: React.FC = () => {
                 type="button"
                 onClick={handlePasswordClick}
                 disabled={changingPassword}
-                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-base font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-base font-semibold disabled:opacity-60 transition-colors cursor-pointer"
               >
                 <Lock className="h-5 w-5" />
                 <span>{changingPassword ? 'Mengubah...' : 'Simpan Password Baru'}</span>
@@ -252,7 +252,7 @@ export const ProfilePage: React.FC = () => {
               <button
                 type="button"
                 onClick={cancelChangePassword}
-                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] px-5 py-2 text-base font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-white px-5 py-2 text-base font-semibold text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
                 <span>Batal</span>
@@ -263,7 +263,7 @@ export const ProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsChangingPassword(true)}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-zinc-900 dark:border-[#FAFAFA] bg-white dark:bg-[#121215] px-5 py-2 text-base font-bold text-zinc-900 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-brand-600 bg-white px-5 py-2 text-base font-bold text-brand-600 hover:bg-brand-50 transition-colors cursor-pointer"
           >
             <Lock className="h-5 w-5" />
             <span>Ubah Password</span>
@@ -272,12 +272,12 @@ export const ProfilePage: React.FC = () => {
       </div>
 
       {/* Sesi Akun & Logout */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 space-y-3">
+      <div className="card-glass p-6 space-y-3">
         <div>
-          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+          <h3 className="font-display text-base font-bold text-slate-900">
             Sesi Akun
           </h3>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-slate-500">
             Keluar dari sesi akun Anda pada perangkat ini
           </p>
         </div>
@@ -285,7 +285,7 @@ export const ProfilePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowLogoutConfirm(true)}
-            className="min-h-[48px] inline-flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-2 text-base font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer"
+            className="min-h-[48px] inline-flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-2 text-base font-semibold text-rose-600 hover:bg-rose-500/15 transition-colors cursor-pointer"
           >
             <LogOut className="h-5 w-5" />
             <span>Logout dari Akun</span>
@@ -293,8 +293,8 @@ export const ProfilePage: React.FC = () => {
         </div>
       </div>
 
-      <p className="flex items-start gap-2 text-xs text-zinc-500 dark:text-zinc-400 px-1">
-        <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-zinc-500 dark:text-zinc-400" />
+      <p className="flex items-start gap-2 text-xs text-slate-500 px-1">
+        <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-slate-500" />
         <span>
           Privasi Terjaga: Seluruh data keuangan dan catatan transaksi Anda tersimpan aman langsung di perangkat ini tanpa dikirim ke server pihak ketiga. Gunakan fitur Export Data secara berkala untuk mencadangkan catatan Anda.
         </span>
@@ -311,15 +311,15 @@ export const ProfilePage: React.FC = () => {
             className="fixed inset-0"
             onClick={() => setShowLogoutConfirm(false)}
           />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#18181B] p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+          <div className="relative z-10 w-full max-w-sm card-glass p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600">
               <LogOut className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h3 className="text-base font-bold text-slate-900">
                 Apakah Anda yakin ingin logout?
               </h3>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Sesi akun Anda akan diakhiri dan dialihkan kembali ke halaman login.
               </p>
             </div>
@@ -327,7 +327,7 @@ export const ProfilePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowLogoutConfirm(false)}
-                className="flex-1 min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-xl border border-brand-200 bg-white text-sm font-semibold text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
               >
                 Batal
               </button>
@@ -358,15 +358,15 @@ export const ProfilePage: React.FC = () => {
             className="fixed inset-0"
             onClick={() => setShowPasswordConfirm(false)}
           />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#18181B] p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+          <div className="relative z-10 w-full max-w-sm card-glass p-6 shadow-2xl text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600">
               <Lock className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+              <h3 className="text-base font-bold text-slate-900">
                 Apakah anda yakin ingin merubah password akun anda?
               </h3>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-xs text-slate-500">
                 Password lama tidak bisa dipakai lagi setelah diubah. Pastikan kamu ingat password barunya.
               </p>
             </div>
@@ -374,14 +374,14 @@ export const ProfilePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowPasswordConfirm(false)}
-                className="flex-1 min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#121215] text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-xl border border-brand-200 bg-white text-sm font-semibold text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
               >
                 Tidak
               </button>
               <button
                 type="button"
                 onClick={handlePasswordConfirm}
-                className="flex-1 min-h-[42px] rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:hover:bg-zinc-200 text-white dark:text-[#09090B] text-sm font-semibold transition-colors shadow-sm cursor-pointer"
+                className="flex-1 min-h-[42px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] text-sm font-semibold transition-colors shadow-sm cursor-pointer"
               >
                 Ya, Ubah password
               </button>

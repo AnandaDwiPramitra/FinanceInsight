@@ -21,10 +21,10 @@ import { TransactionsPage } from './pages/TransactionsPage';
 import { AiAnalysisResult } from './types/finance';
 
 const LoadingScreen: React.FC<{ label?: string }> = ({ label }) => (
-  <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-300 text-sm">
+  <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-zinc-50 text-zinc-600 text-sm">
     <span
       aria-hidden="true"
-      className="h-6 w-6 rounded-full border-2 border-zinc-300 border-t-zinc-700 dark:border-white/20 dark:border-t-white animate-spin"
+      className="h-6 w-6 rounded-full border-2 border-zinc-300 border-t-zinc-700 animate-spin"
     />
     <span>{label || 'Menyiapkan sesi...'}</span>
   </div>

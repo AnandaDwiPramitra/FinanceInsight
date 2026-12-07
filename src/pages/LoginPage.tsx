@@ -152,28 +152,28 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#09090B] flex flex-col justify-center px-4 py-10">
+    <div className="min-h-screen bg-mist flex flex-col justify-center px-4 py-10">
       <div className="mx-auto w-full max-w-md">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-200 dark:border-white/[0.12] bg-zinc-900 dark:bg-[#18181B] text-[#FAFAFA] shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-ink to-brand-500 text-white shadow-[0_4px_12px_rgba(67,97,238,0.35)]">
             <CreditCard className="h-6 w-6" />
           </div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA]">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
             Finance Insight
           </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="mt-1 text-sm text-slate-600">
             Personal Financial Management & Business Intelligence
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-6 sm:p-8 shadow-xs space-y-6">
+        <div className="card-glass p-6 sm:p-8 shadow-xs space-y-6">
           {isPasswordRecovery ? (
             <>
               <div>
-                <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <h2 className="font-display text-lg font-bold text-slate-900">
                   Buat Password Baru
                 </h2>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-slate-500">
                   Masukkan password baru minimal 6 karakter untuk akun kamu.
                 </p>
               </div>
@@ -181,7 +181,7 @@ export const LoginPage: React.FC = () => {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
                 >
                   {error}
                 </div>
@@ -191,7 +191,7 @@ export const LoginPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="recovery-new-password"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
                   >
                     Password Baru (min. 6 karakter)
                   </label>
@@ -203,14 +203,14 @@ export const LoginPage: React.FC = () => {
                     placeholder="Minimal 6 karakter"
                     required
                     minLength={6}
-                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-brand-100 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="recovery-confirm-password"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
                   >
                     Konfirmasi Password Baru
                   </label>
@@ -222,14 +222,14 @@ export const LoginPage: React.FC = () => {
                     placeholder="Ulangi password baru"
                     required
                     minLength={6}
-                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-brand-100 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <KeyRound className="h-4 w-4" />
                   <span>{submitting ? 'Menyimpan...' : 'Simpan Password Baru'}</span>
@@ -242,7 +242,7 @@ export const LoginPage: React.FC = () => {
                   onClick={() => {
                     void cancelPasswordRecovery();
                   }}
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>Kembali ke Login</span>
@@ -252,10 +252,10 @@ export const LoginPage: React.FC = () => {
           ) : mode === 'forgot' ? (
             <>
               <div>
-                <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <h2 className="font-display text-lg font-bold text-slate-900">
                   Ubah Password
                 </h2>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-slate-500">
                   Masukkan email akunmu untuk menerima link ubah password.
                 </p>
               </div>
@@ -263,7 +263,7 @@ export const LoginPage: React.FC = () => {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
                 >
                   {error}
                 </div>
@@ -272,7 +272,7 @@ export const LoginPage: React.FC = () => {
               {infoMessage && (
                 <div
                   role="status"
-                  className="rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300 flex items-start gap-2.5"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 flex items-start gap-2.5"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{infoMessage}</span>
@@ -283,7 +283,7 @@ export const LoginPage: React.FC = () => {
                 <div>
                   <label
                     htmlFor="reset-email"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
                   >
                     Email
                   </label>
@@ -294,14 +294,14 @@ export const LoginPage: React.FC = () => {
                     onChange={(e) => setResetEmail(e.target.value)}
                     placeholder="nama@email.com"
                     required
-                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-brand-100 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Mail className="h-4 w-4" />
                   <span>{submitting ? 'Mengirim...' : 'Kirim Link Ubah Password'}</span>
@@ -312,7 +312,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleBackToLogin}
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>Kembali ke Login</span>
@@ -322,10 +322,10 @@ export const LoginPage: React.FC = () => {
           ) : (
             <>
               <div>
-                <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <h2 className="font-display text-lg font-bold text-slate-900">
                   Masuk ke Akun
                 </h2>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-slate-500">
                   Masuk untuk mengelola catatan transaksi dan analitik keuangan Anda.
                 </p>
               </div>
@@ -333,7 +333,7 @@ export const LoginPage: React.FC = () => {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
                 >
                   {error}
                 </div>
@@ -342,7 +342,7 @@ export const LoginPage: React.FC = () => {
               {infoMessage && (
                 <div
                   role="status"
-                  className="rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300 flex items-start gap-2.5"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 flex items-start gap-2.5"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{infoMessage}</span>
@@ -353,7 +353,7 @@ export const LoginPage: React.FC = () => {
                 <div className="mb-4">
                   <label
                     htmlFor="login-email"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
                   >
                     Email
                   </label>
@@ -364,14 +364,14 @@ export const LoginPage: React.FC = () => {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
                     required
-                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-brand-100 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="login-password"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
                   >
                     Password
                   </label>
@@ -382,13 +382,13 @@ export const LoginPage: React.FC = () => {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan password"
                     required
-                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-900 dark:focus:border-[#FAFAFA] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-brand-100 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
                   />
                   <div className="flex justify-end mt-1.5 mb-4">
                     <button
                       type="button"
                       onClick={handleOpenForgot}
-                      className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-[#FAFAFA] hover:underline cursor-pointer"
+                      className="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
                     >
                       Lupa password?
                     </button>
@@ -398,7 +398,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting || googleSubmitting}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-4 py-2.5 text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <LogIn className="h-4 w-4" />
                   <span>{submitting ? 'Memproses...' : 'Login'}</span>
@@ -411,11 +411,11 @@ export const LoginPage: React.FC = () => {
                 disabled={submitting}
               />
 
-              <p className="text-center text-sm text-zinc-600 dark:text-zinc-400">
+              <p className="text-center text-sm text-slate-600">
                 Belum punya akun?{' '}
                 <Link
                   to="/register"
-                  className="font-semibold text-zinc-900 dark:text-[#FAFAFA] hover:underline"
+                  className="font-semibold text-brand-600 hover:underline"
                 >
                   Daftar
                 </Link>
