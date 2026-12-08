@@ -183,12 +183,11 @@ export const OptimizationPage: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
-              type="number"
-              step="50000"
-              min="0"
-              value={customTarget}
-              onChange={(e) => setCustomTarget(e.target.value)}
-              placeholder={String(activeSavingsTarget || 300000)}
+              type="text"
+              inputMode="numeric"
+              value={customTarget.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
+              onChange={(e) => setCustomTarget(e.target.value.replace(/\D/g, ''))}
+              placeholder={(activeSavingsTarget || 300000).toLocaleString('id-ID')}
               className="rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30 w-40"
             />
             <button
@@ -206,28 +205,28 @@ export const OptimizationPage: React.FC = () => {
                 onClick={() => setCustomTarget('100000')}
                 className="rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-[#18181B] px-2 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 cursor-pointer"
               >
-                Rp100rb
+                Rp100.000
               </button>
               <button
                 type="button"
                 onClick={() => setCustomTarget('250000')}
                 className="rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-[#18181B] px-2 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 cursor-pointer"
               >
-                Rp250rb
+                Rp250.000
               </button>
               <button
                 type="button"
                 onClick={() => setCustomTarget('500000')}
                 className="rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-[#18181B] px-2 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 cursor-pointer"
               >
-                Rp500rb
+                Rp500.000
               </button>
               <button
                 type="button"
                 onClick={() => setCustomTarget('900000')}
                 className="rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-[#18181B] px-2 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 cursor-pointer"
               >
-                Rp900rb
+                Rp900.000
               </button>
             </div>
           </div>
