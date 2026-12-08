@@ -37,7 +37,7 @@ export const ChartCard: React.FC<ChartCardProps> = ({
           <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-xs">{emptyMessage}</p>
         </div>
       ) : (
-        <div className="w-full min-w-0">{children}</div>
+        <div className="w-full min-w-0 flex-1 flex flex-col">{children}</div>
       )}
     </section>
   );

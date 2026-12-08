@@ -719,7 +719,7 @@ export const TrendChartCard: React.FC = () => {
         ) : undefined
       }
     >
-      <div ref={trendContainerRef} className="h-72 w-full select-none cursor-crosshair">
+      <div ref={trendContainerRef} className="min-h-[18rem] flex-1 w-full select-none cursor-crosshair">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={visibleTrendData}
@@ -882,7 +882,7 @@ export const MoneyActivityChartCard: React.FC = () => {
       subtitle="Arus kas Masuk & Keluar periode terpilih vs Sisa Kas Likuid"
       isEmpty={!hasTx}
     >
-      <div className="h-80 w-full">
+      <div className="min-h-[20rem] flex-1 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={moneyActivityData} margin={{ top: 28, right: 16, left: 6, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
@@ -1001,7 +1001,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
           subtitle="Diurutkan dari pengeluaran terbesar ke terkecil"
           isEmpty={categoryExpenseData.length === 0}
         >
-          <div className="h-72 w-full">
+          <div className="min-h-[18rem] flex-1 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={categoryExpenseData}
@@ -1047,7 +1047,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
           subtitle="Distribusi volume transaksi berdasarkan metode pembayaran"
           isEmpty={paymentMethodWithPct.length === 0}
         >
-          <div className="h-64 w-full">
+          <div className="min-h-[16rem] flex-1 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart margin={{ top: 12, right: 24, bottom: 12, left: 24 }}>
                 <Pie
@@ -1119,7 +1119,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
           subtitle="Proporsi alokasi pengeluaran kebutuhan dan keinginan"
           isEmpty={needsVsWantsData.length === 0}
         >
-          <div className="h-64 w-full">
+          <div className="min-h-[16rem] flex-1 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -1195,7 +1195,7 @@ export const DashboardCharts: React.FC<DashboardChartsProps> = ({ includeTopRow 
           title="Uang Tunai vs Digital & Tabungan"
           subtitle="Komposisi kas likuid (Uang Tunai + Saldo Digital). Bar Tabungan hanya muncul kalau akun tabungan itu ada di datamu."
         >
-          <div className="h-72 w-full">
+          <div className="min-h-[18rem] flex-1 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={cashDigitalChartData}
