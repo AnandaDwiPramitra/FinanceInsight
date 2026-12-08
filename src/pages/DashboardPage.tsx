@@ -1206,10 +1206,27 @@ export const DashboardPage: React.FC = () => {
             )}
 
             {optimization.recommendations[0] && (
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {optimization.recommendations[0].detail}
               </p>
             )}
+
+            <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-white/[0.08] text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-500 dark:text-zinc-400">Rata-rata belanja harian</span>
+                <span className="font-mono-num tabular-nums font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                  {formatMoney(optimization.averageDailyExpense)}
+                </span>
+              </div>
+              {optimization.recommendations.slice(1, 3).map((rec) => (
+                <div key={rec.title} className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-600 dark:text-zinc-300 truncate">{rec.title}</span>
+                  <span className="font-mono-num tabular-nums font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    hemat {formatMoney(rec.potentialSaving)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -1262,6 +1279,31 @@ export const DashboardPage: React.FC = () => {
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
                   {prediction.note}
                 </p>
+                <div className="flex justify-between pt-1.5 border-t border-zinc-100 dark:border-white/[0.08]">
+                  <span className="text-zinc-500 dark:text-zinc-400">Perkiraan tabungan</span>
+                  <span className="font-mono-num tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                    {formatMoney(prediction.estimatedSavings)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500 dark:text-zinc-400">Tingkat keyakinan</span>
+                  <span
+                    className={`font-semibold ${
+                      prediction.confidenceLevel === 'Tinggi'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : prediction.confidenceLevel === 'Sedang'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {prediction.confidenceLevel}
+                  </span>
+                </div>
+                {prediction.confidenceReason && (
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {prediction.confidenceReason}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#09090B] p-3.5 text-xs text-zinc-600 dark:text-zinc-400 space-y-1">
