@@ -28,6 +28,14 @@ export function computeLinearProgrammingOptimization(params: {
   allTransactions: Transaction[];
   selectedPeriod: string;
   savingsTarget: number;
+  /**
+   * Perkiraan per kategori dari sumber yang sama dengan halaman Prediksi
+   * (computeSharedForecast). Kalau diisi, baseline & forecast LP memakai
+   * angka ini — jadi "Baseline per Kategori" di Optimasi sama persis
+   * dengan di Prediksi. Kalau kosong (mis. laporan PDF), pakai perilaku
+   * lama: baseline dari periode berjalan + bagi rata total prediksi MA.
+   */
+  categoryForecasts?: { category: string; baseline: number; predicted: number }[];
 }): LpOptimizationResult {
   const { transactions, allTransactions, selectedPeriod, savingsTarget } = params;
   const kpi = computeKpis(transactions);
@@ -37,12 +45,42 @@ export function computeLinearProgrammingOptimization(params: {
     (c) => !['tabungan', 'transfer'].includes(c.kategori.toLowerCase().trim())
   );
 
+  const forecastMap = new Map(
+    (params.categoryForecasts || []).map((c) => [
+      c.category.toLowerCase().trim(),
+      c,
+    ])
+  );
+  const hasForecast = forecastMap.size > 0;
+
+  // Gabungkan kategori dari forecast bulan depan dengan kategori periode
+  // berjalan (supaya kategori yang baru muncul bulan ini tetap teralokasi).
+  const allCategoryNames = new Map<string, { name: string; currentTotal: number }>();
+  (params.categoryForecasts || []).forEach((c) => {
+    allCategoryNames.set(c.category.toLowerCase().trim(), {
+      name: c.category,
+      currentTotal: 0,
+    });
+  });
+  categories.forEach((c) => {
+    const k = c.kategori.toLowerCase().trim();
+    if (!allCategoryNames.has(k)) {
+      allCategoryNames.set(k, { name: c.kategori, currentTotal: c.total });
+    } else {
+      allCategoryNames.get(k)!.currentTotal = c.total;
+    }
+  });
+
   const target = Math.max(0, Number(savingsTarget) || 300000);
-  const forecastedTotalExpense = prediction.predictedExpense > 0 ? prediction.predictedExpense : kpi.consumptionExpense;
+  const forecastedTotalExpense = hasForecast
+    ? (params.categoryForecasts || []).reduce((s, c) => s + Math.max(0, c.predicted), 0)
+    : prediction.predictedExpense > 0
+      ? prediction.predictedExpense
+      : kpi.consumptionExpense;
   const totalConsumption = Math.max(1, kpi.consumptionExpense || categories.reduce((s, c) => s + c.total, 0));
 
-  const rawItems = categories.map((cat) => {
-    const nameLower = cat.kategori.toLowerCase();
+  const rawItems = [...allCategoryNames.values()].map(({ name, currentTotal }) => {
+    const nameLower = name.toLowerCase();
     const isEssential =
       nameLower.includes('transport') ||
       nameLower.includes('bensin') ||
@@ -55,10 +93,13 @@ export function computeLinearProgrammingOptimization(params: {
       nameLower.includes('makanan') ||
       nameLower.includes('sembako');
 
-    const baseline = cat.total;
-    const predictedForecast = Math.round(forecastedTotalExpense * (baseline / totalConsumption));
+    const fc = forecastMap.get(name.toLowerCase().trim());
+    const baseline = fc ? fc.baseline : currentTotal;
+    const predictedForecast = fc
+      ? Math.max(0, Math.round(fc.predicted))
+      : Math.round(forecastedTotalExpense * (baseline / totalConsumption));
     return {
-      category: cat.kategori,
+      category: name,
       isEssential,
       baselineExpense: baseline,
       predictedForecast: Math.max(0, predictedForecast),
