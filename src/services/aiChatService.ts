@@ -198,70 +198,6 @@ function formatMonthYearIndonesian(isoDate: string): string {
   });
 }
 
-function formatFullDateIndonesian(isoDate: string): string {
-  const dt = new Date(`${isoDate}T00:00:00Z`);
-  if (isNaN(dt.getTime())) return isoDate;
-  return dt.toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
-/**
- * Jawab pertanyaan hari/tanggal sederhana langsung dari jam perangkat
- * (< 5ms, tanpa jaringan): "besok hari apa", "hari ini tanggal berapa",
- * "hari apa tanggal 25". Dipakai fast-path supaya pertanyaan sepele
- * tidak perlu menunggu Gemini 7–12 detik.
- */
-function tryAnswerIndonesianDateQuestion(
-  normalizedShort: string,
-  todayIso: string
-): string | null {
-  const s = normalizedShort;
-  const relMatch = s.match(
-    /^(?:(besok|kemarin|lusa|hari\s+ini|sekarang)\s+(?:hari\s+apa|tanggal\s+berapa)|(hari\s+apa|tanggal\s+berapa)\s+(besok|kemarin|lusa|hari\s+ini|sekarang))(?:\s+(?:ya|dong|kah))?$/
-  );
-  if (relMatch) {
-    const word = (relMatch[1] || relMatch[2] || '').replace(/\s+/g, ' ');
-    const relKey = word === 'sekarang' ? 'hari ini' : word;
-    const label =
-      relKey === 'hari ini' ? 'Hari ini' : relKey.charAt(0).toUpperCase() + relKey.slice(1);
-    const targetIso = parseIndonesianDateOrDeadline(relKey, todayIso, {
-      asDeadline: false,
-      fallbackToday: true,
-    });
-    return `${label}: ${formatFullDateIndonesian(targetIso)}.`;
-  }
-  const datedMatch = s.match(
-    /^hari\s+apa\s+tanggal\s+(\d{1,2})(?:\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember))?(?:\s+(\d{4}))?(?:\s+(?:ya|dong|kah))?$/
-  );
-  if (datedMatch) {
-    const today = new Date(`${todayIso}T00:00:00Z`);
-    const day = Number(datedMatch[1]);
-    const month = datedMatch[2]
-      ? INDONESIAN_MONTHS[datedMatch[2]]
-      : today.getUTCMonth() + 1;
-    const year = datedMatch[3] ? Number(datedMatch[3]) : today.getUTCFullYear();
-    const dt = new Date(Date.UTC(year, month - 1, day));
-    if (
-      dt.getUTCDate() !== day ||
-      dt.getUTCMonth() + 1 !== month ||
-      dt.getUTCFullYear() !== year
-    ) {
-      return null;
-    }
-    const full = formatFullDateIndonesian(
-      `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    );
-    const [weekday, rest] = full.split(', ');
-    return `Tanggal ${rest} jatuh pada hari ${weekday}.`;
-  }
-  return null;
-}
-
 function buildPastDeadlineRejectionMessage(pastDeadlineIso: string, todayIso: string): string {
   const pastLabel = formatMonthYearIndonesian(pastDeadlineIso);
   const currentMonthLabel = formatMonthYearIndonesian(todayIso);
@@ -2091,14 +2027,6 @@ function tryRunInstantFastPath(
     };
   }
 
-  // 0b. Instant date/day questions (< 5ms, no network): "besok hari apa",
-  // "hari ini tanggal berapa", "hari apa tanggal 25" — dijawab langsung
-  // dari jam perangkat supaya tidak perlu menunggu Gemini.
-  const dateAnswer = tryAnswerIndonesianDateQuestion(normalizedShort, getTodayIso());
-  if (dateAnswer) {
-    return { reply: dateAnswer, actions: [] };
-  }
-
   // 1. Instant Read-Only Live Finance Lookups (< 10ms, real live state)
   if (
     /^(?:(?:cek|lihat|tampilkan|info|berapa)\s+)?(?:total\s+|semua\s+|sisa\s+)?saldo(?:\s+(?:semua\s+)?akun|\s+saya|\s+ku|\s+sekarang|\s+berapa)?$/i.test(
@@ -2552,79 +2480,20 @@ export async function sendFinanceAssistantMessage(params: {
 
   const actionBadges: string[] = [];
 
-  // Balasan lokal dari data perangkat (tanpa Gemini): dipakai saat kuota
-  // habis, layanan AI sibuk/error, atau AI tidak menjawab dalam batas
-  // waktu — supaya pengguna selalu dapat balasan, bukan error mentah.
-  // Saldo dihitung dari akun (bukan dari properti handle yang tidak ada).
-  const buildLocalFallback = (intro: string, outro: string) => {
-    const cashTotal = working.accountsWithBalance
-      .filter((a) => a.type === 'Cash')
-      .reduce((s, a) => s + a.currentBalance, 0);
-    const totalSaldo = working.accountsWithBalance.reduce(
-      (s, a) => s + a.currentBalance,
-      0
-    );
-    const digitalTotal = totalSaldo - cashTotal;
-    const fallbackReply = [
-      intro,
-      '',
-      `Saldo kas likuid saat ini ${formatMoney(totalSaldo)} (Uang Tunai ${formatMoney(cashTotal)} + Saldo Digital ${formatMoney(digitalTotal)}).`,
-      finance.transactions.length > 0
-        ? `Total transaksi tercatat: ${finance.transactions.length}.`
-        : 'Belum ada transaksi tercatat.',
-      '',
-      outro,
-    ].join('\n');
-    const nextHistory: GeminiContent[] = [
-      ...history.slice(-10),
-      { role: 'user', parts: [{ text: trimmed }] },
-      { role: 'model', parts: [{ text: fallbackReply }] },
-    ];
-    return {
-      reply: fallbackReply,
-      actions: [] as string[],
-      mode: 'fast' as const,
-      updatedHistory: nextHistory,
-    };
-  };
-
-  // Batas waktu balasan: AI diberi 2,5 detik untuk mulai menjawab. Kalau
-  // lewat, batalkan dan jawab pakai data lokal — supaya balasan pertama
-  // selalu muncul dalam ~3 detik, bukan menunggu 7–12 detik lalu error.
-  const AI_REPLY_TIMEOUT_MS = 2500;
-  const abortController = new AbortController();
-  const replyTimeout = setTimeout(() => abortController.abort(), AI_REPLY_TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: workingHistory,
-        financialContext: buildFinancialContextSnapshot(finance),
-        todayIso,
-        stream: Boolean(onStreamText),
-      }),
-      signal: abortController.signal,
-    });
-  } catch (err) {
-    clearTimeout(replyTimeout);
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return buildLocalFallback(
-        'AI-nya lagi lambat, jadi aku jawab pakai data lokalmu dulu ya.',
-        'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
-      );
-    }
-    throw err;
-  }
-  clearTimeout(replyTimeout);
+  const response = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: workingHistory,
+      financialContext: buildFinancialContextSnapshot(finance),
+      todayIso,
+      stream: Boolean(onStreamText),
+    }),
+  });
 
   if (!response.ok) {
     let errMessage = `HTTP ${response.status}`;
     let isQuota = response.status === 429;
-    // 5xx = layanan AI sedang bermasalah sementara (mis. Gemini 503
-    // "high demand"): jangan lempar error mentah ke pengguna.
-    const isTransient = [500, 502, 503, 504].includes(response.status);
     try {
       const errJson = (await response.json()) as {
         error?: string;
@@ -2644,16 +2513,27 @@ export async function sendFinanceAssistantMessage(params: {
     // ringkasan lokal dari data user + penjelasan kuota, agar chat tetap
     // berguna tanpa Gemini.
     if (isQuota) {
-      return buildLocalFallback(
+      const fallbackReply = [
         'Kuota/token Google AI (Gemini) sedang habis, jadi aku jawab pakai data lokalmu dulu ya.',
-        'Coba lagi setelah kuota direset, atau ganti API key di Vercel.'
-      );
-    }
-    if (isTransient) {
-      return buildLocalFallback(
-        'Layanan AI (Gemini) sedang sibuk, jadi aku jawab pakai data lokalmu dulu ya.',
-        'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
-      );
+        '',
+        `Saldo kas likuid saat ini ${formatMoney(finance.liquidBalance)} (Uang Tunai ${formatMoney(finance.cashBalance)} + Saldo Digital ${formatMoney(finance.digitalBalance)}).`,
+        finance.transactions.length > 0
+          ? `Total transaksi tercatat: ${finance.transactions.length}.`
+          : 'Belum ada transaksi tercatat.',
+        '',
+        'Coba lagi setelah kuota direset, atau ganti API key di Vercel.',
+      ].join('\n');
+      const nextHistory: GeminiContent[] = [
+        ...history.slice(-10),
+        { role: 'user', parts: [{ text: trimmed }] },
+        { role: 'model', parts: [{ text: fallbackReply }] },
+      ];
+      return {
+        reply: fallbackReply,
+        actions: [],
+        mode: 'fast',
+        updatedHistory: nextHistory,
+      };
     }
     throw new Error(errMessage);
   }
@@ -2708,32 +2588,19 @@ export async function sendFinanceAssistantMessage(params: {
       }
     };
 
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          processLine(line);
-        }
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processLine(line);
       }
-      buffer += decoder.decode();
-      if (buffer.trim()) {
-        processLine(buffer);
-      }
-    } catch (err) {
-      // Error di tengah streaming (mis. Gemini 503 saat menjawab):
-      // balas lokal yang ramah, bukan error mentah.
-      const msg = err instanceof Error ? err.message : '';
-      if (/\[HTTP\s+(500|502|503|504)\]/.test(msg)) {
-        return buildLocalFallback(
-          'Layanan AI (Gemini) sedang sibuk, jadi aku jawab pakai data lokalmu dulu ya.',
-          'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
-        );
-      }
-      throw err;
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processLine(buffer);
     }
   } else {
     data = (await response.json()) as {

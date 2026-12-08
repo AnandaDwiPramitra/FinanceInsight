@@ -24,17 +24,6 @@ export function formatNumberPlain(value: number | string | null | undefined): st
 }
 
 /**
- * Nama akun/metode untuk ditampilkan: "Cash" tampil sebagai "Tunai"
- * supaya mudah dipahami semua kalangan (muda–tua). Nilai data yang
- * tersimpan tetap "Cash" — yang berubah hanya tampilannya.
- */
-export function displayAccountName(name: string | null | undefined): string {
-  const trimmed = (name || '').trim();
-  if (trimmed.toLowerCase() === 'cash') return 'Tunai';
-  return trimmed;
-}
-
-/**
  * Hitung interval & ticks sumbu Y/X otomatis yang mudah dibaca
  * (misal Rp10.000, Rp50.000, Rp100.000, Rp500.000, Rp1.000.000) sesuai rentang data aktual.
  */
@@ -256,4 +245,11 @@ export function formatDateShort(dateStr: string): string {
   const monthIdx = parseInt(m, 10) - 1;
   if (monthIdx < 0 || monthIdx > 11 || Number.isNaN(monthIdx)) return dateStr;
   return `${d} ${MONTH_SHORT_ID[monthIdx]} ${y}`;
+}
+
+export function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
 }
