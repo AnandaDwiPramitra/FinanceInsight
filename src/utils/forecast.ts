@@ -579,7 +579,9 @@ export function computeSharedForecast(
     history.length === 0
       ? 'Belum ada data transaksi sama sekali.'
       : fullMonthsCount >= 2
-        ? `Dihitung dari ${fullMonthsCount} bulan penuh historis (${fullMonths.map((m) => m.periodLabel).join(', ')}).`
+        ? `Dihitung dari ${fullMonthsCount} bulan penuh historis (${fullMonths.map((m) => m.periodLabel).join(', ')}).${
+            fullMonthsCount < 4 ? ' Keyakinan naik ke Tinggi setelah tersedia 4 bulan penuh.' : ''
+          }`
         : `Data baru ${history.length} bulan — memakai rata-rata berjalan sebagai baseline.`;
 
   // --- Akhir bulan ini (real-time) ---
