@@ -338,7 +338,7 @@ export const AdaptivePage: React.FC = () => {
           onChange={(e) => setExtraExpenseSim(Number(e.target.value) || 0)}
           className="w-full accent-zinc-900 dark:accent-white cursor-pointer disabled:opacity-40"
         />
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-600 dark:text-zinc-300">
           {!isCurrentPeriod ? (
             <span>Simulator hanya untuk bulan berjalan — pilih periode bulan ini untuk menggunakannya.</span>
           ) : simDaysAfter > 0 ? (
