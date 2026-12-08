@@ -2234,6 +2234,58 @@ function tryRunInstantFastPath(
     return null;
   }
 
+  // 6C. Update Savings Goal target — local fast-path (tanpa Gemini):
+  // "ubah/ganti batas/nominal/target tabungan <goal> jadi <amount>".
+  // Sengaja ditempatkan SEBELUM guardrail #3, karena guardrail itu
+  // melempar semua kata "ubah/batas" ke Gemini — dan saat Gemini lambat,
+  // perintahnya tidak pernah terlaksana (timeout 2,5 dtk -> balasan lokal
+  // tanpa aksi). Eksekutor update_savings_goal sudah ada dan teruji.
+  // Disyaratkan ada kata "tabungan" supaya perintah batas anggaran
+  // ("ubah batas anggaran makanan...") tidak ikut tertangkap di sini.
+  if (/\btabungan\b/i.test(lower)) {
+    const updateGoalMatch = trimmed.match(
+      /^(?:tolong\s+)?(?:ubah|ganti|edit|perbarui|revisi|koreksi|set|atur)\s+(?:batas\s+|limit\s+|nominal\s+|jumlah\s+)?(?:target\s+)?(?:tabungan\s+)?(.+)/i
+    );
+    if (updateGoalMatch) {
+      const updateAmounts = extractExplicitAmountMatches(trimmed);
+      if (updateAmounts.length === 1 && updateAmounts[0].value > 0) {
+        const amtToken = updateAmounts[0];
+        let rest = updateGoalMatch[1].trim();
+        rest = rest.replace(amtToken.raw, '');
+        rest = rest
+          .replace(/\b(?:jadi|menjadi|ke|senilai|sebesar)\b/gi, ' ')
+          .replace(/\b(?:batas|limit|nominal|jumlah|target|tabungan)\b/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!rest) {
+          return {
+            reply: `Target tabungan yang mana yang mau diubah jadi ${formatMoney(amtToken.value)}? Yang tersedia: ${
+              working.goalsProgress.map((g) => g.name).join(', ') || 'belum ada target'
+            }.`,
+            actions: [],
+          };
+        }
+        const exec = executeFinanceToolCall(
+          'update_savings_goal',
+          { goalName: rest, targetAmount: amtToken.value },
+          finance,
+          working
+        );
+        if (exec.response.ok) {
+          return {
+            reply: formatExecutedToolSummary([
+              { name: 'update_savings_goal', args: {}, result: exec },
+            ]),
+            actions: exec.badge ? [exec.badge] : [],
+          };
+        }
+        if (typeof exec.response.error === 'string' && exec.response.error) {
+          return { reply: exec.response.error, actions: [] };
+        }
+      }
+    }
+  }
+
   // 3. Bypass edits, deletions, budgets, and account CRUD (route to Gemini)
   if (
     /\b(ubah|ganti|edit|perbarui|revisi|koreksi|hapus|delete|batalkan|buang|batas|anggaran|budget|limit|maksimal|buat\s+akun|tambah\s+akun|hapus\s+akun|set\s+saldo)\b/i.test(
@@ -2615,7 +2667,12 @@ export async function sendFinanceAssistantMessage(params: {
         'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
       );
     }
-    throw err;
+    // Gagal jaringan / server tidak merespons sama sekali: jangan lempar
+    // error mentah ke pengguna — balas pakai data lokal seperti timeout.
+    return buildLocalFallback(
+      'Koneksi ke AI sedang bermasalah, jadi aku jawab pakai data lokalmu dulu ya.',
+      'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
+    );
   }
   clearTimeout(replyTimeout);
 
