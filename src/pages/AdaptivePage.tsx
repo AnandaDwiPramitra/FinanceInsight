@@ -314,7 +314,7 @@ export const AdaptivePage: React.FC = () => {
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor="sim-date" className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+          <label htmlFor="sim-date" className="text-sm font-bold text-zinc-700 dark:text-zinc-300">
             Tanggal belanja
           </label>
           <input
@@ -325,7 +325,7 @@ export const AdaptivePage: React.FC = () => {
             max={lastDayISO}
             disabled={!isCurrentPeriod}
             onChange={(e) => e.target.value && setSimDate(e.target.value)}
-            className="rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30 disabled:opacity-40"
+            className="rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-base w-52 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30 disabled:opacity-40"
           />
         </div>
         <input
@@ -354,7 +354,9 @@ export const AdaptivePage: React.FC = () => {
           )}
           {isCurrentPeriod && extraExpenseSim > 0 && simDaysAfter > 0 && (
             <span className="font-medium text-amber-600 dark:text-amber-400">
-              Turun {formatMoney(Math.abs(projectedDelta))}/hari dibanding tanpa simulasi
+              {dailyPool <= 0
+                ? 'Tetap Rp0/hari — pos wajib sudah melebihi sisa anggaran, jadi slider tidak mengubah batas.'
+                : `Turun ${formatMoney(Math.abs(projectedDelta))}/hari dibanding tanpa simulasi`}
             </span>
           )}
         </div>
