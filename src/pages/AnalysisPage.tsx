@@ -11,6 +11,7 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import { formatMoney, getMonthLabel } from '../utils/formatMoney';
 import { CaraKerjaModal } from '../components/CaraKerjaModal';
+import { InfoHelp } from '../components/InfoHelp';
 
 export const AnalysisPage: React.FC = () => {
   const {
@@ -56,6 +57,13 @@ export const AnalysisPage: React.FC = () => {
 
   const topCat = categoryExpenseData[0];
   const topMethod = paymentMethodData[0];
+
+  // liquidBalance dari context = tunai + digital, dan digital SUDAH berisi
+  // SeaBank. Jadi sisa kas likuid (di luar tabungan) = liquidBalance −
+  // seaBankBalance, dan total aset = liquidBalance itu sendiri. Menambah
+  // seaBankBalance lagi akan menghitung tabungan dua kali (dulu tampil
+  // Rp8.904.010, seharusnya Rp5.002.005).
+  const liquidExSavings = Math.max(0, liquidBalance - seaBankBalance);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
@@ -132,7 +140,10 @@ export const AnalysisPage: React.FC = () => {
                   <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
                     Descriptive Analytics
                   </strong>
-                  Menjelaskan apa yang sudah terjadi berdasarkan data transaksi Anda.
+                  Ringkasan total uang masuk, keluar, dan pos belanja terbesar dari transaksi pada periode terpilih.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Arus Kas Bersih = Pemasukan − Pengeluaran
+                  </span>
                 </div>
               )}
             </div>
@@ -141,7 +152,7 @@ export const AnalysisPage: React.FC = () => {
             Tercatat <strong className="font-mono-num tabular-nums text-zinc-900 dark:text-[#FAFAFA]">{kpi.transactionCount}</strong> transaksi dengan pemasukan{' '}
             <strong className="font-mono-num tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(kpi.totalIncome)}</strong>, pengeluaran{' '}
             <strong className="font-mono-num tabular-nums text-rose-600 dark:text-rose-400">{formatMoney(kpi.totalExpense)}</strong>, sisa kas likuid{' '}
-            <strong className="font-mono-num tabular-nums text-sky-600 dark:text-sky-400">{formatMoney(liquidBalance)}</strong>, dan akumulasi dana tabungan{' '}
+            <strong className="font-mono-num tabular-nums text-sky-600 dark:text-sky-400">{formatMoney(liquidExSavings)}</strong>, dan akumulasi dana tabungan{' '}
             <strong className="font-mono-num tabular-nums text-amber-600 dark:text-amber-400">{formatMoney(seaBankBalance)}</strong>.
           </p>
         </div>
@@ -171,7 +182,10 @@ export const AnalysisPage: React.FC = () => {
                   <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
                     Diagnostic Analytics
                   </strong>
-                  Menjelaskan penyebab atau faktor yang memengaruhi kondisi keuangan Anda.
+                  Ringkasan total uang masuk, keluar, dan pos belanja terbesar dari transaksi pada periode terpilih.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Kebutuhan % vs Keinginan % dari total pengeluaran konsumsi
+                  </span>
                 </div>
               )}
             </div>
@@ -212,7 +226,10 @@ export const AnalysisPage: React.FC = () => {
                   <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
                     Predictive Analytics
                   </strong>
-                  Menjelaskan perkiraan kondisi keuangan berikutnya berdasarkan pola data sebelumnya.
+                  Perkiraan pemasukan dan pengeluaran bulan depan berdasarkan pola transaksi sebelumnya.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Pemasukan = Rutin + Regresi Non-Rutin · Pengeluaran = Σ Regresi per Kategori
+                  </span>
                 </div>
               )}
             </div>
@@ -220,7 +237,7 @@ export const AnalysisPage: React.FC = () => {
           <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
             {prediction.available
               ? `Proyeksi bulan berikutnya: Pemasukan ${formatMoney(prediction.predictedIncome)}, Pengeluaran ${formatMoney(prediction.predictedExpense)}.`
-              : 'Prediksi membutuhkan minimal 2 periode data historis.'}
+              : 'Prediksi membutuhkan minimal 1 bulan data transaksi.'}
           </p>
         </div>
 
@@ -249,7 +266,10 @@ export const AnalysisPage: React.FC = () => {
                   <strong className="text-zinc-900 dark:text-[#FAFAFA] block mb-0.5">
                     Prescriptive Analytics
                   </strong>
-                  Menjelaskan saran tindakan berdasarkan hasil analisis dan prediksi.
+                  Saran batas belanja aman berdasarkan hasil analisis dan prediksi.
+                  <span className="block mt-2 rounded-lg bg-zinc-50 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] px-2.5 py-2 font-mono-num tabular-nums text-[11px] text-zinc-800 dark:text-zinc-200">
+                    Batas Aman Harian = (Sisa Anggaran − Pos Wajib) ÷ Sisa Hari
+                  </span>
                 </div>
               )}
             </div>
@@ -329,7 +349,7 @@ export const AnalysisPage: React.FC = () => {
               Laporan Eksekutif & Ringkasan Kinerja ({getMonthLabel(selectedPeriod)})
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Tabel ringkasan komprehensif untuk pelaporan manajemen dan audit keuangan
+              Ringkasan kinerja periode ini
             </p>
           </div>
         </div>
@@ -362,7 +382,17 @@ export const AnalysisPage: React.FC = () => {
                 <td className="py-3 px-4 text-zinc-500 dark:text-zinc-400">{kpi.balance >= 0 ? 'Surplus anggaran positif' : 'Defisit anggaran'}</td>
               </tr>
               <tr>
-                <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">Financial Health Score</td>
+                <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                  <span className="inline-flex items-center gap-2">
+                    Financial Health Score
+                    <InfoHelp
+                      label="Penjelasan Financial Health Score"
+                      title="Financial Health Score"
+                      text="Nilai kesehatan keuanganmu (0–100) berdasarkan sisa kas, kontrol belanja, dan pencapaian tabungan."
+                      formula="Sub-skor: Sisa Saldo · Kontrol Pengeluaran · Kebutuhan vs Keinginan · Target Tabungan"
+                    />
+                  </span>
+                </td>
                 <td className="py-3 px-4 font-mono-num tabular-nums font-bold text-zinc-900 dark:text-[#FAFAFA]">
                   {healthScore.score}/100 ({healthScore.label})
                 </td>
@@ -371,7 +401,7 @@ export const AnalysisPage: React.FC = () => {
               <tr>
                 <td className="py-3 px-4 font-medium text-zinc-900 dark:text-[#FAFAFA]">Total Aset Kas & Tabungan</td>
                 <td className="py-3 px-4 font-mono-num tabular-nums font-semibold text-sky-600 dark:text-sky-400">
-                  {formatMoney(liquidBalance + seaBankBalance)}
+                  {formatMoney(liquidBalance)}
                 </td>
                 <td className="py-3 px-4 text-zinc-500 dark:text-zinc-400">Akumulasi kas tunai, digital & dana tabungan</td>
               </tr>
