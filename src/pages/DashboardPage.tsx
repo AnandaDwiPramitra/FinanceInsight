@@ -170,6 +170,16 @@ export const DashboardPage: React.FC = () => {
 
   const actualSavedTotal = Math.max(activeSavingsCollected, balancedBalances.seaBankBalance);
 
+  // Saldo digital & sisa saldo TIDAK boleh mengambil dari tabungan
+  // (SeaBank): uang tabungan sudah tampil sendiri di kartu Total Tabungan.
+  // Digital di luar tabungan = ShopeePay dkk; sisa saldo = tunai + digital
+  // di luar tabungan (sama dengan "Sisa Kas Likuid" di kartu grafik).
+  const spendableDigitalBalance = Math.max(
+    0,
+    balancedBalances.digitalBalance - balancedBalances.seaBankBalance
+  );
+  const spendableLiquidBalance = balancedBalances.cashBalance + spendableDigitalBalance;
+
   const manualHealthScore = useMemo(
     () =>
       computeManualHealthScore({
@@ -514,8 +524,8 @@ export const DashboardPage: React.FC = () => {
         />
         <KpiCard
           title="Sisa Saldo"
-          value={formatMoney(balancedBalances.liquidBalance)}
-          subtitle="Total kas tunai & digital"
+          value={formatMoney(spendableLiquidBalance)}
+          subtitle="Total kas tunai & digital (di luar tabungan)"
           icon={Wallet}
           tone="accent"
         />
@@ -535,8 +545,8 @@ export const DashboardPage: React.FC = () => {
         />
         <KpiCard
           title="Saldo Digital"
-          value={formatMoney(balancedBalances.digitalBalance)}
-          subtitle="Rekening & e-wallet aktif"
+          value={formatMoney(spendableDigitalBalance)}
+          subtitle="Rekening & e-wallet (di luar tabungan)"
           icon={CreditCard}
           tone="accent"
         />
