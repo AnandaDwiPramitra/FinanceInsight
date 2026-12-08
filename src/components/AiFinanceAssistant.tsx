@@ -480,10 +480,14 @@ export const AiFinanceAssistant: React.FC = () => {
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       setStreamingReply('');
-      const detail =
+      const rawDetail =
         err instanceof Error && err.message.trim()
           ? err.message.trim()
           : 'Koneksi ke server AI gagal atau tidak merespons.';
+      // Jangan tampilkan JSON/HTTP mentah ke pengguna.
+      const detail = /\[HTTP\s+\d+\]|\{"error"|\{\s*"error"/.test(rawDetail)
+        ? 'Layanan AI sedang bermasalah, coba lagi sebentar lagi.'
+        : rawDetail;
       setMessages((prev) => [
         ...prev,
         {
