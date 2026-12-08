@@ -25,7 +25,7 @@ import {
   scanReceiptImage,
   sendFinanceAssistantMessage,
 } from '../services/aiChatService';
-import { displayAccountName, formatMoney } from '../utils/formatMoney';
+import { formatMoney } from '../utils/formatMoney';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -141,12 +141,12 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
   );
 
   return (
-    <div className="mt-2.5 rounded-xl border border-brand-100 bg-white p-3 space-y-2.5 text-xs">
+    <div className="mt-2.5 rounded-xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#141418] p-3 space-y-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-slate-900">
+        <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
           Hasil Scan Struk / Bukti
         </span>
-        <span className="rounded-md bg-brand-100/60 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+        <span className="rounded-md bg-zinc-100 dark:bg-white/[0.08] px-2 py-0.5 text-[10px] font-medium text-zinc-600 dark:text-zinc-300">
           {edited.source === 'gemini'
             ? 'AI Vision'
             : edited.source === 'ocr'
@@ -156,17 +156,17 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
       </div>
 
       {saved ? (
-        <div className="space-y-1 text-slate-700 font-mono-num tabular-nums">
-          <p className="font-medium text-slate-900">{edited.description}</p>
+        <div className="space-y-1 text-zinc-700 dark:text-zinc-300 font-mono-num tabular-nums">
+          <p className="font-medium text-zinc-900 dark:text-[#FAFAFA]">{edited.description}</p>
           <p>
-            {edited.type} · {formatMoney(edited.amount)} · {displayAccountName(edited.account)} · {edited.date}
+            {edited.type} · {formatMoney(edited.amount)} · {edited.account} · {edited.date}
           </p>
         </div>
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="sm:col-span-2">
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-zinc-500 dark:text-zinc-400 mb-0.5">
                 Keterangan
               </label>
               <input
@@ -175,12 +175,12 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
                 onChange={(e) =>
                   setEdited((prev) => ({ ...prev, description: e.target.value }))
                 }
-                className="w-full h-8 rounded-lg border border-brand-100 bg-mist px-2.5 text-xs text-slate-900 focus:outline-none"
+                className="w-full h-8 rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] px-2.5 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-zinc-500 dark:text-zinc-400 mb-0.5">
                 Nominal (Rp)
               </label>
               <input
@@ -194,12 +194,12 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
                     amount: Math.max(0, Math.round(Number(e.target.value) || 0)),
                   }))
                 }
-                className="font-mono-num tabular-nums w-full h-8 rounded-lg border border-brand-100 bg-mist px-2.5 text-xs text-slate-900 focus:outline-none"
+                className="font-mono-num tabular-nums w-full h-8 rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] px-2.5 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-zinc-500 dark:text-zinc-400 mb-0.5">
                 Jenis
               </label>
               <select
@@ -223,7 +223,7 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
                               : prev.category,
                   }));
                 }}
-                className="w-full h-8 rounded-lg border border-brand-100 bg-mist px-2 text-xs text-slate-900 focus:outline-none"
+                className="w-full h-8 rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] px-2 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
               >
                 <option value="Kebutuhan">Kebutuhan</option>
                 <option value="Keinginan">Keinginan</option>
@@ -234,7 +234,7 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-zinc-500 dark:text-zinc-400 mb-0.5">
                 Akun
               </label>
               <select
@@ -246,18 +246,18 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
                     method: e.target.value.toLowerCase() === 'cash' ? 'Tunai' : prev.method,
                   }))
                 }
-                className="w-full h-8 rounded-lg border border-brand-100 bg-mist px-2 text-xs text-slate-900 focus:outline-none"
+                className="w-full h-8 rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] px-2 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
               >
                 {mergedAccounts.map((accName) => (
                   <option key={accName} value={accName}>
-                    {displayAccountName(accName)}
+                    {accName}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-zinc-500 dark:text-zinc-400 mb-0.5">
                 Tanggal
               </label>
               <input
@@ -266,24 +266,24 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
                 onChange={(e) =>
                   setEdited((prev) => ({ ...prev, date: e.target.value }))
                 }
-                className="w-full h-8 rounded-lg border border-brand-100 bg-mist px-2 text-xs text-slate-900 focus:outline-none"
+                className="w-full h-8 rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-zinc-50 dark:bg-[#09090B] px-2 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
               />
             </div>
           </div>
 
           {edited.items && edited.items.length > 0 && (
-            <div className="rounded-lg border border-brand-100 bg-brand-50/70 px-2.5 py-2 space-y-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="rounded-lg border border-zinc-200/70 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#09090B] px-2.5 py-2 space-y-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
                 Rincian Item ({edited.items.length})
               </p>
-              <ul className="space-y-0.5 text-[11px] text-slate-700 font-mono-num tabular-nums">
+              <ul className="space-y-0.5 text-[11px] text-zinc-700 dark:text-zinc-300 font-mono-num tabular-nums">
                 {edited.items.slice(0, 6).map((item, idx) => (
                   <li key={`${item}-${idx}`} className="truncate">
                     • {item}
                   </li>
                 ))}
                 {edited.items.length > 6 && (
-                  <li className="text-[10px] text-slate-500">
+                  <li className="text-[10px] text-zinc-500 dark:text-zinc-400">
                     +{edited.items.length - 6} item lainnya
                   </li>
                 )}
@@ -292,19 +292,19 @@ const ReceiptDraftCard: React.FC<ReceiptDraftCardProps> = ({
           )}
 
           {localError && (
-            <p className="text-[11px] font-medium text-rose-600">
+            <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
               {localError}
             </p>
           )}
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
-            <span className="text-[11px] text-slate-500 truncate">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
               Kategori: {edited.category}
             </span>
             <button
               type="button"
               onClick={handleConfirmSave}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Simpan Transaksi</span>
@@ -480,14 +480,10 @@ export const AiFinanceAssistant: React.FC = () => {
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       setStreamingReply('');
-      const rawDetail =
+      const detail =
         err instanceof Error && err.message.trim()
           ? err.message.trim()
           : 'Koneksi ke server AI gagal atau tidak merespons.';
-      // Jangan tampilkan JSON/HTTP mentah ke pengguna.
-      const detail = /\[HTTP\s+\d+\]|\{"error"|\{\s*"error"/.test(rawDetail)
-        ? 'Layanan AI sedang bermasalah, coba lagi sebentar lagi.'
-        : rawDetail;
       setMessages((prev) => [
         ...prev,
         {
@@ -767,7 +763,7 @@ export const AiFinanceAssistant: React.FC = () => {
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Buka AI Assistant"
-          className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_4px_16px_rgba(67,97,238,0.35)] ring-1 ring-black/10 transition-transform hover:scale-[1.02] hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+          className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg ring-1 ring-black/10 transition-transform hover:scale-[1.02] hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-zinc-900 dark:ring-white/15 dark:hover:bg-zinc-200 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Sparkles className="h-4 w-4 shrink-0" />
           <span>AI Assistant</span>
@@ -777,19 +773,19 @@ export const AiFinanceAssistant: React.FC = () => {
       {isOpen && (
         <section
           aria-label="AI Finance Assistant"
-          className={`fixed z-50 flex flex-col overflow-hidden card shadow-2xl transition-all duration-200 ${panelSizeClasses}`}
+          className={`fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl transition-all duration-200 dark:border-white/[0.1] dark:bg-[#121215] ${panelSizeClasses}`}
         >
           {/* Header */}
-          <div className="flex items-center justify-between gap-3 border-b border-brand-100 bg-mist px-4 py-3">
+          <div className="flex items-center justify-between gap-3 border-b border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-white/[0.08] dark:bg-[#18181B]">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-ink to-brand-500 text-white shadow-[0_4px_12px_rgba(67,97,238,0.35)]">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900">
                 <Sparkles className="h-4 w-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display text-sm font-bold tracking-tight text-slate-900 truncate">
+                <h2 className="font-display text-sm font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA] truncate">
                   AI Assistant
                 </h2>
-                <p className="text-[11px] text-slate-500 whitespace-nowrap">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                   Asisten Keuangan AI
                 </p>
               </div>
@@ -801,7 +797,7 @@ export const AiFinanceAssistant: React.FC = () => {
                 disabled={isSending || isScanningImage}
                 aria-label="Mulai percakapan baru"
                 title="Percakapan baru"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-brand-100/60 hover:text-brand-600 disabled:opacity-40 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-[#FAFAFA] cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" />
               </button>
@@ -814,7 +810,7 @@ export const AiFinanceAssistant: React.FC = () => {
                     : 'Perbesar tampilan AI Assistant'
                 }
                 title={isMaximized ? 'Ukuran normal' : 'Perbesar'}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-brand-100/60 hover:text-brand-600 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-[#FAFAFA] cursor-pointer"
               >
                 {isMaximized ? (
                   <Minimize2 className="h-4 w-4" />
@@ -827,7 +823,7 @@ export const AiFinanceAssistant: React.FC = () => {
                 onClick={handleMinimize}
                 aria-label="Perkecil ke tombol mengambang"
                 title="Perkecil"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-brand-100/60 hover:text-brand-600 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-[#FAFAFA] cursor-pointer"
               >
                 <Minus className="h-4 w-4" />
               </button>
@@ -836,7 +832,7 @@ export const AiFinanceAssistant: React.FC = () => {
                 onClick={handleMinimize}
                 aria-label="Tutup AI Assistant"
                 title="Tutup"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-brand-100/60 hover:text-brand-600 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-[#FAFAFA] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -844,7 +840,7 @@ export const AiFinanceAssistant: React.FC = () => {
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-white">
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-white dark:bg-[#121215]">
             {messages.map((msg) => {
               const isUser = msg.role === 'user';
               return (
@@ -855,10 +851,10 @@ export const AiFinanceAssistant: React.FC = () => {
                   <div
                     className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words ${
                       isUser
-                        ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white shadow-[0_4px_16px_rgba(67,97,238,0.35)] rounded-br-md'
+                        ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900 rounded-br-md'
                         : msg.mode === 'error'
-                          ? 'bg-rose-50 text-rose-800 border border-rose-200 rounded-bl-md'
-                          : 'bg-brand-50 text-slate-800 border border-brand-100 rounded-bl-md'
+                          ? 'bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200 border border-rose-200 dark:border-rose-500/30 rounded-bl-md'
+                          : 'bg-zinc-100 text-zinc-800 dark:bg-[#1C1C21] dark:text-zinc-100 border border-zinc-200/70 dark:border-white/[0.06] rounded-bl-md'
                     }`}
                   >
                     {msg.imageUrl && (
@@ -876,7 +872,7 @@ export const AiFinanceAssistant: React.FC = () => {
                         {msg.actions.map((act, idx) => (
                           <div
                             key={`${msg.id}-act-${idx}`}
-                            className="flex items-start gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-700 font-mono-num tabular-nums"
+                            className="flex items-start gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 font-mono-num tabular-nums"
                           >
                             <Check className="h-3.5 w-3.5 mt-0.5 shrink-0" />
                             <span>{act}</span>
@@ -903,11 +899,11 @@ export const AiFinanceAssistant: React.FC = () => {
             {(isSending || isScanningImage) && (
               <div className="flex items-start">
                 {isSending && streamingReply ? (
-                  <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-brand-100 bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800 whitespace-pre-wrap break-words">
+                  <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-zinc-200/70 bg-zinc-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-zinc-800 whitespace-pre-wrap break-words dark:border-white/[0.06] dark:bg-[#1C1C21] dark:text-zinc-100">
                     <span>{streamingReply}</span>
                   </div>
                 ) : (
-                  <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-brand-100 bg-brand-50 px-3.5 py-2.5 text-xs text-slate-600">
+                  <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-zinc-200/70 bg-zinc-100 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-white/[0.06] dark:bg-[#1C1C21] dark:text-zinc-300">
                     <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                     <span>
                       {isScanningImage
@@ -922,9 +918,9 @@ export const AiFinanceAssistant: React.FC = () => {
           </div>
 
           {/* Quick Suggestions + Input */}
-          <div className="border-t border-brand-100 bg-mist px-3.5 pt-2.5 pb-3">
+          <div className="border-t border-zinc-200 bg-zinc-50/70 px-3.5 pt-2.5 pb-3 dark:border-white/[0.08] dark:bg-[#16161A]">
             {isRecording && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-700">
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-700 dark:text-rose-300">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="relative flex h-2.5 w-2.5 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75" />
@@ -951,7 +947,7 @@ export const AiFinanceAssistant: React.FC = () => {
                   type="button"
                   disabled={isSending || isScanningImage}
                   onClick={() => handleSuggestionClick(item)}
-                  className="rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/[0.1] dark:bg-[#1F1F24] dark:text-zinc-200 dark:hover:bg-white/[0.08] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {item.label}
                 </button>
@@ -973,7 +969,7 @@ export const AiFinanceAssistant: React.FC = () => {
                 onClick={() => receiptInputRef.current?.click()}
                 aria-label="Scan Struk atau Bon"
                 title="Scan Struk / Bon"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-200 bg-white text-slate-700 transition-colors hover:bg-brand-50 disabled:opacity-40 cursor-pointer"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-40 dark:border-white/[0.12] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-white/[0.08] cursor-pointer"
               >
                 <Camera className="h-4 w-4" />
               </button>
@@ -987,7 +983,7 @@ export const AiFinanceAssistant: React.FC = () => {
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-40 cursor-pointer ${
                   isRecording
                     ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-700 animate-pulse'
-                    : 'border-brand-200 bg-white text-slate-700 hover:bg-brand-100/60'
+                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-white/[0.12] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-white/[0.08]'
                 }`}
               >
                 {isRecording ? (
@@ -1009,13 +1005,13 @@ export const AiFinanceAssistant: React.FC = () => {
                     : 'Ketik pesan, foto struk, atau suara...'
                 }
                 aria-label="Pesan untuk AI Assistant"
-                className="flex-1 min-w-0 h-10 rounded-xl border border-brand-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none disabled:opacity-60"
+                className="flex-1 min-w-0 h-10 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-[#121215] dark:text-[#FAFAFA] dark:placeholder:text-zinc-500 dark:focus:border-white/40"
               />
               <button
                 type="submit"
                 disabled={isSending || isScanningImage || !input.trim()}
                 aria-label="Kirim pesan"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-ink to-brand-500 text-white shadow-[0_4px_12px_rgba(67,97,238,0.35)] transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#FAFAFA] dark:text-zinc-900 dark:hover:bg-zinc-200 cursor-pointer"
               >
                 <Send className="h-4 w-4" />
               </button>
