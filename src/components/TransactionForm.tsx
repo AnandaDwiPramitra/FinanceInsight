@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Camera, Loader2, Plus, Sparkles, X } from 'lucide-react';
+import { AlertCircle, Camera, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import {
   DEFAULT_PAYMENT_METHODS,
   inferExpenseNature,
@@ -14,13 +14,18 @@ import {
   STANDARD_INCOME_CATEGORIES,
   useFinance,
 } from '../context/FinanceContext';
-import { formatCategoryLabel } from '../services/importService';
+import { formatCategoryLabel, normalizePaymentMethod } from '../services/importService';
 import {
   buildFinancialContextSnapshot,
   FinanceAssistantHandle,
 } from '../services/aiChatService';
-import { formatMoney } from '../utils/formatMoney';
-import { scanReceiptImage, sumReceiptItemPrices } from '../services/receiptOcrService';
+import { displayAccountName, formatMoney } from '../utils/formatMoney';
+import {
+  METHOD_ONLY_ACCOUNT_NAMES,
+  normalizeScannedAccountName,
+  scanReceiptImage,
+  sumReceiptItemPrices,
+} from '../services/receiptOcrService';
 import { useToast } from '../context/ToastContext';
 import {
   Account,
@@ -97,7 +102,10 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
   const cashAccountName = existingCashAccount ? existingCashAccount.name : 'Cash';
 
   const initialTipe: TransactionType = initialData?.tipe || 'Pengeluaran';
-  const initialAkun = initialData?.akun || accounts[0]?.name || cashAccountName;
+  // Pengaman data lama: akun bernama QRIS (sisa scan lama) dikembalikan ke Cash.
+  const initialAkun = normalizeScannedAccountName(
+    initialData?.akun || accounts[0]?.name || cashAccountName
+  );
   const initialIsCash = isCashAccount(initialAkun, accounts);
   const initialMatchedAcc = accounts.find(
     (a) => a.name.trim().toLowerCase() === initialAkun.trim().toLowerCase()
@@ -281,8 +289,10 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         setJenisPengeluaran(receipt.type === 'Keinginan' ? 'Keinginan' : 'Kebutuhan');
       }
 
-      // Resolve / register account
-      const rawAcc = (receipt.account || 'Cash').trim();
+      // Resolve / register account. Pengaman: nama metode bayar (mis.
+      // QRIS) tidak boleh jadi akun — normalizeScannedAccountName
+      // mengembalikannya ke Cash.
+      const rawAcc = normalizeScannedAccountName(receipt.account || 'Cash');
       const lowerAcc = rawAcc.toLowerCase();
       const matchedAcc = accounts.find(
         (a) =>
@@ -312,17 +322,39 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         }
       }
 
-      setAkun(resolvedAccount.name);
-      if (resolvedAccount.type === 'Cash' || resolvedAccount.name.toLowerCase() === 'cash') {
-        setMetode('Tunai');
+      // Metode dari struk dipertahankan kalau bukan Tunai — mis. bayar
+      // QRIS dari sumber dana apa pun tetap tercatat metodenya QRIS.
+      // Kalau sumber dana hasil scan masih Tunai (tidak terbaca dari
+      // struk), pakai akun non-tunai yang sama seperti saat pengguna
+      // memilih metode non-tunai sendiri.
+      const receiptMethod = (receipt.method || '').trim();
+      const isReceiptNonCashMethod =
+        receiptMethod !== '' && receiptMethod.toLowerCase() !== 'tunai';
+      const resolvedIsCash =
+        resolvedAccount.type === 'Cash' ||
+        resolvedAccount.name.toLowerCase() === 'cash';
+      if (isReceiptNonCashMethod) {
+        setMetode(normalizePaymentMethod(receiptMethod));
+        if (resolvedIsCash) {
+          if (nonCashAccounts.length > 0) {
+            const preferred =
+              receiptMethod === 'Transfer'
+                ? nonCashAccounts.find((a) => a.type === 'Bank') || nonCashAccounts[0]
+                : nonCashAccounts.find((a) => a.type === 'E-Wallet') || nonCashAccounts[0];
+            setAkun(preferred.name);
+          } else {
+            setAkun('');
+          }
+        } else {
+          setAkun(resolvedAccount.name);
+        }
       } else {
-        setMetode(
-          receipt.method && receipt.method.toLowerCase() !== 'tunai'
-            ? receipt.method
-            : resolvedAccount.type === 'E-Wallet'
-              ? 'QRIS'
-              : 'Transfer'
-        );
+        setAkun(resolvedAccount.name);
+        if (resolvedIsCash) {
+          setMetode('Tunai');
+        } else {
+          setMetode(resolvedAccount.type === 'E-Wallet' ? 'QRIS' : 'Transfer');
+        }
       }
       setShowInlineDigitalForm(false);
 
@@ -603,7 +635,11 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
     if (akun && isNonCashMethod && !isCashAccount(akun, accounts) && !list.includes(akun)) {
       list.push(akun);
     }
-    return Array.from(new Set(list));
+    // Nama metode bayar (mis. QRIS — sisa dari scan lama) tidak boleh
+    // muncul sebagai pilihan sumber dana.
+    return Array.from(new Set(list)).filter(
+      (n) => !METHOD_ONLY_ACCOUNT_NAMES.includes(n.trim().toLowerCase())
+    );
   }, [nonCashAccounts, isNonCashMethod, cashAccountName, akun, accounts]);
 
   const showTabunganNatureOption =
@@ -630,7 +666,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">
-                Isi Otomatis dari Foto Struk / Bukti
+                Isi Otomatis dari Foto Struk
               </p>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-tight">
                 Otomatis baca belanja, pemasukan & tabungan
@@ -661,24 +697,12 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         {(scannedPreviewUrl || scanNote) && (
           <div className="mt-2.5 flex items-start gap-2.5 rounded-lg border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-2">
             {scannedPreviewUrl && (
-              <div className="relative shrink-0">
+              <div className="shrink-0">
                 <img
                   src={scannedPreviewUrl}
                   alt="Pratinjau struk"
                   className="h-11 w-11 rounded-md object-cover border border-zinc-200 dark:border-white/[0.1]"
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScannedPreviewUrl(null);
-                    setScannedReceiptItems([]);
-                  }}
-                  aria-label="Hapus foto struk"
-                  title="Hapus foto struk"
-                  className="absolute -top-1.5 -right-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900 text-[10px] font-bold leading-none shadow cursor-pointer"
-                >
-                  ×
-                </button>
               </div>
             )}
             <div className="flex-1 min-w-0 space-y-1">
@@ -698,12 +722,16 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             <button
               type="button"
               onClick={() => {
+                setScannedPreviewUrl(null);
+                setScannedReceiptItems([]);
                 setScanNote(null);
               }}
-              aria-label="Tutup keterangan hasil scan"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/[0.08] dark:hover:text-zinc-200"
+              aria-label="Reset hasil scan"
+              title="Hapus foto dan keterangan hasil scan — isian formulir tetap terisi"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-200 dark:border-white/[0.1] px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.08] cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset</span>
             </button>
           </div>
         )}
@@ -898,7 +926,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
           </select>
           {isCashSelected && (
             <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-              Sumber dana Cash terkunci pada metode Tunai.
+              Sumber dana Tunai terkunci pada metode Tunai.
             </p>
           )}
         </div>
@@ -915,7 +943,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             >
               {availableAccountNames.map((name) => (
                 <option key={name} value={name} className="bg-white dark:bg-[#121215]">
-                  {name}
+                  {displayAccountName(name)}
                 </option>
               ))}
             </select>

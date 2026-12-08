@@ -28,8 +28,13 @@ import {
 } from './formatMoney';
 import { PeriodComparison } from './insights';
 import { computeLinearProgrammingOptimization } from './linearProgrammingOptimization';
+import {
+  computeAdaptiveDailyQuotas,
+  computeSharedForecast,
+  daysInMonthOf,
+} from './forecast';
 import { computeOptimization } from './optimization';
-import { computeMovingAveragePrediction, computeLinearRegressionPrediction } from './prediction';
+import { computeMovingAveragePrediction } from './prediction';
 
 export interface PdfReportInput {
   selectedPeriod: string;
@@ -692,7 +697,7 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   doc.setFontSize(13.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('LAPORAN KEUANGAN & ANALISIS KINERJA', marginX + 4, y + 9);
+  doc.text('LAPORAN KEUANGAN & BUSINESS INTELLIGENCE', marginX + 4, y + 9);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -912,8 +917,15 @@ export function generatePdfReport(input: PdfReportInput): void {
         if (isTransferTransaction(t) || isSavingsTransaction(t)) {
           return;
         }
-        const amt = t.keluar > 0 ? t.keluar : t.masuk;
-        if (amt <= 0) return;
+        // Hitungnya harus sama dengan nominal tabel (hanya PENGELUARAN —
+        // lihat buildPaymentMethodData): pemasukan ikut terhitung akan
+        // menggelembungkan jumlah, mis. 27 pemasukan rutin tunai dan
+        // bunga SeaBank ikut masuk hitungan.
+        if (t.tipe !== 'Pengeluaran' || t.keluar <= 0) return;
+        // Kunci peta harus sama dengan nama di unifiedPaymentMethods
+        // (hasil normalizePaymentMethod: 'Cash', 'ShopeePay', 'QRIS').
+        // Dulu memakai displayAccountName di sini sehingga 'Cash' jadi
+        // 'Tunai' dan tidak pernah cocok — jumlah transaksi Cash selalu 0.
         const mName = normalizePaymentMethod(t.metode || 'Cash');
         methodCountMap.set(mName, (methodCountMap.get(mName) || 0) + 1);
       });
@@ -1185,18 +1197,27 @@ export function generatePdfReport(input: PdfReportInput): void {
 
   // =========================================================
   // 4. PREDIKSI KEUANGAN BULAN DEPAN
+  // (Satu sumber dengan halaman Prediksi/Optimasi/Adaptif: model Hybrid
+  // dari computeSharedForecast. Dulu bagian ini memakai regresi total
+  // sehingga pemasukan bulan depan tidak cocok dengan halaman.)
   // =========================================================
+  // Dihitung di awal Bagian 4 supaya Bagian 4, 5, dan 7 memakai objek
+  // yang sama (bukan dihitung ulang per bagian).
+  const sharedForecast = computeSharedForecast(transactions);
   drawSectionHeading('4. Prediksi Keuangan Bulan Depan');
-  drawMethodNote('Prediksi (Regresi)');
+  drawMethodNote('Prediksi AI (Hybrid)');
 
-  const regPrediction = computeLinearRegressionPrediction(transactions);
-  if (!regPrediction.available) {
+  const nextAi = sharedForecast.realVsAi.nextAi;
+  if (!sharedForecast.available) {
     drawEmptyNote(
       transactions.length === 0
         ? 'Belum ada data pada bagian ini'
-        : `Belum ada data pada bagian ini (${regPrediction.confidenceReason})`
+        : `Belum ada data pada bagian ini (${sharedForecast.confidenceReason})`
     );
   } else {
+    drawBodyText(
+      'Model Hybrid yang sama dengan halaman Prediksi: pemasukan rutin terjadwal + regresi non-rutin; pengeluaran = jumlah regresi tiap kategori.'
+    );
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -1212,10 +1233,10 @@ export function generatePdfReport(input: PdfReportInput): void {
       head: [['Prediksi Pemasukan', 'Prediksi Pengeluaran', 'Proyeksi Saldo Bersih', 'Tingkat Keyakinan']],
       body: [
         [
-          `${formatMoney(regPrediction.predictedIncome)} (Akurasi ${(regPrediction.r2Income * 100).toFixed(0)}%)`,
-          `${formatMoney(regPrediction.predictedExpense)} (Akurasi ${(regPrediction.r2Expense * 100).toFixed(0)}%)`,
-          formatMoney(regPrediction.predictedBalance),
-          regPrediction.confidenceLevel,
+          formatMoney(nextAi.income),
+          formatMoney(nextAi.expense),
+          formatMoney(nextAi.balance),
+          sharedForecast.confidenceLevel,
         ],
       ],
       columnStyles: {
@@ -1228,7 +1249,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     });
     y = getLastY(y);
 
-    if (regPrediction.categoryTrends.length > 0) {
+    if (sharedForecast.categoryForecasts.length > 0) {
       ensureSpace(12);
       autoTable(doc, {
         startY: y,
@@ -1243,7 +1264,7 @@ export function generatePdfReport(input: PdfReportInput): void {
         },
         bodyStyles: { fontSize: 7.8, textColor: [30, 41, 59], cellPadding: 3 },
         head: [['Kategori Belanja', 'Pengeluaran Utama', 'Proyeksi Bulan Depan', 'Arah Tren']],
-        body: regPrediction.categoryTrends.map((ct) => [
+        body: sharedForecast.categoryForecasts.map((ct) => [
           sanitizePdfText(formatCategoryLabel(ct.category)),
           formatMoney(ct.baseline),
           formatMoney(ct.predicted),
@@ -1317,6 +1338,10 @@ export function generatePdfReport(input: PdfReportInput): void {
   // pengeluaran - pakai seluruh transaksi periode terpilih, supaya bagian
   // ini (dan Bagian 6 Adaptif yang memakai alokasi yang sama) tetap
   // terisi seperti kartu Optimasi di dashboard.
+  // Dasar prediksi yang sama dengan halaman Prediksi/Optimasi/Adaptif:
+  // baseline & forecast LP memakai perkiraan bersama (shared forecast),
+  // supaya alokasi di laporan ini sama dengan di halaman. Objeknya sudah
+  // dihitung di awal Bagian 4 dan dipakai ulang di sini.
   let adaptiveSourceTransactions =
     adaptiveMonthTransactions.length > 0 ? adaptiveMonthTransactions : transactions;
   let optimization = computeLinearProgrammingOptimization({
@@ -1324,6 +1349,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     allTransactions: transactions,
     selectedPeriod: effectiveAdaptivePeriod,
     savingsTarget: activeSavingsTarget || 300000,
+    categoryForecasts: sharedForecast.categoryForecasts,
   });
   let adaptiveUsedFallback = false;
   if (
@@ -1338,6 +1364,7 @@ export function generatePdfReport(input: PdfReportInput): void {
       allTransactions: transactions,
       selectedPeriod: effectiveAdaptivePeriod,
       savingsTarget: activeSavingsTarget || 300000,
+      categoryForecasts: sharedForecast.categoryForecasts,
     });
   }
 
@@ -1365,7 +1392,7 @@ export function generatePdfReport(input: PdfReportInput): void {
       head: [
         [
           'Perkiraan Pengeluaran (Dasar)',
-          'Target Tabungan Optimal',
+          'Target Tabungan',
           'Total Alokasi Belanja',
           'Potensi Penghematan',
         ],
@@ -1389,10 +1416,21 @@ export function generatePdfReport(input: PdfReportInput): void {
     y = getLastY(y);
 
     // Angka dasar: perkiraan pengeluaran pada tabel di atas
-    // (Moving Average) dipakai untuk membagi alokasi tiap kategori.
+    // (perkiraan bersama, sama seperti halaman) dipakai untuk membagi
+    // alokasi tiap kategori.
     drawBodyText(
       'Perkiraan pengeluaran di atas dipakai sebagai dasar pembagian alokasi tiap kategori.'
     );
+
+    // Peringatan yang sama dengan halaman Optimasi: target di atas belum
+    // tentu aman. Kalau melebihi batas aman maksimal, tulis kekurangannya
+    // supaya pembaca tidak mengira target itu sudah tercapai.
+    if (optimization.savingsTarget > optimization.maxSafeSavings) {
+      drawBodyText(
+        `Target ${formatMoney(optimization.savingsTarget)} melebihi batas aman · kekurangan ${formatMoney(optimization.savingsTarget - optimization.maxSafeSavings)} · maks aman ${formatMoney(optimization.maxSafeSavings)}.`,
+        true
+      );
+    }
 
     ensureSpace(12);
     autoTable(doc, {
@@ -1468,13 +1506,19 @@ export function generatePdfReport(input: PdfReportInput): void {
   if (optimization.allocations.length === 0) {
     drawEmptyNote();
   } else {
-    // Dasar: alokasi optimal dari Bagian 5 (Optimasi) yang dihitung
-    // dari perkiraan pengeluaran (Moving Average). Kuota di bawah ini
-    // adalah alokasi optimal HARIAN yang disesuaikan mengikuti kecepatan
-    // belanja — sisa kuota dibagi hari tersisa, bukan angka bulanan.
-    drawBodyText(
-      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Kuota di bawah ini adalah alokasi optimal harian (sisa kuota dibagi 12 hari tersisa) yang disesuaikan mengikuti kecepatan belanja.`
-    );
+    // Kalender nyata (sama seperti halaman Kontrol Harian Adaptif),
+    // bukan lagi titik pantau 18/30 hari.
+    const now = new Date();
+    const currentPeriodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const [effYear, effMonth] = effectiveAdaptivePeriod.split('-').map(Number);
+    const totalDays = Number.isFinite(effYear) && Number.isFinite(effMonth)
+      ? daysInMonthOf(effYear, effMonth)
+      : 30;
+    const elapsedDays =
+      effectiveAdaptivePeriod === currentPeriodKey
+        ? Math.max(1, Math.min(totalDays, now.getDate()))
+        : totalDays;
+    const remainingDays = Math.max(1, totalDays - elapsedDays);
 
     const adaptiveActualExpense = adaptiveSourceTransactions
       .filter((t) => {
@@ -1487,30 +1531,8 @@ export function generatePdfReport(input: PdfReportInput): void {
         );
       })
       .reduce((s, t) => s + t.keluar, 0);
-
-    // Titik pantau tengah bulan (sama seperti halaman Kontrol Harian Adaptif).
-    const totalDays = 30;
-    const elapsedDays = 18;
-    const remainingDays = Math.max(1, totalDays - elapsedDays);
     const remainingBudget = Math.max(0, optimization.totalOptimalAllocation - adaptiveActualExpense);
-    const adaptiveDailyLimit = Math.round(remainingBudget / remainingDays);
 
-    // Kontrol adaptif (MPC): bandingkan kecepatan belanja nyata dengan
-    // batas aman harian. Kalau belanja berjalan terlalu cepat, kuota
-    // kategori dipangkas (Wajib -2%, Fleksibel -5%). Tanpa simulasi
-    // tambahan belanja, faktor pengurang fleksibel bernilai 1.
-    const burnRate = Math.round(adaptiveActualExpense / Math.max(1, elapsedDays));
-    const isHealthyPacing = burnRate <= adaptiveDailyLimit;
-    const flexReductionRatio = 1;
-    const mpcQuotaFor = (item: { isEssential: boolean; optimalAllocation: number }) =>
-      item.isEssential
-        ? Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.98))
-        : Math.max(
-            0,
-            Math.round(item.optimalAllocation * (isHealthyPacing ? 1.0 : 0.95) * flexReductionRatio)
-          );
-
-    ensureSpace(12);
     // Belanja per kategori (dipakai untuk menghitung SISA kuota harian:
     // kuota bulanan dikurangi yang sudah dibelanjakan, baru dibagi hari
     // tersisa — sama seperti tabel di halaman Kontrol Harian Adaptif).
@@ -1529,6 +1551,43 @@ export function generatePdfReport(input: PdfReportInput): void {
         );
       }
     });
+
+    // SATU sumber dengan halaman Adaptif: pool, kunci wajib, dan
+    // distribusi kuota harian dihitung computeAdaptiveDailyQuotas.
+    const adaptiveQuotas = computeAdaptiveDailyQuotas(
+      optimization.allocations,
+      adaptiveSpentByCategory,
+      remainingBudget,
+      remainingDays
+    );
+    const {
+      unrealizedEssential,
+      dailyPool,
+      adaptiveDailyLimit,
+      wajibRemainingByCategory,
+      dailyQuotaByCategory,
+    } = adaptiveQuotas;
+    const burnRate = Math.round(adaptiveActualExpense / Math.max(1, elapsedDays));
+    const isHealthyPacing = burnRate <= adaptiveDailyLimit;
+
+    drawBodyText(
+      `Dasar: perkiraan pengeluaran ${formatMoney(optimization.totalForecastedExpense)} dan total alokasi optimal ${formatMoney(optimization.totalOptimalAllocation)} dari Bagian 5 (Optimasi). Pos wajib yang belum dibayar (${formatMoney(unrealizedEssential)}) dicadangkan dulu; sisanya ${formatMoney(dailyPool)} dibagi ${remainingDays} hari tersisa menjadi batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Tabel di bawah memisahkan pos Wajib (sisa tagihan bulan ini) dan pos Fleksibel (kuota harian, jumlahnya sama persis dengan batas aman).`
+    );
+
+    const essentialAllocations = optimization.allocations.filter((a) => a.isEssential);
+    const flexAllocations = optimization.allocations.filter((a) => !a.isEssential);
+
+    // --- Tabel 1: Pos Wajib (Terkunci) — Sisa Tagihan Bulan Ini ---
+    ensureSpace(12);
+    drawSubHeading('Pos Wajib (Terkunci) - Sisa Tagihan Bulan Ini');
+    const wajibBody: string[][] = [
+      ...essentialAllocations.map((item) => [
+        sanitizePdfText(formatCategoryLabel(item.category)),
+        formatMoney(adaptiveSpentByCategory.get(item.category) || 0),
+        formatMoney(wajibRemainingByCategory.get(item.category) || 0),
+      ]),
+      ['Total pos wajib belum dibayar', '', formatMoney(unrealizedEssential)],
+    ];
     autoTable(doc, {
       startY: y,
       margin: { left: marginX, right: marginX },
@@ -1541,36 +1600,86 @@ export function generatePdfReport(input: PdfReportInput): void {
         cellPadding: 3,
       },
       bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
-      head: [['Kategori', 'Sifat Pos', 'Alokasi / hari', 'Kuota / hari', 'Penyesuaian / hari']],
-      body: optimization.allocations.map((item) => {
-        const adjusted = mpcQuotaFor(item);
-        const spent = adaptiveSpentByCategory.get(item.category) || 0;
-        const dailyOptimal = Math.max(0, Math.round((item.optimalAllocation - spent) / remainingDays));
-        const dailyAdjusted = Math.max(0, Math.round((adjusted - spent) / remainingDays));
-        return [
-          sanitizePdfText(formatCategoryLabel(item.category)),
-          item.isEssential ? 'Wajib' : 'Fleksibel',
-          formatMoney(dailyOptimal),
-          formatMoney(dailyAdjusted),
-          formatMoney(dailyAdjusted - dailyOptimal),
-        ];
-      }),
+      head: [['Kategori', 'Sudah Dibayar', 'Sisa Tagihan']],
+      body: wajibBody,
       columnStyles: {
         0: { fontStyle: 'bold', cellWidth: 54 },
-        1: { cellWidth: 24 },
-        2: { cellWidth: 36 },
-        3: { fontStyle: 'bold', cellWidth: 36 },
-        4: { cellWidth: 32 },
+        1: { cellWidth: 60 },
+        2: { fontStyle: 'bold', cellWidth: 60 },
       },
-      didParseCell: buildAlignedParseCellHook(['left', 'center', 'right', 'right', 'right']),
+      didParseCell: buildAlignedParseCellHook(['left', 'right', 'right'], (data) => {
+        if (data.row.index === wajibBody.length - 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        }
+      }),
     });
     y = getLastY(y);
+    drawBodyText(
+      'Sudah dicadangkan dari sisa anggaran - tidak masuk hitungan Batas Aman Harian.'
+    );
+
+    // --- Tabel 2: Pos Fleksibel (Kuota Harian) ---
+    ensureSpace(12);
+    drawSubHeading('Pos Fleksibel (Kuota Harian)');
+    const flexBody: string[][] = [
+      ...flexAllocations.map((item) => {
+        const spent = adaptiveSpentByCategory.get(item.category) || 0;
+        const dailyBaseline = Math.max(
+          0,
+          Math.round((item.predictedForecast - spent) / remainingDays)
+        );
+        const dailyTarget = Math.max(
+          0,
+          Math.round((item.optimalAllocation - spent) / remainingDays)
+        );
+        const dailyQuota = dailyQuotaByCategory.get(item.category) || 0;
+        return [
+          sanitizePdfText(formatCategoryLabel(item.category)),
+          formatMoney(dailyBaseline),
+          formatMoney(dailyTarget),
+          formatMoney(dailyQuota),
+        ];
+      }),
+      ['Total Kuota Harian', '', '', `${formatMoney(adaptiveDailyLimit)} / hari`],
+    ];
+    autoTable(doc, {
+      startY: y,
+      margin: { left: marginX, right: marginX },
+      theme: 'striped',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 8,
+        cellPadding: 3,
+      },
+      bodyStyles: { fontSize: 7.6, textColor: [30, 41, 59], cellPadding: 3 },
+      head: [['Kategori', 'Baseline / hari', 'Target / hari', 'Kuota / hari']],
+      body: flexBody,
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 54 },
+        1: { cellWidth: 40 },
+        2: { cellWidth: 40 },
+        3: { fontStyle: 'bold', cellWidth: 48 },
+      },
+      didParseCell: buildAlignedParseCellHook(['left', 'right', 'right', 'right'], (data) => {
+        if (data.row.index === flexBody.length - 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        }
+      }),
+    });
+    y = getLastY(y);
+    drawBodyText(
+      'Jumlah Kuota/hari di atas sama persis dengan Batas Aman Harian.'
+    );
 
     // Status pacing: kecepatan belanja nyata vs batas aman harian.
     drawBodyText(
       isHealthyPacing
-        ? `Kecepatan belanja aman: rata-rata belanja ${formatMoney(burnRate)} per hari, masih di bawah batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Kuota tiap kategori tetap memakai alokasi optimal.`
-        : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari. Supaya target tabungan tetap tercapai, kuota kategori Wajib dikurangi 2% dan kategori Fleksibel dikurangi 5% dari alokasi optimal (lihat kolom Kuota Disesuaikan).`
+        ? `Kecepatan belanja aman: rata-rata belanja ${formatMoney(burnRate)} per hari, masih di bawah batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Pos wajib sudah dicadangkan (${formatMoney(unrealizedEssential)}), jadi kuota harian di atas murni uang belanja fleksibel.`
+        : `Kecepatan belanja sedang tinggi: rata-rata belanja ${formatMoney(burnRate)} per hari sudah lewat batas aman ${formatMoney(adaptiveDailyLimit)} per hari untuk ${remainingDays} hari tersisa. Kuota harian fleksibel menyesuaikan otomatis (sisa anggaran berkurang) supaya target tabungan tetap tercapai; pos wajib tetap dicadangkan penuh.`
     );
     // Jarak ekstra sebelum judul Bagian 7 (sebelumnya judul menempel ke
     // paragraf pacing di atasnya).
@@ -1634,16 +1743,17 @@ export function generatePdfReport(input: PdfReportInput): void {
   drawSubHeading('Kondisi Keuangan');
   drawBodyText(smartSummary.kondisiKeuangan);
 
-  // Prediksi: hanya info yang BELUM ada di Bagian 4 (rentang proyeksi
-  // & tingkat keyakinan). Angka prediksi titiknya tidak diulang —
-  // sudah ada lengkap di Bagian 4. Penjelasan defisit (bila ada)
-  // tidak ditulis di sini karena sudah menjadi butir di "Risiko &
-  // Peringatan" di bawah.
+  // Prediksi: angka titiknya sama dengan Bagian 4 (model Hybrid yang sama
+  // dengan halaman Prediksi) supaya tidak ada dua versi angka di laporan
+  // ini. Dulu memakai rentang Moving Average (min–maks bulan penuh
+  // terakhir) yang menyesatkan: pengeluaran bulan depan Rp841.850 berada
+  // di luar rentang itu, dan keyakinannya ("Rendah") bertentangan dengan
+  // halaman ("Tinggi").
   drawSubHeading('Prediksi');
   drawBodyText(
-    maPrediction.available
-      ? `Tingkat keyakinan ${maPrediction.confidenceLevel} (${maPrediction.fullMonthsCount} bulan penuh, ${maPrediction.monthsCount} total periode). Rentang proyeksi bulan depan: pemasukan ${formatMoney(maPrediction.incomeRange.min)}–${formatMoney(maPrediction.incomeRange.max)}, pengeluaran ${formatMoney(maPrediction.expenseRange.min)}–${formatMoney(maPrediction.expenseRange.max)}, saldo ${formatMoney(maPrediction.balanceRange.min)}–${formatMoney(maPrediction.balanceRange.max)}. ${maPrediction.confidenceReason}`
-      : `Prediksi belum tersedia karena baru terdapat ${maPrediction.monthsCount} periode data historis (${maPrediction.fullMonthsCount} bulan penuh).`
+    sharedForecast.available
+      ? `Tingkat keyakinan ${sharedForecast.confidenceLevel}. ${sharedForecast.confidenceReason} Prediksi bulan depan (Hybrid): pemasukan ${formatMoney(sharedForecast.realVsAi.nextAi.income)}, pengeluaran ${formatMoney(sharedForecast.realVsAi.nextAi.expense)}, saldo ${formatMoney(sharedForecast.realVsAi.nextAi.balance)}${sharedForecast.realVsAi.nextAi.balance < 0 ? ' (defisit — pengeluaran diprediksi melebihi pemasukan)' : ''}.`
+      : `Prediksi belum tersedia karena belum ada data historis yang cukup.`
   );
 
   // Risiko: buang butir yang sudah muncul di bagian lain — peringatan
@@ -1657,6 +1767,14 @@ export function generatePdfReport(input: PdfReportInput): void {
     if ([...section3InsightTitles].some((t) => r.includes(t))) return false;
     return true;
   });
+  // Defisit bulan depan (model Hybrid) adalah risiko nyata yang tidak
+  // ditangkap Moving Average — penyangga saldo menutupinya sehingga
+  // risiko MA kosong, padahal halaman Optimasi menampilkan "Defisit".
+  if (sharedForecast.available && sharedForecast.realVsAi.nextAi.balance < 0) {
+    uniqueRisiko.unshift(
+      `Proyeksi bulan depan defisit ${formatMoney(Math.abs(sharedForecast.realVsAi.nextAi.balance))}: pengeluaran ${formatMoney(sharedForecast.realVsAi.nextAi.expense)} diprediksi melebihi pemasukan ${formatMoney(sharedForecast.realVsAi.nextAi.income)}.`
+    );
+  }
   drawBulletList(
     uniqueRisiko.length > 0
       ? uniqueRisiko
@@ -1664,7 +1782,15 @@ export function generatePdfReport(input: PdfReportInput): void {
   );
 
   drawSubHeading('Rekomendasi Tindakan');
-  drawBulletList(smartSummary.rekomendasi);
+  // Saring rekomendasi yang sudah tidak berlaku: "alokasikan surplus
+  // untuk menutup kekurangan target" bertentangan dengan tabel target
+  // Bagian 2 kalau target sebenarnya sudah 100% tercapai (terkumpul
+  // dihitung dari saldo akun termasuk bunga, sedangkan rekomendasi itu
+  // memakai setoran transaksi saja sehingga masih melihat kekurangan).
+  const rekomendasiTindakan = smartSummary.rekomendasi.filter(
+    (r) => !(activeSavingsCollected >= activeSavingsTarget && r.startsWith('Segera alokasikan surplus'))
+  );
+  drawBulletList(rekomendasiTindakan);
 
   // Target Tabungan: tanpa anak kalimat "jaga pengeluaran harian di
   // bawah ..." — angka batas harian itu sudah ada di Bagian 5 (Optimasi).

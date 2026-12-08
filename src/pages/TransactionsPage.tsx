@@ -17,7 +17,7 @@ import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
 import { Transaction } from '../types/finance';
 import { resolveTransactionPeriodKey } from '../utils/calculations';
-import { formatDateShort, formatMoney } from '../utils/formatMoney';
+import { displayAccountName, formatDateShort, formatMoney } from '../utils/formatMoney';
 import { getJenisBadgeClass } from '../utils/semanticColors';
 
 const PAGE_SIZE = 10;
@@ -184,7 +184,7 @@ export const TransactionsPage: React.FC = () => {
         return false;
       }
       if (q) {
-        const hay = `${t.keterangan} ${t.kategori} ${t.metode} ${t.akun} ${t.tanggal}`.toLowerCase();
+        const hay = `${t.keterangan} ${t.kategori} ${t.metode} ${displayAccountName(t.metode)} ${t.akun} ${displayAccountName(t.akun)} ${t.tanggal}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -465,7 +465,7 @@ export const TransactionsPage: React.FC = () => {
                 <option value="all" className="bg-white dark:bg-[#121215]">Semua Sumber Dana</option>
                 {accountOptions.map((accName) => (
                   <option key={accName} value={accName} className="bg-white dark:bg-[#121215]">
-                    {accName}
+                    {displayAccountName(accName)}
                   </option>
                 ))}
               </select>
@@ -550,10 +550,10 @@ export const TransactionsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-zinc-600 dark:text-zinc-400">
-                      {tx.metode}
+                      {displayAccountName(tx.metode)}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-zinc-700 dark:text-zinc-300">
-                      {tx.akun}
+                      {displayAccountName(tx.akun)}
                     </td>
                     <td
                       className={`py-3 px-4 font-mono-num tabular-nums text-right whitespace-nowrap font-semibold ${

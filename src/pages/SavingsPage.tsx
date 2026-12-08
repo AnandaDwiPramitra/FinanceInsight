@@ -809,7 +809,7 @@ export const SavingsPage: React.FC = () => {
                       >
                         <option value="Bank">Bank</option>
                         <option value="E-Wallet">E-Wallet</option>
-                        {!existingCashAccount && <option value="Cash">Cash</option>}
+                        {!existingCashAccount && <option value="Cash">Tunai</option>}
                       </select>
                     </div>
                   </div>
@@ -820,7 +820,7 @@ export const SavingsPage: React.FC = () => {
                     className="w-full rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2.5 text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30"
                   >
                     <option value={cashAccountName} className="bg-white dark:bg-[#121215]">
-                      Cash (Uang Tunai)
+                      Tunai
                     </option>
                     {nonCashAccounts.map((a) => (
                       <option key={a.id} value={a.name} className="bg-white dark:bg-[#121215]">
