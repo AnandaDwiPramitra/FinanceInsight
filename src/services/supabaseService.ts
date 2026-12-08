@@ -621,44 +621,8 @@ export async function fetchUserTransactionsFromSupabase(userId: string): Promise
       }
     });
 
-    // ID stabil: server memberi id baru setiap kali seluruh tabel
-    // dihapus + dimasukkan ulang (save), jadi id server TIDAK boleh
-    // dipakai sebagai identitas di aplikasi — kalau dipakai, halaman
-    // detail (URL /transactions/:id), tautan target tabungan, dan peta
-    // foto struk bisa kehilangan jejak setelah sinkronisasi (mis.
-    // setelah pindah aplikasi lalu sesi disegarkan). Cocokkan tiap
-    // baris server dengan transaksi lokal lewat signature
-    // (tanggal|keterangan|masuk|keluar) dan pakai id lokalnya; baris
-    // yang tidak cocok mendapat id baru yang berlanjut dari id lokal
-    // terbesar.
-    const localBySig = new Map<string, Transaction[]>();
-    localTxs.forEach((lt) => {
-      const k = getReceiptSigKey(lt);
-      const arr = localBySig.get(k);
-      if (arr) arr.push(lt);
-      else localBySig.set(k, [lt]);
-    });
-    const usedLocalIds = new Set<number>();
-    let nextFreshId =
-      localTxs.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1;
-
     return data.map((t: any) => {
-      const sigKey = getReceiptSigKey({
-        tanggal: t.tanggal,
-        keterangan: t.keterangan,
-        masuk: Number(t.masuk) || 0,
-        keluar: Number(t.keluar) || 0,
-      });
-      const candidates = localBySig.get(sigKey) || [];
-      const match = candidates.find((c) => !usedLocalIds.has(Number(c.id)));
-      let txId: number;
-      if (match) {
-        txId = Number(match.id);
-        usedLocalIds.add(txId);
-      } else {
-        txId = nextFreshId;
-        nextFreshId += 1;
-      }
+      const txId = Number(t.id) || Date.now();
       const mapped: Transaction = {
         id: txId,
         tanggal: t.tanggal,
@@ -674,6 +638,7 @@ export async function fetchUserTransactionsFromSupabase(userId: string): Promise
         importedSaldo: t.imported_saldo !== null ? Number(t.imported_saldo) : undefined,
         transferId: t.transfer_id || undefined,
       };
+      const sigKey = getReceiptSigKey(mapped);
       const localEntry = localById.get(txId);
       const idEntry = localMeta.byId[String(txId)];
       const sigEntry = localMeta.bySig[sigKey];

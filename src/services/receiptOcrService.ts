@@ -6,7 +6,7 @@ import {
   Transaction,
   TransactionType,
 } from '../types/finance';
-import { displayAccountName, formatMoney } from '../utils/formatMoney';
+import { formatMoney } from '../utils/formatMoney';
 import { detectAccountTypeFromName, formatAccountBrandName } from '../context/FinanceContext';
 import { formatCategoryLabel } from './importService';
 
@@ -37,33 +37,6 @@ export interface ReceiptSaveFinanceHandle {
 }
 
 const VALID_METHODS = ['Tunai', 'QRIS', 'Transfer', 'E-Wallet', 'Debit'] as const;
-
-/** Nama-nama yang hanya metode bayar — tidak boleh jadi sumber dana/akun. */
-export const METHOD_ONLY_ACCOUNT_NAMES = ['qris'];
-
-/** Kalau nama akun ternyata nama metode bayar, kembalikan ke Cash (Tunai). */
-export function normalizeScannedAccountName(raw: string): string {
-  const name = (raw || '').trim() || 'Cash';
-  return METHOD_ONLY_ACCOUNT_NAMES.includes(name.toLowerCase()) ? 'Cash' : name;
-}
-
-/**
- * Hapus akhiran " - Kategori" dari keterangan hasil scan (mis.
- * "Kopi Kenangan - Makanan dan Minuman" -> "Kopi Kenangan"), karena
- * kategori sudah ada kolomnya sendiri.
- */
-export function stripCategorySuffixFromDescription(
-  description: string,
-  category: string
-): string {
-  const d = (description || '').trim();
-  const cat = (category || '').trim();
-  if (!d || !cat) return d;
-  const suffix = ` - ${cat}`.toLowerCase();
-  return d.toLowerCase().endsWith(suffix)
-    ? d.slice(0, d.length - suffix.length).trim()
-    : d;
-}
 
 const MIN_RECEIPT_YEAR = 2020;
 const MAX_RECEIPT_YEAR = 2030;
@@ -724,19 +697,19 @@ export function parseIndonesianReceiptText(
     items,
   });
 
-  // Keterangan = nama tempat/merchant saja. Kategori sudah ada kolomnya
-  // sendiri, jadi jangan ditempel lagi di keterangan (duplikasi).
   let description = cleanCaption;
   if (!description || /^(catat|scan|tolong\s*catat)$/i.test(description)) {
     if (merchantName) {
-      description = merchantName;
+      description = `${merchantName} - ${classification.category}`;
     } else if (fileName) {
       const base = fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
       const validBase =
         base && !/^(img|dsc|screenshot|photo|wa|image|scan)/i.test(base) ? base : '';
-      description = validBase || 'Belanja';
+      description = validBase
+        ? `${validBase} - ${classification.category}`
+        : `Belanja - ${classification.category}`;
     } else {
-      description = 'Belanja';
+      description = `Belanja - ${classification.category}`;
     }
   }
 
@@ -763,8 +736,7 @@ export function parseIndonesianReceiptText(
     account = 'DANA';
     method = 'E-Wallet';
   } else if (/\bqris\b/i.test(lowerAll)) {
-    // QRIS itu metode bayar, bukan sumber dana — akun tetap default
-    // (Cash). Sumber dana sebenarnya tidak bisa ditebak dari struk.
+    account = 'QRIS';
     method = 'QRIS';
   } else if (/\bseabank\b/i.test(lowerAll)) {
     account = 'SeaBank';
@@ -899,10 +871,6 @@ export async function scanReceiptImage(params: {
         return {
           receipt: {
             ...data.receipt,
-            description: stripCategorySuffixFromDescription(
-              data.receipt.description || '',
-              data.receipt.category || ''
-            ),
             date: sanitizeIsoDate(data.receipt.date, todayIso),
             category: normalizeStandardReceiptCategory(data.receipt.category || '', cleanType),
             items: cleanItems,
@@ -959,9 +927,7 @@ export function saveScannedReceiptTransaction(
     return { ok: false, error: 'Nominal transaksi harus lebih dari Rp0.' };
   }
 
-  const rawAccName = normalizeScannedAccountName(
-    formatAccountBrandName(receipt.account || 'Cash') || 'Cash'
-  );
+  const rawAccName = formatAccountBrandName(receipt.account || 'Cash') || 'Cash';
   const lowerAcc = rawAccName.toLowerCase().trim();
   let account = finance.accounts.find(
     (a) =>
@@ -1035,10 +1001,7 @@ export function saveScannedReceiptTransaction(
     akun: account.name,
     masuk: tipe === 'Pemasukan' ? amount : 0,
     keluar: tipe === 'Pengeluaran' ? amount : 0,
-    keterangan: stripCategorySuffixFromDescription(
-      receipt.description || 'Belanja',
-      normalizedCat
-    ),
+    keterangan: (receipt.description || 'Belanja - Belanja Harian').trim(),
     jenisPengeluaran,
     bulan: date.slice(0, 7),
     ...(receiptImage ? { receiptImage } : {}),
@@ -1062,6 +1025,6 @@ export function saveScannedReceiptTransaction(
   return {
     ok: true,
     transaction: created,
-    badge: `Transaksi ditambahkan: ${created.keterangan} · ${formatMoney(amount)} (${displayAccountName(account.name)})`,
+    badge: `Transaksi ditambahkan: ${created.keterangan} · ${formatMoney(amount)} (${account.name})`,
   };
 }
