@@ -63,6 +63,7 @@ export const DashboardPage: React.FC = () => {
     insights,
     optimization,
     prediction,
+    sharedForecast,
     periodComparison,
     resetAllData,
   } = useFinance();
@@ -228,11 +229,40 @@ export const DashboardPage: React.FC = () => {
       return 'Jaga saldo akhir bulan tetap positif supaya proyeksi bulan depan aman.';
     if (/Tren/i.test(label)) return 'Tekan belanja fleksibel minggu ini supaya tren pengeluaran turun.';
     if (/Keinginan|Keseimbangan/i.test(label)) return 'Jaga porsi Keinginan di bawah 30% dari total belanja.';
-    if (/Target|Pacing|Tabungan/i.test(label)) return 'Tambah setoran tabungan supaya pacing target kembali ke jalur.';
+    if (/Target|Pacing|Tabungan/i.test(label)) {
+      // Sebutkan target yang paling tertinggal supaya sarannya konkret,
+      // bukan sekadar "tambah setoran".
+      const lagging = [...goalsProgress]
+        .filter((g) => g.percentage < 100)
+        .sort((a, b) => a.percentage - b.percentage)[0];
+      if (lagging) {
+        const shortfall = Math.max(0, lagging.targetAmount - lagging.collectedAmount);
+        const deadline = lagging.targetDate ? ` sebelum ${formatDateShort(lagging.targetDate)}` : '';
+        return `${lagging.name} baru ${formatMoney(lagging.collectedAmount)} dari ${formatMoney(lagging.targetAmount)} (kurang ${formatMoney(shortfall)}) — tambah setoran${deadline} supaya pacing kembali ke jalur.`;
+      }
+      return 'Tambah setoran tabungan supaya pacing target kembali ke jalur.';
+    }
     if (/Konsumsi/i.test(label)) return 'Turunkan porsi konsumsi supaya sisa saldo bertambah.';
     if (/Kontrol/i.test(label)) return 'Kurangi belanja di luar kebutuhan supaya kontrol pengeluaran membaik.';
     return 'Perhatikan faktor ini supaya skormu naik.';
-  }, [weakestHealthFactor]);
+  }, [weakestHealthFactor, goalsProgress]);
+
+  // Batas harian dashboard: sisa batas semua periode + pemasukan bulan
+  // berjalan yang masih diharapkan (jadwal rutin + variabel proyeksi Real),
+  // supaya angka tidak mengasumsikan nol pemasukan sampai akhir bulan.
+  const dashboardPendingIncome = useMemo(() => {
+    const eom = sharedForecast?.endOfMonth;
+    if (!eom) return 0;
+    return Math.max(0, (eom.incomeRoutinePending || 0) + (eom.incomeVariableProjected || 0));
+  }, [sharedForecast]);
+  const dashboardRawRemaining = optimization.remainingSpendingLimit + dashboardPendingIncome;
+  const dashboardRemainingLimit = Math.max(0, dashboardRawRemaining);
+  const dashboardIsOverLimit = dashboardRawRemaining < 0;
+  const dashboardOverLimitAmount = Math.abs(dashboardRawRemaining);
+  const dashboardDailyLimit =
+    dashboardRemainingLimit > 0
+      ? Math.round(dashboardRemainingLimit / Math.max(1, optimization.remainingDays))
+      : 0;
   const savingsCardTitle =
     savingsGoals.length >= 2
       ? `Target Tabungan (${getMonthLabel(selectedPeriod)})`
@@ -1177,13 +1207,13 @@ export const DashboardPage: React.FC = () => {
               </Link>
             </div>
 
-            {optimization.isOverLimit ? (
+            {dashboardIsOverLimit ? (
               <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300/90 flex items-start gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>
                   Pengeluaran telah melewati batas rekomendasi sebesar{' '}
                   <span className="font-mono-num tabular-nums font-semibold">
-                    {formatMoney(optimization.overLimitAmount)}
+                    {formatMoney(dashboardOverLimitAmount)}
                   </span>.
                 </span>
               </div>
@@ -1193,21 +1223,27 @@ export const DashboardPage: React.FC = () => {
                   Batas Pengeluaran Tersisa
                 </p>
                 <p className="font-mono-num tabular-nums text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                  {formatMoney(optimization.remainingSpendingLimit)}
+                  {formatMoney(dashboardRemainingLimit)}
                 </p>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                   Batas harian disarankan:{' '}
                   <strong className="font-mono-num tabular-nums text-sky-600 dark:text-sky-400">
-                    {formatMoney(optimization.dailySpendingLimit)}
+                    {formatMoney(dashboardDailyLimit)}
                   </strong>{' '}
                   ({optimization.remainingDays} hari tersisa)
                 </p>
               </div>
             )}
 
-            {optimization.recommendations[0] && (
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                {optimization.recommendations[0].detail}
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+              {dashboardIsOverLimit
+                ? `Pengeluaran telah melewati batas rekomendasi sebesar ${formatMoney(dashboardOverLimitAmount)}. Hentikan pengeluaran non-esensial hingga akhir periode.`
+                : `Dengan sisa batas ${formatMoney(dashboardRemainingLimit)} untuk ${optimization.remainingDays} hari tersisa, jaga pengeluaran harian di bawah ${formatMoney(dashboardDailyLimit)} per hari.`}
+            </p>
+            {!dashboardIsOverLimit && sharedForecast?.endOfMonth && (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Termasuk pemasukan {sharedForecast.endOfMonth.periodLabel} yang masih diharapkan:{' '}
+                {formatMoney(dashboardPendingIncome)}.
               </p>
             )}
 
@@ -1285,6 +1321,9 @@ export const DashboardPage: React.FC = () => {
                     {formatMoney(prediction.estimatedSavings)}
                   </span>
                 </div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Rata-rata setoran tabungan bulanan dari {prediction.fullMonthsCount} bulan penuh.
+                </p>
                 <div className="flex justify-between">
                   <span className="text-zinc-500 dark:text-zinc-400">Tingkat keyakinan</span>
                   <span
