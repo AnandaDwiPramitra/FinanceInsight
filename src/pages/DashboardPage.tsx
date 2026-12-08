@@ -214,6 +214,25 @@ export const DashboardPage: React.FC = () => {
   );
 
   const currentHealthScore = healthMode === 'manual' ? manualHealthScore : aiHealthScore;
+
+  // Faktor terlemah untuk blok "Fokus perbaikan" di mode Bantuan AI.
+  const weakestHealthFactor = useMemo(() => {
+    const factors = currentHealthScore.factors;
+    if (!factors || factors.length === 0) return null;
+    return [...factors].sort((a, b) => a.score / a.maxScore - b.score / b.maxScore)[0];
+  }, [currentHealthScore]);
+
+  const weakestHealthTip = useMemo(() => {
+    const label = weakestHealthFactor?.label ?? '';
+    if (/Proyeksi|Sisa Saldo/i.test(label))
+      return 'Jaga saldo akhir bulan tetap positif supaya proyeksi bulan depan aman.';
+    if (/Tren/i.test(label)) return 'Tekan belanja fleksibel minggu ini supaya tren pengeluaran turun.';
+    if (/Keinginan|Keseimbangan/i.test(label)) return 'Jaga porsi Keinginan di bawah 30% dari total belanja.';
+    if (/Target|Pacing|Tabungan/i.test(label)) return 'Tambah setoran tabungan supaya pacing target kembali ke jalur.';
+    if (/Konsumsi/i.test(label)) return 'Turunkan porsi konsumsi supaya sisa saldo bertambah.';
+    if (/Kontrol/i.test(label)) return 'Kurangi belanja di luar kebutuhan supaya kontrol pengeluaran membaik.';
+    return 'Perhatikan faktor ini supaya skormu naik.';
+  }, [weakestHealthFactor]);
   const savingsCardTitle =
     savingsGoals.length >= 2
       ? `Target Tabungan (${getMonthLabel(selectedPeriod)})`
@@ -728,9 +747,15 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
 
-          {/* AI 1-Sentence Analysis */}
+          {/* AI Analysis + Fokus Perbaikan (mengisi kartu setinggi mode Manual) */}
           {healthMode === 'ai' && (
-            <div className="pt-2 border-t border-zinc-100 dark:border-white/[0.08]">
+            <div className="pt-3 border-t border-zinc-100 dark:border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  Analisis AI
+                </span>
+                <span className="text-[11px] text-zinc-400">Otomatis dari datamu</span>
+              </div>
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 flex items-start gap-2.5">
                 <Bot className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
@@ -742,6 +767,18 @@ export const DashboardPage: React.FC = () => {
                   </p>
                 </div>
               </div>
+              {weakestHealthFactor && (
+                <div className="rounded-xl border border-zinc-100 dark:border-white/[0.06] bg-zinc-50/60 dark:bg-[#18181B] p-3 space-y-1">
+                  <span className="text-[11px] font-bold text-zinc-900 dark:text-[#FAFAFA] block">
+                    Fokus perbaikan
+                  </span>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                    {weakestHealthFactor.score >= weakestHealthFactor.maxScore
+                      ? 'Semua faktor sudah maksimal — pertahankan pola ini.'
+                      : `${weakestHealthFactor.label} (${weakestHealthFactor.score}/${weakestHealthFactor.maxScore}) — ${weakestHealthTip}`}
+                  </p>
+                </div>
+              )}
             </div>
           )}
           </div>
