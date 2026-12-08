@@ -21,6 +21,13 @@ export const AdaptivePage: React.FC = () => {
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
   const [extraExpenseSim, setExtraExpenseSim] = useState<number>(0);
+  // Tanggal simulasi (saran dosen — tanggalnya bisa dipilih): default hari ini.
+  const [simDate, setSimDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const todayDayNum = new Date().getDate();
+  const simDayNum = Number(simDate.slice(8, 10)) || todayDayNum;
 
   // Default to latest active month if 'all' is selected so remaining days are > 0
   const nonAllPeriods = availablePeriods.filter((p) => p.value !== 'all');
@@ -56,7 +63,9 @@ export const AdaptivePage: React.FC = () => {
     })
     .reduce((s, t) => s + t.keluar, 0);
 
-  const totalActualWithExtra = actualExpense + extraExpenseSim;
+  // Tambahan belanja simulasi baru terhitung di hari ini kalau tanggal
+  // simulasinya hari ini; kalau tanggal lain, belanja hari ini belum berubah.
+  const totalActualWithExtra = actualExpense + (simDayNum === todayDayNum ? extraExpenseSim : 0);
 
   // Kalender nyata (bukan hardcode): hari berjalan & sisa hari bulan ini.
   const now = new Date();
@@ -70,6 +79,35 @@ export const AdaptivePage: React.FC = () => {
       ? Math.max(1, Math.min(totalDays, now.getDate()))
       : totalDays;
   const remainingDays = Math.max(1, totalDays - elapsedDays);
+  // Simulator hanya untuk bulan berjalan.
+  const isCurrentPeriod = effectivePeriod === currentPeriodKey;
+  // Hari normal (pakai batas tanpa simulasi) antara besok s.d. tanggal
+  // simulasi, dan sisa hari setelah tanggal simulasi.
+  const normalDaysBefore = Math.max(0, simDayNum - elapsedDays);
+  const simDaysAfter = remainingDays - 1 - normalDaysBefore;
+  const monthShort = now.toLocaleDateString('id-ID', { month: 'short' });
+  const simDayLabel =
+    simDayNum === todayDayNum
+      ? 'Hari Ini'
+      : simDayNum === todayDayNum + 1
+        ? 'Besok'
+        : `${simDayNum} ${monthShort}`;
+  const simLabelLower =
+    simDayNum === todayDayNum
+      ? 'hari ini'
+      : simDayNum === todayDayNum + 1
+        ? 'besok'
+        : `${simDayNum} ${monthShort}`;
+  const nextDayNum = simDayNum + 1;
+  const nextLabel =
+    nextDayNum === todayDayNum + 1
+      ? 'besok'
+      : nextDayNum === todayDayNum + 2
+        ? 'lusa'
+        : `${nextDayNum} ${monthShort}`;
+  const tOffset = normalDaysBefore + 1;
+  const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const lastDayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(totalDays).padStart(2, '0')}`;
 
   const targetAlloc = optimization.totalOptimalAllocation;
   const sisaAnggaranSebelumSimulasi = Math.max(0, targetAlloc - actualExpense);
@@ -99,12 +137,17 @@ export const AdaptivePage: React.FC = () => {
     remainingDays
   );
   const { unrealizedEssential, dailyPool, adaptiveDailyLimit, dailyQuotaByCategory } = adaptiveQuotas;
-  // Proyeksi besok (t+1): pool yang sama dibagi sisa hari setelah hari ini.
-  const tomorrowDailyLimit = Math.round(dailyPool / Math.max(1, remainingDays - 1));
-  const baseTomorrowDailyLimit = Math.round(
-    Math.max(0, sisaAnggaranSebelumSimulasi - unrealizedEssential) / Math.max(1, remainingDays - 1)
-  );
-  const tomorrowDelta = tomorrowDailyLimit - baseTomorrowDailyLimit;
+  // Batas harian tanpa simulasi (satu hari normal). Hari-hari normal
+  // antara besok s.d. tanggal simulasi tetap pakai batas ini, jadi
+  // jatahnya dikurangi dulu dari pool sebelum dibagi sisa hari.
+  const noSimDailyPool = Math.max(0, sisaAnggaranSebelumSimulasi - unrealizedEssential);
+  const noSimDailyLimit = Math.round(noSimDailyPool / Math.max(1, remainingDays));
+  const normalDaysCost = noSimDailyLimit * normalDaysBefore;
+  const projectedPool = Math.max(0, dailyPool - normalDaysCost);
+  const baseProjectedPool = Math.max(0, noSimDailyPool - normalDaysCost);
+  const projectedDailyLimit = Math.round(projectedPool / Math.max(1, simDaysAfter));
+  const baseProjectedDailyLimit = Math.round(baseProjectedPool / Math.max(1, simDaysAfter));
+  const projectedDelta = projectedDailyLimit - baseProjectedDailyLimit;
 
   const burnRate = Math.round(totalActualWithExtra / Math.max(1, elapsedDays));
 
@@ -237,28 +280,53 @@ export const AdaptivePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Simulator Belanja Hari Ini Slider */}
+      {/* Simulator Tambahan Pengeluaran */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
-                Simulator Tambahan Pengeluaran Hari Ini
+                Simulator Tambahan Pengeluaran {simDayLabel}
               </h3>
               <InfoHelp
-                label="Penjelasan Simulator Pengeluaran Hari Ini"
+                label="Penjelasan Simulator Pengeluaran"
                 title="Simulator Tambahan Pengeluaran"
-                text="Simulasi perubahan batas aman belanja besok jika hari ini kamu menambah pengeluaran."
-                formula="Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)"
+                text={
+                  simDayNum === todayDayNum
+                    ? 'Simulasi perubahan batas aman belanja besok jika hari ini kamu menambah pengeluaran.'
+                    : `Simulasi perubahan batas aman belanja ${nextLabel} jika ${simLabelLower} kamu menambah pengeluaran.`
+                }
+                formula={
+                  simDayNum === todayDayNum
+                    ? 'Batas Besok = (Sisa Anggaran − Tambahan Hari Ini − Pos Wajib) ÷ (Sisa Hari − 1)'
+                    : simDayNum === todayDayNum + 1
+                      ? 'Batas Lusa = (Sisa Anggaran − Tambahan Besok − Pos Wajib − Jatah Besok) ÷ (Sisa Hari − 2)'
+                      : `Batas ${nextDayNum} ${monthShort} = (Sisa Anggaran − Tambahan − Pos Wajib − Jatah ${normalDaysBefore} Hari) ÷ (Sisa Hari − ${normalDaysBefore + 1})`
+                }
               />
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Uji dampak belanja hari ini ke batas besok
+              Uji dampak belanja {simLabelLower} ke batas {nextLabel}
             </p>
           </div>
           <span className="font-mono-num tabular-nums text-sm font-bold text-rose-600 dark:text-rose-400">
             +{formatMoney(extraExpenseSim)}
           </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="sim-date" className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+            Tanggal belanja
+          </label>
+          <input
+            id="sim-date"
+            type="date"
+            value={simDate}
+            min={todayISO}
+            max={lastDayISO}
+            disabled={!isCurrentPeriod}
+            onChange={(e) => e.target.value && setSimDate(e.target.value)}
+            className="rounded-lg border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30 disabled:opacity-40"
+          />
         </div>
         <input
           type="range"
@@ -266,20 +334,27 @@ export const AdaptivePage: React.FC = () => {
           max={Math.max(500000, sisaAnggaranSebelumSimulasi)}
           step={10000}
           value={extraExpenseSim}
+          disabled={!isCurrentPeriod}
           onChange={(e) => setExtraExpenseSim(Number(e.target.value) || 0)}
-          className="w-full accent-zinc-900 dark:accent-white cursor-pointer"
+          className="w-full accent-zinc-900 dark:accent-white cursor-pointer disabled:opacity-40"
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
-          <span>
-            Batas besok (t+1):{' '}
-            <span className="font-mono-num tabular-nums font-bold text-sky-600 dark:text-sky-400">
-              {formatMoney(tomorrowDailyLimit)}/hari
-            </span>{' '}
-            untuk {Math.max(0, remainingDays - 1)} hari tersisa
-          </span>
-          {extraExpenseSim > 0 && (
+          {!isCurrentPeriod ? (
+            <span>Simulator hanya untuk bulan berjalan — pilih periode bulan ini untuk menggunakannya.</span>
+          ) : simDaysAfter > 0 ? (
+            <span>
+              Batas {nextLabel} (t+{tOffset}):{' '}
+              <span className="font-mono-num tabular-nums font-bold text-sky-600 dark:text-sky-400">
+                {formatMoney(projectedDailyLimit)}/hari
+              </span>{' '}
+              untuk {simDaysAfter} hari tersisa
+            </span>
+          ) : (
+            <span>Tidak ada hari tersisa setelah tanggal ini, jadi tidak ada batas harian setelahnya.</span>
+          )}
+          {isCurrentPeriod && extraExpenseSim > 0 && simDaysAfter > 0 && (
             <span className="font-medium text-amber-600 dark:text-amber-400">
-              Turun {formatMoney(Math.abs(tomorrowDelta))}/hari dibanding tanpa simulasi
+              Turun {formatMoney(Math.abs(projectedDelta))}/hari dibanding tanpa simulasi
             </span>
           )}
         </div>
