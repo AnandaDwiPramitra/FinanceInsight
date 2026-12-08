@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Camera, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { AlertCircle, Camera, Loader2, Plus, Sparkles, X } from 'lucide-react';
 import {
   DEFAULT_PAYMENT_METHODS,
   inferExpenseNature,
@@ -14,18 +14,13 @@ import {
   STANDARD_INCOME_CATEGORIES,
   useFinance,
 } from '../context/FinanceContext';
-import { formatCategoryLabel, normalizePaymentMethod } from '../services/importService';
+import { formatCategoryLabel } from '../services/importService';
 import {
   buildFinancialContextSnapshot,
   FinanceAssistantHandle,
 } from '../services/aiChatService';
-import { displayAccountName, formatMoney } from '../utils/formatMoney';
-import {
-  METHOD_ONLY_ACCOUNT_NAMES,
-  normalizeScannedAccountName,
-  scanReceiptImage,
-  sumReceiptItemPrices,
-} from '../services/receiptOcrService';
+import { formatMoney } from '../utils/formatMoney';
+import { scanReceiptImage, sumReceiptItemPrices } from '../services/receiptOcrService';
 import { useToast } from '../context/ToastContext';
 import {
   Account,
@@ -102,10 +97,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
   const cashAccountName = existingCashAccount ? existingCashAccount.name : 'Cash';
 
   const initialTipe: TransactionType = initialData?.tipe || 'Pengeluaran';
-  // Pengaman data lama: akun bernama QRIS (sisa scan lama) dikembalikan ke Cash.
-  const initialAkun = normalizeScannedAccountName(
-    initialData?.akun || accounts[0]?.name || cashAccountName
-  );
+  const initialAkun = initialData?.akun || accounts[0]?.name || cashAccountName;
   const initialIsCash = isCashAccount(initialAkun, accounts);
   const initialMatchedAcc = accounts.find(
     (a) => a.name.trim().toLowerCase() === initialAkun.trim().toLowerCase()
@@ -289,10 +281,8 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         setJenisPengeluaran(receipt.type === 'Keinginan' ? 'Keinginan' : 'Kebutuhan');
       }
 
-      // Resolve / register account. Pengaman: nama metode bayar (mis.
-      // QRIS) tidak boleh jadi akun — normalizeScannedAccountName
-      // mengembalikannya ke Cash.
-      const rawAcc = normalizeScannedAccountName(receipt.account || 'Cash');
+      // Resolve / register account
+      const rawAcc = (receipt.account || 'Cash').trim();
       const lowerAcc = rawAcc.toLowerCase();
       const matchedAcc = accounts.find(
         (a) =>
@@ -322,39 +312,17 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         }
       }
 
-      // Metode dari struk dipertahankan kalau bukan Tunai — mis. bayar
-      // QRIS dari sumber dana apa pun tetap tercatat metodenya QRIS.
-      // Kalau sumber dana hasil scan masih Tunai (tidak terbaca dari
-      // struk), pakai akun non-tunai yang sama seperti saat pengguna
-      // memilih metode non-tunai sendiri.
-      const receiptMethod = (receipt.method || '').trim();
-      const isReceiptNonCashMethod =
-        receiptMethod !== '' && receiptMethod.toLowerCase() !== 'tunai';
-      const resolvedIsCash =
-        resolvedAccount.type === 'Cash' ||
-        resolvedAccount.name.toLowerCase() === 'cash';
-      if (isReceiptNonCashMethod) {
-        setMetode(normalizePaymentMethod(receiptMethod));
-        if (resolvedIsCash) {
-          if (nonCashAccounts.length > 0) {
-            const preferred =
-              receiptMethod === 'Transfer'
-                ? nonCashAccounts.find((a) => a.type === 'Bank') || nonCashAccounts[0]
-                : nonCashAccounts.find((a) => a.type === 'E-Wallet') || nonCashAccounts[0];
-            setAkun(preferred.name);
-          } else {
-            setAkun('');
-          }
-        } else {
-          setAkun(resolvedAccount.name);
-        }
+      setAkun(resolvedAccount.name);
+      if (resolvedAccount.type === 'Cash' || resolvedAccount.name.toLowerCase() === 'cash') {
+        setMetode('Tunai');
       } else {
-        setAkun(resolvedAccount.name);
-        if (resolvedIsCash) {
-          setMetode('Tunai');
-        } else {
-          setMetode(resolvedAccount.type === 'E-Wallet' ? 'QRIS' : 'Transfer');
-        }
+        setMetode(
+          receipt.method && receipt.method.toLowerCase() !== 'tunai'
+            ? receipt.method
+            : resolvedAccount.type === 'E-Wallet'
+              ? 'QRIS'
+              : 'Transfer'
+        );
       }
       setShowInlineDigitalForm(false);
 
@@ -635,11 +603,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
     if (akun && isNonCashMethod && !isCashAccount(akun, accounts) && !list.includes(akun)) {
       list.push(akun);
     }
-    // Nama metode bayar (mis. QRIS — sisa dari scan lama) tidak boleh
-    // muncul sebagai pilihan sumber dana.
-    return Array.from(new Set(list)).filter(
-      (n) => !METHOD_ONLY_ACCOUNT_NAMES.includes(n.trim().toLowerCase())
-    );
+    return Array.from(new Set(list));
   }, [nonCashAccounts, isNonCashMethod, cashAccountName, akun, accounts]);
 
   const showTabunganNatureOption =
@@ -650,7 +614,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {/* Receipt / Struk Scanner Bar */}
-      <div className="rounded-xl border border-brand-100 bg-brand-50/80 p-3">
+      <div className="rounded-xl border border-zinc-200 dark:border-white/[0.1] bg-zinc-50/80 dark:bg-white/[0.03] p-3">
         <input
           ref={scanFileInputRef}
           type="file"
@@ -661,14 +625,14 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         />
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 text-white">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900">
               <Sparkles className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-ink">
-                Isi Otomatis dari Foto Struk
+              <p className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                Isi Otomatis dari Foto Struk / Bukti
               </p>
-              <p className="text-[11px] text-slate-500 leading-tight">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-tight">
                 Otomatis baca belanja, pemasukan & tabungan
               </p>
             </div>
@@ -678,7 +642,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             type="button"
             disabled={isScanningReceipt}
             onClick={() => scanFileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] disabled:opacity-60 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isScanningReceipt ? (
               <>
@@ -695,22 +659,34 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         </div>
 
         {(scannedPreviewUrl || scanNote) && (
-          <div className="mt-2.5 flex items-start gap-2.5 rounded-lg border border-brand-100/80 bg-white p-2">
+          <div className="mt-2.5 flex items-start gap-2.5 rounded-lg border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-2">
             {scannedPreviewUrl && (
-              <div className="shrink-0">
+              <div className="relative shrink-0">
                 <img
                   src={scannedPreviewUrl}
                   alt="Pratinjau struk"
-                  className="h-11 w-11 rounded-md object-cover border border-brand-100"
+                  className="h-11 w-11 rounded-md object-cover border border-zinc-200 dark:border-white/[0.1]"
                 />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScannedPreviewUrl(null);
+                    setScannedReceiptItems([]);
+                  }}
+                  aria-label="Hapus foto struk"
+                  title="Hapus foto struk"
+                  className="absolute -top-1.5 -right-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900 text-[10px] font-bold leading-none shadow cursor-pointer"
+                >
+                  ×
+                </button>
               </div>
             )}
             <div className="flex-1 min-w-0 space-y-1">
-              <p className="text-[11px] text-slate-600 leading-snug">
+              <p className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-snug">
                 {scanNote}
               </p>
               {scannedReceiptItems.length > 0 && (
-                <p className="text-[10px] text-slate-500 leading-snug">
+                <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
                   {scannedReceiptItems.length} item terdeteksi:{' '}
                   {scannedReceiptItems.slice(0, 3).join(', ')}
                   {scannedReceiptItems.length > 3
@@ -722,16 +698,12 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             <button
               type="button"
               onClick={() => {
-                setScannedPreviewUrl(null);
-                setScannedReceiptItems([]);
                 setScanNote(null);
               }}
-              aria-label="Reset hasil scan"
-              title="Hapus foto dan keterangan hasil scan — isian formulir tetap terisi"
-              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-100 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-brand-100/60 cursor-pointer"
+              aria-label="Tutup keterangan hasil scan"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/[0.08] dark:hover:text-zinc-200"
             >
-              <RotateCcw className="h-3 w-3" />
-              <span>Reset</span>
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
@@ -740,7 +712,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-700"
+          className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300/90"
         >
           {error}
         </div>
@@ -748,7 +720,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
+          <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
             Tanggal
           </label>
           <input
@@ -756,21 +728,21 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             value={tanggal}
             onChange={(e) => setTanggal(e.target.value)}
             required
-            className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+            className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
+          <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
             Tipe Transaksi
           </label>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-brand-100/60 border border-brand-100 p-1">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 dark:bg-[#09090B] border border-zinc-200 dark:border-white/[0.08] p-1">
             {(['Pengeluaran', 'Pemasukan'] as TransactionType[]).map((opt) => {
               const isSelected = tipe === opt;
               const selectedClasses =
                 opt === 'Pemasukan'
-                  ? 'bg-emerald-500/15 text-emerald-700  border border-emerald-500/30'
-                  : 'bg-rose-500/15 text-rose-700  border border-rose-500/30';
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30';
 
               return (
                 <button
@@ -780,7 +752,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                   className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     isSelected
                       ? selectedClasses
-                      : 'text-slate-600  hover:text-ink  border border-transparent'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-[#FAFAFA] border border-transparent'
                   }`}
                 >
                   {opt}
@@ -792,7 +764,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-slate-600 mb-1.5">
+        <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
           Keterangan
         </label>
         <input
@@ -805,7 +777,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
               : 'Contoh: Makan siang, Token listrik, Transportasi'
           }
           required
-          className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+          className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
         />
       </div>
 
@@ -818,13 +790,13 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       >
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-medium text-slate-600">
+            <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
               Kategori
             </label>
             <button
               type="button"
               onClick={() => setShowNewCategory((prev) => !prev)}
-              className="text-xs font-semibold text-slate-700 hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:underline flex items-center gap-1 cursor-pointer"
             >
               <Plus className="h-3 w-3" />
               <span>Kategori Baru</span>
@@ -837,12 +809,12 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                 value={newCategoryInput}
                 onChange={(e) => setNewCategoryInput(e.target.value)}
                 placeholder="Nama kategori baru"
-                className="flex-1 min-h-[42px] rounded-xl border border-brand-100 bg-white px-3 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+                className="flex-1 min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddNewCategory}
-                className="min-h-[42px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-3.5 text-xs font-semibold cursor-pointer"
+                className="min-h-[42px] rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-3.5 text-xs font-semibold cursor-pointer"
               >
                 Simpan
               </button>
@@ -861,10 +833,10 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                   );
                 }
               }}
-              className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+              className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
             >
               {activeCategoryOptions.map((c) => (
-                <option key={c} value={c} className="bg-white">
+                <option key={c} value={c} className="bg-white dark:bg-[#121215]">
                   {c}
                 </option>
               ))}
@@ -874,7 +846,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
 
         {tipe === 'Pengeluaran' && (
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+            <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
               Jenis Pengeluaran
             </label>
             <select
@@ -884,22 +856,22 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                   clampExpenseNature(e.target.value as ExpenseNature)
                 )
               }
-              className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+              className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
             >
-              <option value="Kebutuhan" className="bg-white">
+              <option value="Kebutuhan" className="bg-white dark:bg-[#121215]">
                 Kebutuhan
               </option>
-              <option value="Keinginan" className="bg-white">
+              <option value="Keinginan" className="bg-white dark:bg-[#121215]">
                 Keinginan
               </option>
               {showTabunganNatureOption && (
-                <option value="Tabungan" className="bg-white">
+                <option value="Tabungan" className="bg-white dark:bg-[#121215]">
                   Tabungan
                 </option>
               )}
               {(jenisPengeluaran === 'Transfer' ||
                 initialData?.jenisPengeluaran === 'Transfer') && (
-                <option value="Transfer" className="bg-white">
+                <option value="Transfer" className="bg-white dark:bg-[#121215]">
                   Transfer
                 </option>
               )}
@@ -910,45 +882,45 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
+          <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
             Metode Pembayaran
           </label>
           <select
             value={isCashSelected ? 'Tunai' : metode}
             onChange={(e) => handleMethodChange(e.target.value)}
-            className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+            className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
           >
             {Array.from(new Set([...DEFAULT_PAYMENT_METHODS, metode])).map((m) => (
-              <option key={m} value={m} className="bg-white">
+              <option key={m} value={m} className="bg-white dark:bg-[#121215]">
                 {m}
               </option>
             ))}
           </select>
           {isCashSelected && (
-            <p className="mt-1 text-[11px] text-slate-500">
-              Sumber dana Tunai terkunci pada metode Tunai.
+            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+              Sumber dana Cash terkunci pada metode Tunai.
             </p>
           )}
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
+          <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
             Sumber Dana
           </label>
           {availableAccountNames.length > 0 ? (
             <select
               value={akun}
               onChange={(e) => handleAccountChange(e.target.value)}
-              className="w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+              className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
             >
               {availableAccountNames.map((name) => (
-                <option key={name} value={name} className="bg-white">
-                  {displayAccountName(name)}
+                <option key={name} value={name} className="bg-white dark:bg-[#121215]">
+                  {name}
                 </option>
               ))}
             </select>
           ) : (
-            <div className="min-h-[42px] flex items-center rounded-xl border border-dashed border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800">
+            <div className="min-h-[42px] flex items-center rounded-xl border border-dashed border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
               Belum ada akun rekening/e-wallet
             </div>
           )}
@@ -958,7 +930,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       {needsDigitalAccount && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-800">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>Belum ada akun rekening/e-wallet untuk transaksi non-tunai</span>
             </div>
@@ -970,7 +942,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                 setNewAccountType(metode === 'Transfer' ? 'Bank' : 'E-Wallet');
                 setNewAccountTypeOverridden(false);
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Buat Akun Digital</span>
@@ -978,10 +950,10 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
           </div>
 
           {showInlineDigitalForm && (
-            <div className="rounded-xl border border-brand-100 bg-white p-3 space-y-2.5">
+            <div className="rounded-xl border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#121215] p-3 space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
                     Nama Akun
                   </label>
                   <input
@@ -997,11 +969,11 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                       }
                     }}
                     placeholder="Mis. GoPay, DANA, BCA"
-                    className="w-full min-h-[38px] rounded-lg border border-brand-100 bg-white px-3 py-1.5 text-xs text-ink focus:outline-none"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 py-1.5 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
                     Jenis Akun
                   </label>
                   <select
@@ -1010,7 +982,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                       setNewAccountType(e.target.value as AccountType);
                       setNewAccountTypeOverridden(true);
                     }}
-                    className="w-full min-h-[38px] rounded-lg border border-brand-100 bg-white px-3 py-1.5 text-xs text-ink focus:outline-none"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3 py-1.5 text-xs text-zinc-900 dark:text-[#FAFAFA] focus:outline-none"
                   >
                     <option value="E-Wallet">E-Wallet</option>
                     <option value="Bank">Bank</option>
@@ -1021,14 +993,14 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowInlineDigitalForm(false)}
-                  className="rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+                  className="rounded-lg border border-zinc-300 dark:border-white/[0.12] px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
                   onClick={handleCreateInlineAccount}
-                  className="rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                  className="rounded-lg bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-[#09090B] px-3 py-1.5 text-xs font-semibold cursor-pointer"
                 >
                   Simpan Akun
                 </button>
@@ -1039,7 +1011,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       )}
 
       <div>
-        <label className="block text-xs font-medium text-slate-600 mb-1.5">
+        <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
           {tipe === 'Pemasukan' ? 'Nominal Pemasukan (Rp)' : 'Nominal Pengeluaran (Rp)'}
         </label>
         <input
@@ -1056,7 +1028,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
               setKeluarStr(formatted);
             }
           }}
-          className="font-mono-num tabular-nums w-full min-h-[42px] rounded-xl border border-brand-100 bg-white px-3.5 py-2 text-sm text-ink focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+          className="font-mono-num tabular-nums w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:border-zinc-500 dark:focus:border-white/40 focus:outline-none"
         />
       </div>
 
@@ -1065,14 +1037,14 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[42px] rounded-xl border border-brand-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-brand-100/60 transition-colors cursor-pointer"
+            className="min-h-[42px] rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#18181B] px-4 py-2 text-sm font-medium text-zinc-700 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
             Batal
           </button>
         )}
         <button
           type="submit"
-          className="min-h-[42px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+          className="min-h-[42px] rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
         >
           {submitLabel || (initialData ? 'Simpan Perubahan' : 'Simpan Transaksi')}
         </button>
@@ -1100,16 +1072,16 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:card p-5 sm:p-6 shadow-xl">
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-brand-100">
-          <h2 className="section-title">
+      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 sm:p-6 shadow-xl">
+        <div className="flex items-center justify-between pb-4 mb-4 border-b border-zinc-200 dark:border-white/[0.08]">
+          <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
             {initialData ? 'Edit Transaksi' : 'Tambah Transaksi Baru'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup modal"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-100/60"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA]"
           >
             <X className="h-5 w-5" />
           </button>

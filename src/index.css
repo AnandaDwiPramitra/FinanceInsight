@@ -1,147 +1,10 @@
 @import "tailwindcss";
-
-/* FinanceInsight — Deep Blue FinTech (putih-biru) design tokens */
-@theme {
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  --color-brand-50: #eef4ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #3a86ef;
-  --color-brand-600: #4361ee;
-  --color-brand-700: #3651d6;
-  --color-brand-800: #2f3e9e;
-  --color-brand-900: #1c2541;
-  --color-ink: #0a1128;
-  --color-mist: #f4f7fe;
-  --color-mint: #06d6a0;
-  --color-coral: #ef476f;
-  --color-grape: #7209b7;
-  --color-glow: #4cc9f0;
-}
-
-@layer components {
-  /* Hover lift + glow biru */
-  .card-lift {
-    transition:
-      transform 0.2s ease,
-      box-shadow 0.2s ease;
-  }
-  .card-lift:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 32px rgba(67, 97, 238, 0.16);
-  }
-
-  /* ---- Skala tipografi ---- */
-  /* Nominal besar kartu hero / saldo utama */
-  .text-hero-amount {
-    font-family: var(--font-display);
-    font-size: 2rem;
-    line-height: 1.1;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-  }
-  @media (min-width: 1024px) {
-    .text-hero-amount {
-      font-size: 2.5rem;
-    }
-  }
-  /* Judul halaman */
-  .page-title {
-    font-family: var(--font-display);
-    font-size: 1.625rem;
-    line-height: 1.25;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: #0a1128;
-  }
-  @media (min-width: 1024px) {
-    .page-title {
-      font-size: 1.875rem;
-    }
-  }
-  /* Judul section di dalam halaman */
-  .section-title {
-    font-family: var(--font-display);
-    font-size: 1.125rem;
-    line-height: 1.4;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    color: #0a1128;
-  }
-  @media (min-width: 1024px) {
-    .section-title {
-      font-size: 1.25rem;
-    }
-  }
-  /* Judul kartu */
-  .card-title {
-    font-size: 0.9375rem;
-    line-height: 1.4;
-    font-weight: 600;
-    color: #0f172a;
-  }
-  @media (min-width: 1024px) {
-    .card-title {
-      font-size: 1rem;
-    }
-  }
-
-  /* ---- Varian kartu ---- */
-  /* Kartu dasar: putih, border biru muda, shadow lembut */
-  .card {
-    border-radius: 1.5rem;
-    border: 1px solid #dbeafe;
-    background: #ffffff;
-    box-shadow: 0 2px 16px rgba(67, 97, 238, 0.06);
-  }
-  /* Kartu hero: gradient navy → biru elektrik, teks putih (saldo utama) */
-  .card-hero {
-    border-radius: 1.5rem;
-    background: linear-gradient(135deg, #0a1128 0%, #1c2541 55%, #4361ee 100%);
-    color: #ffffff;
-    box-shadow: 0 16px 40px rgba(10, 17, 40, 0.28);
-  }
-  /* Kartu KPI: ringkas, sudut sedikit lebih kecil */
-  .card-kpi {
-    border-radius: 1rem;
-    border: 1px solid #dbeafe;
-    background: #ffffff;
-    box-shadow: 0 2px 12px rgba(67, 97, 238, 0.05);
-  }
-  /* Kartu pembungkus grafik */
-  .card-chart {
-    border-radius: 1.5rem;
-    border: 1px solid #dbeafe;
-    background: #ffffff;
-    box-shadow: 0 2px 16px rgba(67, 97, 238, 0.06);
-  }
-  /* Kartu insight: aksen garis biru di kiri */
-  .card-insight {
-    border-radius: 1rem;
-    border: 1px solid #dbeafe;
-    border-left: 4px solid #4361ee;
-    background: #ffffff;
-    box-shadow: 0 2px 12px rgba(67, 97, 238, 0.05);
-  }
-  /* Kartu peringatan: aksen garis amber di kiri */
-  .card-alert {
-    border-radius: 1rem;
-    border: 1px solid #fde68a;
-    border-left: 4px solid #f59e0b;
-    background: #fffbeb;
-    box-shadow: 0 2px 12px rgba(245, 158, 11, 0.08);
-  }
-}
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
@@ -149,6 +12,10 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -203,6 +70,20 @@ input::selection,
 textarea::selection {
   background-color: rgba(14, 165, 233, 0.25);
   color: #09090b;
+}
+
+.dark ::selection,
+html.dark ::selection {
+  background-color: rgba(56, 189, 248, 0.35) !important;
+  color: #fafafa !important;
+}
+
+.dark input::selection,
+.dark textarea::selection,
+html.dark input::selection,
+html.dark textarea::selection {
+  background-color: rgba(56, 189, 248, 0.35) !important;
+  color: #fafafa !important;
 }
 
 /* Print Isolation & A4 Pagination Rules */

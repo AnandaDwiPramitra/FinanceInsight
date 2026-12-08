@@ -2,7 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   ensureDemoUserExists,
   getCurrentUser,
+  getStoredTheme,
   getUsers,
+  saveStoredTheme,
   saveUsers,
   seedUserFinanceData,
   setCurrentUser,
@@ -72,6 +74,8 @@ interface AuthContextValue {
   dismissEmailChangeSuccess: () => void;
   authRedirectError: string;
   clearAuthRedirectError: () => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
   login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
   loginDemo: () => Promise<{ ok: boolean; error?: string }>;
@@ -129,6 +133,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authRedirectError, setAuthRedirectError] = useState<string>(() =>
     detectInitialAuthErrorFromUrl()
   );
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => getStoredTheme());
 
   // Tutup layar sukses ganti email: bersihkan token dari URL lalu pindah
   // ke halaman utama DI TAB YANG SAMA. Tab tidak ditutup (browser tidak
@@ -145,6 +150,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       lastKnownEmailRef.current = user.email.toLowerCase();
     }
   }, [user?.email]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    saveStoredTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     let mounted = true;
@@ -275,6 +290,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearAuthRedirectError = useCallback(() => {
     setAuthRedirectError('');
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -471,6 +490,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dismissEmailChangeSuccess,
         authRedirectError,
         clearAuthRedirectError,
+        theme,
+        toggleTheme,
         login,
         loginWithGoogle,
         loginDemo,

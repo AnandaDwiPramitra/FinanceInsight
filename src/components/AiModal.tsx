@@ -99,11 +99,11 @@ export const AiModal: React.FC<AiModalProps> = ({ isOpen, onClose, onResultReady
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl card shadow-xl">
-        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-brand-100">
+      <div className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] shadow-xl">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-zinc-200 dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5">
-            <Bot className="h-5 w-5 text-slate-500" />
-            <h2 className="section-title">
+            <Bot className="h-5 w-5 text-zinc-500 dark:text-zinc-400" />
+            <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
               Asisten Keuangan Cerdas (Built-in AI)
             </h2>
           </div>
@@ -111,7 +111,7 @@ export const AiModal: React.FC<AiModalProps> = ({ isOpen, onClose, onResultReady
             type="button"
             onClick={onClose}
             aria-label="Tutup AI modal"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-100/60 cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06] dark:hover:text-[#FAFAFA] cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -119,14 +119,14 @@ export const AiModal: React.FC<AiModalProps> = ({ isOpen, onClose, onResultReady
 
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm text-slate-600">
-              Analisis otomatis berdasarkan data agregat periode <strong className="text-slate-900">{getMonthLabel(selectedPeriod)}</strong>.
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
+              Analisis otomatis berdasarkan data agregat periode <strong className="text-zinc-900 dark:text-[#FAFAFA]">{getMonthLabel(selectedPeriod)}</strong>.
             </p>
             <button
               type="button"
               onClick={handleRunAnalysis}
               disabled={loading}
-              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:opacity-90 shadow-[0_4px_16px_rgba(67,97,238,0.35)] px-5 py-2 text-sm font-semibold disabled:opacity-60 whitespace-nowrap transition-colors cursor-pointer"
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-[#FAFAFA] dark:text-[#09090B] dark:hover:bg-zinc-200 px-5 py-2 text-sm font-semibold disabled:opacity-60 whitespace-nowrap transition-colors cursor-pointer"
             >
               {loading ? (
                 <>
@@ -143,7 +143,7 @@ export const AiModal: React.FC<AiModalProps> = ({ isOpen, onClose, onResultReady
           </div>
 
           {loading && (
-            <div className="py-12 text-center text-sm text-slate-500">
+            <div className="py-12 text-center text-sm text-zinc-500">
               Menganalisis laporan keuangan Anda secara real-time...
             </div>
           )}
@@ -179,17 +179,17 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult; defaultExpande
     firstSentences(analysis.prediksi, 2) !== analysis.prediksi;
 
   return (
-    <div className="card p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-brand-100">
+    <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-100 dark:border-white/[0.08]">
         <div className="flex items-center gap-2.5">
-          <h3 className="card-title">
+          <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
             Ringkasan & Rekomendasi Pintar
           </h3>
           <button
             type="button"
             onClick={() => setShowInfo(!showInfo)}
             aria-label="Cara Kerja Ringkasan Pintar"
-            className="h-6 w-6 rounded-full border border-brand-300 hover:bg-brand-100/60 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-brand-600"
+            className="h-6 w-6 rounded-full border border-zinc-700/50 hover:bg-zinc-800/40 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer text-zinc-700 dark:text-zinc-300"
           >
             ?
           </button>
@@ -197,37 +197,37 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult; defaultExpande
       </div>
 
       {showInfo && (
-        <div className="rounded-xl border border-brand-500/25 bg-brand-500/10 p-3.5 text-xs text-brand-800">
+        <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3.5 text-xs text-sky-800 dark:text-sky-200">
           Sistem secara otomatis membaca pola pemasukan, pengeluaran, dan sisa tabungan Anda untuk merangkum kondisi keuangan serta memberikan saran penghematan praktis setiap saat.
         </div>
       )}
 
       {analysis.errorNote && (
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800">
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200/90">
           {analysis.errorNote}
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold text-slate-900">
+          <h4 className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">
             Kondisi Keuangan
           </h4>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
             {kondisiShown}
           </p>
         </div>
 
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold text-slate-900">Prediksi</h4>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <h4 className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">Prediksi</h4>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
             {prediksiShown}
           </p>
         </div>
 
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold text-rose-700">Risiko & Peringatan</h4>
-          <ul className="space-y-1 text-sm text-slate-600 list-disc pl-4">
+          <h4 className="text-xs font-semibold text-rose-700 dark:text-rose-400/90">Risiko & Peringatan</h4>
+          <ul className="space-y-1 text-sm text-zinc-600 dark:text-zinc-300 list-disc pl-4">
             {risikoShown.map((item, idx) => (
               <li key={idx}>{item}</li>
             ))}
@@ -235,10 +235,10 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult; defaultExpande
         </div>
 
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold text-emerald-700">
+          <h4 className="text-xs font-semibold text-emerald-700 dark:text-emerald-400/90">
             Rekomendasi Tindakan
           </h4>
-          <ul className="space-y-1 text-sm text-slate-600 list-disc pl-4">
+          <ul className="space-y-1 text-sm text-zinc-600 dark:text-zinc-300 list-disc pl-4">
             {rekomendasiShown.map((item, idx) => (
               <li key={idx}>{item}</li>
             ))}
@@ -250,15 +250,15 @@ export const AiResultCard: React.FC<{ analysis: AiAnalysisResult; defaultExpande
         <button
           type="button"
           onClick={() => setShowFull(!showFull)}
-          className="text-xs font-semibold text-brand-600 hover:underline cursor-pointer"
+          className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
         >
           {showFull ? 'Tampilkan lebih sedikit' : 'Lihat selengkapnya'}
         </button>
       )}
 
-      <div className="pt-3 border-t border-brand-100 space-y-1">
-        <h4 className="text-xs font-semibold text-slate-900">Target Tabungan</h4>
-        <p className="text-sm text-slate-600">{analysis.targetTabungan}</p>
+      <div className="pt-3 border-t border-zinc-100 dark:border-white/[0.08] space-y-1">
+        <h4 className="text-xs font-semibold text-zinc-900 dark:text-[#FAFAFA]">Target Tabungan</h4>
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">{analysis.targetTabungan}</p>
       </div>
     </div>
   );

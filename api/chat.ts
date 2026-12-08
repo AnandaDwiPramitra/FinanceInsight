@@ -1023,15 +1023,13 @@ Analisis gambar struk / bon belanja / bukti transaksi / mutasi bank / bukti seto
 1. "amount" (PRIORITAS GRAND TOTAL):
   - Pindai struk dari BAWAH ke ATAS untuk menemukan label total pembayaran eksplisit: "GRAND TOTAL", "TOTAL BAYAR", "TOTAL BELANJA", "TOTAL", atau "HARGA JUAL" (contoh: 44,300 -> 44300, 22,400 -> 22400, 230.000 -> 230000, 27,000 -> 27000).
   - WAJIB ABAIKAN angka diskon dalam kurung seperti "(7,500)" atau baris DISKON/HEMAT/VOUCHER, abaikan nominal bayar "TUNAI"/"CASH" (misal uang pecahan yang diserahkan kasir), abaikan "KEMBALI", serta abaikan baris pajak "PPN"/"DPP".
-  - Jika GRAND TOTAL bernilai 0 karena voucher menanggung seluruhnya, JANGAN kembalikan 0: gunakan jumlah harga semua item sebagai "amount" dan sebutkan di "notes" bahwa total 0 karena voucher (pengguna bisa mengubah nominalnya di formulir).
   - DILARANG mengembalikan angka kuantitas item seperti 1 atau 2.
 2. "date" (VALIDASI TANGGAL KETAT):
   - Format YYYY-MM-DD dari tanggal transaksi pada struk (mis. DD.MM.YY atau DD/MM/YYYY -> 29.11.26 menjadi 2026-11-29).
   - ABAIKAN kode kasir, nomor terminal, atau kode struk. Tahun WAJIB berada di rentang 2020–2030. Jika tidak terbaca atau tahun di luar 2020–2030, WAJIB gunakan "${todayIso}".
 3. "description" (FORMAT WAJIB):
-  - Isi HANYA nama merchant/tempatnya saja (contoh: "Indomaret", "Kopi Kenangan", "Alfamart", "Point Coffee").
-  - DILARANG menempel kategori di belakangnya (contoh yang SALAH: "Indomaret - Makanan dan Minuman") — kategori sudah ada field-nya sendiri.
-  - Deteksi merchant dengan bersih (Indomaret, Alfamart, Alfamidi, Superindo, Lawson, FamilyMart, SeaBank, BCA, BRI, Mandiri, dll).
+  - Format WAJIB: "<Merchant Name> - <Category>" (contoh: "Indomaret - Makanan dan Minuman", "Indomaret - Kesehatan", "Alfamart - Belanja", "Point Coffee - Makanan dan Minuman").
+  - Deteksi merchant dengan bersih (Indomaret, Alfamart, Alfamidi, Superindo, Lawson, FamilyMart, SeaBank, BCA, BRI, Mandiri, dll) dan gabungkan dengan kategori standar.
   - DILARANG menggunakan teks generik seperti "Transaksi Struk".
 4. "category" (KATEGORI STANDAR):
   - Petakan ke SALAH SATU kategori standar berikut:
@@ -1044,7 +1042,7 @@ Analisis gambar struk / bon belanja / bukti transaksi / mutasi bank / bukti seto
   - "Transfer" (pindah dana antar akun sendiri)
   - "Keinginan" (kafe/kopi, jajan, snack/dessert, skincare/kosmetik, hiburan)
   - "Kebutuhan" (obat/kesehatan, makanan pokok, minimarket harian, bensin/transportasi, internet/tagihan)
-7. "account": "TUNAI"/"CASH" -> "Cash"; "SHOPEEPAY" -> "ShopeePay"; "GOPAY" -> "GoPay"; "OVO" -> "OVO"; "DANA" -> "DANA"; "BCA"/"BRI"/"BNI"/"MANDIRI"/"SEABANK" -> nama bank tersebut. "QRIS" itu METODE bayar, BUKAN akun — kalau pembayarannya QRIS dan sumber dananya tidak terbaca, isi "Cash" (pengguna bisa mengubahnya di formulir). JANGAN PERNAH isi "QRIS" sebagai account.
+7. "account": "TUNAI"/"CASH" -> "Cash"; "SHOPEEPAY" -> "ShopeePay"; "GOPAY" -> "GoPay"; "OVO" -> "OVO"; "DANA" -> "DANA"; "QRIS" -> "QRIS"; "BCA"/"BRI"/"BNI"/"MANDIRI"/"SEABANK" -> nama bank tersebut.
 8. "method": "Tunai" (jika TUNAI/Cash), atau "QRIS", "Transfer", "E-Wallet", "Debit".
 9. "confidence": "high", "medium", atau "low".
 10. "notes": Ringkasan singkat 1 kalimat Bahasa Indonesia tentang isi struk/bukti.
@@ -1194,7 +1192,7 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
       res.status(200).json({
         type: 'receipt_scan',
         receipt: {
-          description: String(parsed.description || 'Belanja').trim(),
+          description: String(parsed.description || 'Belanja - Kebutuhan Harian').trim(),
           amount: Math.max(0, Math.round(Number(parsed.amount) || 0)),
           date: normalizeValidReceiptDate(parsed.date, safeToday),
           type: ['Pemasukan', 'Kebutuhan', 'Keinginan', 'Tabungan', 'Transfer'].includes(parsed.type)
@@ -1202,11 +1200,7 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse): Prom
             : 'Kebutuhan',
           category: String(parsed.category || 'Belanja').trim(),
           items: cleanItems,
-          account: (() => {
-            // Pengaman: QRIS itu metode, bukan akun — jangan biarkan lolos.
-            const acc = String(parsed.account || 'Cash').trim();
-            return acc.toLowerCase() === 'qris' ? 'Cash' : acc;
-          })(),
+          account: String(parsed.account || 'Cash').trim(),
           method: String(parsed.method || 'Tunai').trim(),
           confidence: ['high', 'medium', 'low'].includes(parsed.confidence)
             ? parsed.confidence

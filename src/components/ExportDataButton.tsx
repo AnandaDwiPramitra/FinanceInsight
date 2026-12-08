@@ -56,36 +56,36 @@ export const ExportDataButton: React.FC<ExportDataButtonProps> = ({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-brand-100 bg-white px-3.5 text-xs sm:text-sm font-medium text-slate-700 hover:bg-brand-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+        className={`h-9 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           fullWidth ? 'w-full' : ''
         }`}
       >
-        <Download className="h-4 w-4 shrink-0 text-slate-500" />
+        <Download className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
         <span>Export Data</span>
-        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-48 rounded-xl border border-brand-100 bg-white p-1.5 shadow-xl"
+          className="absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-48 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-1.5 shadow-xl"
         >
           <button
             type="button"
             role="menuitem"
             onClick={handleExportXlsx}
-            className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-brand-50"
+            className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
           >
-            <FileSpreadsheet className="h-4 w-4 text-slate-500" />
+            <FileSpreadsheet className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
             <span>Export XLSX</span>
           </button>
           <button
             type="button"
             role="menuitem"
             onClick={handleExportCsv}
-            className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-brand-50"
+            className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium text-zinc-800 dark:text-[#FAFAFA] hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
           >
-            <FileText className="h-4 w-4 text-slate-500" />
+            <FileText className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
             <span>Export CSV</span>
           </button>
         </div>
