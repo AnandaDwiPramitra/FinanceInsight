@@ -107,6 +107,18 @@ export function recurringIncomeKey(keterangan: string, kategori: string): string
 
 export type RecurringStatus = 'received' | 'pending' | 'overdue';
 
+// --- Klasifikasi akun untuk proyeksi saldo per kantong ---
+// Tunai = uang kertas/koin. Digital = e-wallet & rekening yang bisa
+// langsung dipakai belanja (ShopeePay, DANA, GoPay, ...). Tabungan =
+// rekening simpanan (SeaBank, ...) — tidak dihitung sebagai uang belanja.
+export type AccountKind = 'cash' | 'digital' | 'savings';
+export function classifyAccountKind(akun: string): AccountKind {
+  const a = (akun || '').toLowerCase().replace(/\s+/g, '');
+  if (a === 'cash' || a === 'tunai') return 'cash';
+  if (a.includes('seabank') || a.includes('tabungan')) return 'savings';
+  return 'digital';
+}
+
 export interface RecurringIncomeSchedule {
   id: string;
   key: string;
@@ -115,6 +127,8 @@ export interface RecurringIncomeSchedule {
   account: string;
   method: string;
   typicalAmount: number;
+  /** Rata-rata nominal per tanggal cair, dipisah per jenis akun (tunai/digital/tabungan). */
+  typicalAmountByKind: Record<AccountKind, number>;
   typicalIntervalDays: number;
   occurrences: number;
   months: string[];
@@ -152,6 +166,7 @@ export function detectRecurringIncome(
     label: string;
     category: string;
     byDate: Map<string, number>;
+    byDateKind: Map<string, Record<AccountKind, number>>;
     lastTx?: Transaction;
   }
   const groups = new Map<string, Group>();
@@ -168,10 +183,15 @@ export function detectRecurringIncome(
         label: (t.keterangan || '').trim(),
         category: (t.kategori || '').trim() || 'Pemasukan',
         byDate: new Map(),
+        byDateKind: new Map(),
       };
       groups.set(key, g);
     }
     g.byDate.set(t.tanggal, (g.byDate.get(t.tanggal) || 0) + (Number(t.masuk) || 0));
+    const kind = classifyAccountKind(t.akun);
+    const dk = g.byDateKind.get(t.tanggal) || { cash: 0, digital: 0, savings: 0 };
+    dk[kind] += Number(t.masuk) || 0;
+    g.byDateKind.set(t.tanggal, dk);
     if (!g.lastTx || t.tanggal >= g.lastTx.tanggal) g.lastTx = t;
   }
 
@@ -194,7 +214,9 @@ export function detectRecurringIncome(
       intervals.push(dayDiffIso(dates[i - 1], dates[i]));
     }
     const medInterval = median(intervals);
-    if (medInterval < 2 || medInterval > 35) continue;
+    // Interval 1 hari (cair tiap hari) ikut terdeteksi; batas atas 35 hari
+    // tetap untuk pola bulanan.
+    if (medInterval < 1 || medInterval > 35) continue;
     const withinInterval = intervals.filter(
       (iv) => Math.abs(iv - medInterval) <= Math.max(2, medInterval * 0.5)
     ).length;
@@ -250,6 +272,25 @@ export function detectRecurringIncome(
     // berikutnya — bukan hanya kalau tanggal itu jatuh bulan depan).
     const expectedCountNextMonth = Math.max(0, Math.round(daysNext / medInterval));
 
+    // Rata-rata nominal per tanggal cair, dipisah per jenis akun — untuk
+    // membagi pemasukan rutin yang akan datang ke tunai / digital.
+    // Dipakai 5 tanggal cair TERAKHIR, karena kantong pencairannya bisa
+    // berubah (mis. dulu semua ke tunai, belakangan dibagi ke e-wallet).
+    const recentDates = dates.slice(-5);
+    const kindTotals: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+    recentDates.forEach((d) => {
+      const v = g.byDateKind.get(d) || { cash: 0, digital: 0, savings: 0 };
+      kindTotals.cash += v.cash;
+      kindTotals.digital += v.digital;
+      kindTotals.savings += v.savings;
+    });
+    const recentCount = Math.max(1, recentDates.length);
+    const typicalAmountByKind: Record<AccountKind, number> = {
+      cash: Math.round(kindTotals.cash / recentCount),
+      digital: Math.round(kindTotals.digital / recentCount),
+      savings: Math.round(kindTotals.savings / recentCount),
+    };
+
     schedules.push({
       id: key,
       key,
@@ -258,6 +299,7 @@ export function detectRecurringIncome(
       account: g.lastTx?.akun || 'Cash',
       method: g.lastTx?.metode || 'Tunai',
       typicalAmount: medAmount,
+      typicalAmountByKind,
       typicalIntervalDays: medInterval,
       occurrences: dates.length,
       months,
@@ -511,6 +553,26 @@ export function computeEndOfMonthCategoryTable(
 }
 
 // ---------------------------------------------------------------------------
+// Proyeksi saldo per kantong (tunai & digital di luar tabungan)
+// ---------------------------------------------------------------------------
+
+export interface AccountBalanceProjection {
+  /** Proyeksi saldo tunai di akhir periode. */
+  cash: number;
+  /** Proyeksi saldo digital (di luar tabungan) di akhir periode. */
+  digital: number;
+}
+
+export interface AccountProjection {
+  /** Saldo saat ini (tunai & digital di luar tabungan). */
+  current: AccountBalanceProjection;
+  /** Proyeksi akhir bulan ini. */
+  eom: AccountBalanceProjection;
+  /** Proyeksi akhir bulan depan. */
+  next: AccountBalanceProjection;
+}
+
+// ---------------------------------------------------------------------------
 // Hasil gabungan (single source of truth)
 // ---------------------------------------------------------------------------
 
@@ -534,6 +596,7 @@ export interface SharedForecast {
   categoryForecasts: CategoryForecast[];
   recurring: RecurringIncomeSchedule[];
   endOfMonth: EndOfMonthForecast;
+  accountProjection: AccountProjection;
   realVsAi: RealVsAiComparison;
   dailyProjection: DailyProjectionPoint[];
   eomCategories: EomCategoryRow[];
@@ -818,6 +881,101 @@ export function computeSharedForecast(
     expenseProjected
   );
 
+  // --- Proyeksi saldo per kantong (tunai & digital di luar tabungan) ---
+  // Saldo saat ini = jumlah (masuk − keluar) semua transaksi per jenis akun.
+  // Transfer & setoran tabungan ikut tercatat sebagai pindah kantong, jadi
+  // saldonya sama dengan yang tampil di Dashboard.
+  const currentByKind: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+  transactions.forEach((t) => {
+    currentByKind[classifyAccountKind(t.akun)] += (Number(t.masuk) || 0) - (Number(t.keluar) || 0);
+  });
+
+  // Bagi sebuah nominal ke tunai/digital mengikuti campuran (mix) yang
+  // diberikan; bagian tabungan tidak masuk ke kantong belanja.
+  const spendableSplit = (
+    total: number,
+    mix: Record<AccountKind, number>
+  ): { cash: number; digital: number } => {
+    const totalMix = mix.cash + mix.digital + mix.savings;
+    if (total <= 0 || totalMix <= 0) return { cash: 0, digital: 0 };
+    const savingsPart = Math.round((total * mix.savings) / totalMix);
+    const spendableTotal = total - savingsPart;
+    const spendableMix = mix.cash + mix.digital;
+    if (spendableMix <= 0) return { cash: 0, digital: 0 };
+    const cash = Math.round((spendableTotal * mix.cash) / spendableMix);
+    return { cash, digital: spendableTotal - cash };
+  };
+
+  // Campuran pemasukan rutin per jenis akun (dari rata-rata tiap jadwal).
+  const routineTypicalByKind: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+  recurring.forEach((r) => {
+    routineTypicalByKind.cash += r.typicalAmountByKind.cash;
+    routineTypicalByKind.digital += r.typicalAmountByKind.digital;
+    routineTypicalByKind.savings += r.typicalAmountByKind.savings;
+  });
+  const routinePendingSplit = spendableSplit(incomeRoutinePending, routineTypicalByKind);
+  const routineNextSplit = spendableSplit(nextMonthIncomeRoutine, routineTypicalByKind);
+
+  // Campuran pemasukan non-rutin bulan ini per jenis akun (untuk proyeksi
+  // variabel sisa bulan ini) dan bulan-bulan penuh (untuk bulan depan).
+  // Bunga tabungan masuk ke tabungan, jadi tidak menambah tunai/digital.
+  const varIncomeMixThisMonth: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+  monthTx.forEach((t) => {
+    if (t.tipe !== 'Pemasukan') return;
+    if (isTransferTransaction(t) || isSavingsTransaction(t)) return;
+    if (recurringKeys.has(recurringIncomeKey(t.keterangan, t.kategori))) return;
+    varIncomeMixThisMonth[classifyAccountKind(t.akun)] += Number(t.masuk) || 0;
+  });
+  const varIncomeSplitEom = spendableSplit(incomeVariableProjected, varIncomeMixThisMonth);
+  const varIncomeMixFull: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+  transactions.forEach((t) => {
+    const key = resolveTransactionPeriodKey(t);
+    if (!fullMonths.some((m) => m.periodKey === key)) return;
+    if (t.tipe !== 'Pemasukan') return;
+    if (isTransferTransaction(t) || isSavingsTransaction(t)) return;
+    if (recurringKeys.has(recurringIncomeKey(t.keterangan, t.kategori))) return;
+    varIncomeMixFull[classifyAccountKind(t.akun)] += Number(t.masuk) || 0;
+  });
+  const varIncomeSplitNext = spendableSplit(nextMonthIncomeVariable, varIncomeMixFull);
+
+  // Campuran pengeluaran variabel bulan ini per jenis akun (untuk proyeksi
+  // pengeluaran sisa bulan ini — biaya tetap tgl 1 tidak ikut) dan
+  // campuran pengeluaran bulan-bulan penuh (untuk bulan depan).
+  const varExpenseMixThisMonth: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+  monthTx.forEach((t) => {
+    if (t.tipe !== 'Pengeluaran') return;
+    if (isTransferTransaction(t) || isSavingsTransaction(t)) return;
+    if (isDayOneFixedExpense(t)) return;
+    varExpenseMixThisMonth[classifyAccountKind(t.akun)] += Number(t.keluar) || 0;
+  });
+  const varExpenseSplitEom = spendableSplit(expenseProjected, varExpenseMixThisMonth);
+  const expenseMixFull: Record<AccountKind, number> = { cash: 0, digital: 0, savings: 0 };
+  transactions.forEach((t) => {
+    const key = resolveTransactionPeriodKey(t);
+    if (!fullMonths.some((m) => m.periodKey === key)) return;
+    if (t.tipe !== 'Pengeluaran') return;
+    if (isTransferTransaction(t) || isSavingsTransaction(t)) return;
+    expenseMixFull[classifyAccountKind(t.akun)] += Number(t.keluar) || 0;
+  });
+  const expenseSplitNext = spendableSplit(nextMonthExpense, expenseMixFull);
+
+  const eomCash =
+    currentByKind.cash + routinePendingSplit.cash + varIncomeSplitEom.cash - varExpenseSplitEom.cash;
+  const eomDigital =
+    currentByKind.digital +
+    routinePendingSplit.digital +
+    varIncomeSplitEom.digital -
+    varExpenseSplitEom.digital;
+  const accountProjection: AccountProjection = {
+    current: { cash: currentByKind.cash, digital: currentByKind.digital },
+    eom: { cash: eomCash, digital: eomDigital },
+    next: {
+      cash: eomCash + routineNextSplit.cash + varIncomeSplitNext.cash - expenseSplitNext.cash,
+      digital:
+        eomDigital + routineNextSplit.digital + varIncomeSplitNext.digital - expenseSplitNext.digital,
+    },
+  };
+
   return {
     available: history.length > 0,
     asOf: asOfIso,
@@ -838,6 +996,7 @@ export function computeSharedForecast(
     categoryForecasts,
     recurring,
     endOfMonth,
+    accountProjection,
     realVsAi,
     dailyProjection,
     eomCategories,
