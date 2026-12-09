@@ -12,7 +12,7 @@ import {
 } from './calculations';
 import { formatMoney, getMonthLabel } from './formatMoney';
 
-function isDayOneFixedExpense(t: Transaction): boolean {
+export function isDayOneFixedExpense(t: Transaction): boolean {
   if (isTransferTransaction(t) || isSavingsTransaction(t)) return false;
   if ((Number(t.keluar) || 0) <= 0) return false;
   const day = parseInt(t.tanggal.slice(8, 10), 10);

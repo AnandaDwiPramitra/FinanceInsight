@@ -1,5 +1,5 @@
 import { MonthlySummary, Transaction } from '../types/finance';
-import { computeMonthlySummaries, linearRegression } from './prediction';
+import { computeMonthlySummaries, isDayOneFixedExpense, linearRegression } from './prediction';
 import {
   isSavingsTransaction,
   isTransferTransaction,
@@ -367,6 +367,8 @@ export interface EndOfMonthForecast {
   incomeTotal: number;
   expenseRecorded: number;
   expenseDailyAverage: number;
+  expenseFixed: number;
+  expenseVariableDailyAverage: number;
   expenseProjected: number;
   expenseTotal: number;
   balanceProjected: number;
@@ -465,7 +467,22 @@ export function computeEndOfMonthCategoryTable(
           !isSavingsTransaction(t)
       )
       .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
-    const additionalReal = Math.round((realized / Math.max(1, elapsedDays)) * remainingDays);
+    // Sama seperti total akhir bulan: biaya tetap awal bulan di kategori
+    // ini (mis. Skincare/Kuota tgl 1) hanya dihitung sekali, tidak
+    // diekstrapolasi per hari — hanya bagian variabel yang di-run-rate.
+    const fixedInCat = transactions
+      .filter(
+        (t) =>
+          resolveTransactionPeriodKey(t) === currentPeriod &&
+          (t.kategori || '').trim() === cat &&
+          t.tipe === 'Pengeluaran' &&
+          !isTransferTransaction(t) &&
+          !isSavingsTransaction(t) &&
+          isDayOneFixedExpense(t)
+      )
+      .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
+    const variableInCat = Math.max(0, realized - fixedInCat);
+    const additionalReal = Math.round((variableInCat / Math.max(1, elapsedDays)) * remainingDays);
     const totalReal = realized + additionalReal;
     const fc = byForecast.get(cat);
     const totalAi = fc ? fc.predicted : 0;
@@ -620,7 +637,24 @@ export function computeSharedForecast(
     )
     .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
   const expenseDailyAverage = Math.round(expenseRecorded / elapsedDays);
-  const expenseProjected = Math.round(expenseDailyAverage * remainingDays);
+  // Biaya tetap awal bulan (tgl 1: kuota, skincare, dll.) hanya terjadi
+  // sekali sebulan — JANGAN diekstrapolasi linear per hari, karena akan
+  // membengkak seolah-olah dibeli tiap hari. Hanya pengeluaran variabel
+  // (makan, bensin, jajan, ...) yang di-run-rate ke sisa hari.
+  // Pola yang sama sudah dipakai computeMovingAveragePrediction
+  // (isDayOneFixedExpense di prediction.ts).
+  const expenseFixed = monthTx
+    .filter(
+      (t) =>
+        t.tipe === 'Pengeluaran' &&
+        !isTransferTransaction(t) &&
+        !isSavingsTransaction(t) &&
+        isDayOneFixedExpense(t)
+    )
+    .reduce((s, t) => s + (Number(t.keluar) || 0), 0);
+  const expenseVariable = Math.max(0, expenseRecorded - expenseFixed);
+  const expenseVariableDailyAverage = Math.round(expenseVariable / elapsedDays);
+  const expenseProjected = Math.round(expenseVariableDailyAverage * remainingDays);
   const expenseTotal = expenseRecorded + expenseProjected;
 
   const endOfMonth: EndOfMonthForecast = {
@@ -635,6 +669,8 @@ export function computeSharedForecast(
     incomeTotal,
     expenseRecorded,
     expenseDailyAverage,
+    expenseFixed,
+    expenseVariableDailyAverage,
     expenseProjected,
     expenseTotal,
     balanceProjected: incomeTotal - expenseTotal,
@@ -740,7 +776,10 @@ export function computeSharedForecast(
           : null,
       expenseReal:
         day >= elapsedDays
-          ? Math.round(expenseRecorded + expenseDailyAverage * daysAfterToday)
+          ? Math.round(
+              expenseRecorded +
+                expenseVariableDailyAverage * daysAfterToday
+            )
           : null,
       incomeAi:
         day >= elapsedDays
