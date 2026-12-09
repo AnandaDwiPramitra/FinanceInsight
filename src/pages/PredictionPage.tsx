@@ -150,9 +150,9 @@ export const PredictionPage: React.FC = () => {
 
   // --- Grafik historis + proyeksi bulan depan ---
   // Bulan berjalan (parsial) TIDAK ditampilkan mentah: diganti proyeksi
-  // akhir bulan (Real) dengan arsiran, supaya adil dibanding bulan penuh.
-  // Batang bulan depan menampilkan 4 batang: Real & AI untuk pemasukan
-  // dan pengeluaran.
+  // akhir bulan (Real & AI) dengan arsiran, supaya adil dibanding bulan
+  // penuh. Batang bulan berjalan dan bulan depan menampilkan 4 batang:
+  // Real & AI untuk pemasukan dan pengeluaran.
   interface HistoryChartRow {
     periodKey: string;
     periodLabel: string;
@@ -163,19 +163,21 @@ export const PredictionPage: React.FC = () => {
     expenseReal: number | null;
     expenseAi: number | null;
     isProjection: boolean;
+    isCurrent: boolean;
   }
   const historyChartData: HistoryChartRow[] = f.history.map((m) => {
     const isCurrentPartial = m.periodKey === f.currentPeriod && m.isPartial;
     return {
       periodKey: m.periodKey,
-      periodLabel: isCurrentPartial ? `${m.periodLabel} (Proyeksi Real)` : m.periodLabel,
-      income: isCurrentPartial ? eom.incomeTotal : m.income,
-      expense: isCurrentPartial ? eom.expenseTotal : m.expense,
-      incomeReal: null,
-      incomeAi: null,
-      expenseReal: null,
-      expenseAi: null,
+      periodLabel: isCurrentPartial ? `${m.periodLabel} (Proyeksi)` : m.periodLabel,
+      income: isCurrentPartial ? null : m.income,
+      expense: isCurrentPartial ? null : m.expense,
+      incomeReal: isCurrentPartial ? eom.incomeTotal : null,
+      incomeAi: isCurrentPartial ? rva.eomAi.income : null,
+      expenseReal: isCurrentPartial ? eom.expenseTotal : null,
+      expenseAi: isCurrentPartial ? rva.eomAi.expense : null,
       isProjection: isCurrentPartial,
+      isCurrent: isCurrentPartial,
     };
   });
   const chartDataWithForecast: HistoryChartRow[] = f.available
@@ -191,6 +193,7 @@ export const PredictionPage: React.FC = () => {
           expenseReal: rva.nextReal.expense,
           expenseAi: rva.nextAi.expense,
           isProjection: true,
+          isCurrent: false,
         },
       ]
     : historyChartData;
@@ -909,8 +912,8 @@ export const PredictionPage: React.FC = () => {
               <InfoHelp
                 label="Penjelasan Grafik Historis dan Proyeksi"
                 title="Grafik Historis & Proyeksi"
-                text="Pemasukan dan pengeluaran tiap bulan. Bulan berjalan diarsir karena masih perkiraan, bulan depan menampilkan Real dan AI."
-                formula="Bulan berjalan = Proyeksi Akhir Bulan (Real) · Bulan depan: Real & AI"
+                text="Pemasukan dan pengeluaran tiap bulan. Bulan berjalan dan bulan depan menampilkan Real dan AI. Bulan berjalan diarsir karena masih perkiraan."
+                formula="Bulan berjalan & bulan depan: Real & AI"
               />
             </div>
 
@@ -928,6 +931,14 @@ export const PredictionPage: React.FC = () => {
                     <pattern id="hatchExpense" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
                       <rect width="7" height="7" fill={expenseColor} fillOpacity={0.22} />
                       <line x1="0" y1="0" x2="0" y2="7" stroke={expenseColor} strokeWidth="1.6" />
+                    </pattern>
+                    <pattern id="hatchIncomeAi" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+                      <rect width="7" height="7" fill={incomeAiColor} fillOpacity={0.22} />
+                      <line x1="0" y1="0" x2="0" y2="7" stroke={incomeAiColor} strokeWidth="1.6" />
+                    </pattern>
+                    <pattern id="hatchExpenseAi" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+                      <rect width="7" height="7" fill={expenseAiColor} fillOpacity={0.22} />
+                      <line x1="0" y1="0" x2="0" y2="7" stroke={expenseAiColor} strokeWidth="1.6" />
                     </pattern>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -962,10 +973,38 @@ export const PredictionPage: React.FC = () => {
                       />
                     ))}
                   </Bar>
-                  <Bar dataKey="incomeReal" name="incomeReal" fill={incomeColor} radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="incomeAi" name="incomeAi" fill={incomeAiColor} radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="expenseReal" name="expenseReal" fill={expenseColor} radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="expenseAi" name="expenseAi" fill={expenseAiColor} radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="incomeReal" name="incomeReal" radius={[6, 6, 0, 0]}>
+                    {chartDataWithForecast.map((entry, i) => (
+                      <Cell
+                        key={`incR-${i}`}
+                        fill={entry.isCurrent && entry.incomeReal !== null ? 'url(#hatchIncome)' : incomeColor}
+                      />
+                    ))}
+                  </Bar>
+                  <Bar dataKey="incomeAi" name="incomeAi" radius={[6, 6, 0, 0]}>
+                    {chartDataWithForecast.map((entry, i) => (
+                      <Cell
+                        key={`incA-${i}`}
+                        fill={entry.isCurrent && entry.incomeAi !== null ? 'url(#hatchIncomeAi)' : incomeAiColor}
+                      />
+                    ))}
+                  </Bar>
+                  <Bar dataKey="expenseReal" name="expenseReal" radius={[6, 6, 0, 0]}>
+                    {chartDataWithForecast.map((entry, i) => (
+                      <Cell
+                        key={`expR-${i}`}
+                        fill={entry.isCurrent && entry.expenseReal !== null ? 'url(#hatchExpense)' : expenseColor}
+                      />
+                    ))}
+                  </Bar>
+                  <Bar dataKey="expenseAi" name="expenseAi" radius={[6, 6, 0, 0]}>
+                    {chartDataWithForecast.map((entry, i) => (
+                      <Cell
+                        key={`expA-${i}`}
+                        fill={entry.isCurrent && entry.expenseAi !== null ? 'url(#hatchExpenseAi)' : expenseAiColor}
+                      />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -993,7 +1032,7 @@ export const PredictionPage: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Batang {eom.periodLabel} memakai proyeksi akhir bulan (Real), bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh. Batang {f.nextPeriodLabel}: Real & AI.
+              Batang {eom.periodLabel} dan {f.nextPeriodLabel} menampilkan Real & AI. {eom.periodLabel} memakai proyeksi akhir bulan, bukan angka {eom.elapsedDays} hari — supaya sebanding dengan bulan penuh.
             </p>
           </section>
 
