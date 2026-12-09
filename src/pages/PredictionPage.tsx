@@ -418,8 +418,8 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Prediksi Pengeluaran Akhir Bulan"
                     title="Prediksi Pengeluaran Akhir Bulan"
-                    text="Perkiraan semua pengeluaranmu sampai akhir bulan ini. Angka besarnya dari Real, sedangkan angka AI di bawahnya hanya untuk pembanding."
-                    formula="Real: Tercatat + (Rata-rata Harian × Sisa Hari)"
+                    text="Perkiraan semua pengeluaranmu sampai akhir bulan ini. Biaya tetap awal bulan (kuota, skincare) dihitung sekali saja; sisanya dirata-rata per hari."
+                    formula="Real: Tercatat + (Rata-rata Harian Variabel × Sisa Hari)"
                   />
                 </span>
                 <span className="font-mono-num tabular-nums text-lg font-bold text-rose-600 dark:text-rose-400 mt-1 block">
@@ -427,7 +427,7 @@ export const PredictionPage: React.FC = () => {
                 </span>
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
-                AI: {formatMoney(rva.eomAi.expense)} · {formatMoney(eom.expenseDailyAverage)}/hari
+                AI: {formatMoney(rva.eomAi.expense)} · {formatMoney(eom.expenseVariableDailyAverage)}/hari
               </span>
             </div>
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
@@ -623,7 +623,7 @@ export const PredictionPage: React.FC = () => {
                 label="Penjelasan Proyeksi Akhir Bulan per Kategori"
                 title="Proyeksi per Kategori"
                 text="Perkiraan pengeluaran tiap kategori sampai akhir bulan. Kalau kolom Real-nya melewati batas wajar, kategorinya ditandai Waspada supaya kamu cepat tahu."
-                formula="Tambahan = Realisasi ÷ Hari Berlalu × Sisa Hari"
+                formula="Tambahan = (Realisasi − Biaya Tetap Awal Bulan) ÷ Hari Berlalu × Sisa Hari"
               />
             </div>
 
