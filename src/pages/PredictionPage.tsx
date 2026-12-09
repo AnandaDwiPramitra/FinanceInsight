@@ -117,6 +117,7 @@ export const PredictionPage: React.FC = () => {
 
   const f = sharedForecast;
   const eom = f.endOfMonth;
+  const ap = f.accountProjection;
   const rva = f.realVsAi;
   const last = rva.lastMonth;
 
@@ -193,13 +194,6 @@ export const PredictionPage: React.FC = () => {
         },
       ]
     : historyChartData;
-
-  const confidenceBadgeClass =
-    f.confidenceLevel === 'Tinggi'
-      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25'
-      : f.confidenceLevel === 'Sedang'
-        ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25'
-        : 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25';
 
   const historyAxis = computeNiceAxisScale(
     chartDataWithForecast.flatMap((m) => [
@@ -307,11 +301,6 @@ export const PredictionPage: React.FC = () => {
           </div>
         </div>
 
-        <span
-          className={`inline-flex items-center self-start rounded-lg border px-3 py-1.5 text-xs font-semibold ${confidenceBadgeClass}`}
-        >
-          Keyakinan: {f.confidenceLevel}
-        </span>
       </div>
 
       {!f.available && (
@@ -332,7 +321,7 @@ export const PredictionPage: React.FC = () => {
               label="Penjelasan Prediksi Real"
               title="Prediksi Real (Run-Rate & Jadwal)"
               text="Perkiraan saldo akhir bulan dari catatan uang masuk & keluar sejauh ini ditambah jadwal rutin."
-              formula="Tercatat + (Rata-rata Harian × Sisa Hari) + Jadwal Rutin"
+              formula="Tercatat + (Rata-rata Harian Variabel × Sisa Hari) + Jadwal Rutin"
             />
           </div>
           <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
@@ -391,7 +380,7 @@ export const PredictionPage: React.FC = () => {
 
       {tab === 'eom' ? (
         <>
-          <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
               <div>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
@@ -433,20 +422,39 @@ export const PredictionPage: React.FC = () => {
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
               <div>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                  Proyeksi Saldo
+                  Sisa Uang Tunai
                   <InfoHelp
-                    label="Penjelasan Proyeksi Saldo Akhir Bulan"
-                    title="Proyeksi Saldo Akhir Bulan"
-                    text="Sisa uangmu di akhir bulan ini kalau perkiraan ini jadi kenyataan. Ini selisih pemasukan dan pengeluaran, jadi kalau angkanya minus, belanjamu perlu direm."
-                    formula="Real: Pemasukan Akhir Bulan − Pengeluaran Akhir Bulan"
+                    label="Penjelasan Sisa Uang Tunai Akhir Bulan"
+                    title="Sisa Uang Tunai Akhir Bulan"
+                    text="Perkiraan uang tunai yang tersisa di akhir bulan ini: tunai sekarang ditambah pemasukan tunai yang akan masuk, dikurangi pengeluaran tunai yang akan keluar."
+                    formula="Tunai Sekarang + Masuk Tunai − Keluar Tunai"
                   />
                 </span>
-                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${rva.eomReal.balance >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                  {formatMoney(rva.eomReal.balance)}
+                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${ap.eom.cash >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {formatMoney(ap.eom.cash)}
                 </span>
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
-                AI: {formatMoney(rva.eomAi.balance)} · {rva.eomReal.balance >= 0 ? 'Aman' : 'Defisit'}
+                Sekarang {formatMoney(ap.current.cash)}
+              </span>
+            </div>
+            <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
+              <div>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                  Sisa Saldo Digital
+                  <InfoHelp
+                    label="Penjelasan Sisa Saldo Digital Akhir Bulan"
+                    title="Sisa Saldo Digital Akhir Bulan"
+                    text="Perkiraan saldo digital (e-wallet & rekening, di luar tabungan) di akhir bulan ini: saldo sekarang ditambah pemasukan digital yang akan masuk, dikurangi pengeluaran digital yang akan keluar."
+                    formula="Digital Sekarang + Masuk Digital − Keluar Digital"
+                  />
+                </span>
+                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${ap.eom.digital >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {formatMoney(ap.eom.digital)}
+                </span>
+              </div>
+              <span className="text-[11px] text-zinc-400 mt-2 block">
+                Sekarang {formatMoney(ap.current.digital)}
               </span>
             </div>
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
@@ -770,54 +778,39 @@ export const PredictionPage: React.FC = () => {
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
               <div>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                  Proyeksi Saldo
+                  Sisa Uang Tunai
                   <InfoHelp
-                    label="Penjelasan Proyeksi Saldo Bulan Depan"
-                    title="Proyeksi Saldo Bulan Depan"
-                    text="Sisa uangmu bulan depan kalau perkiraan ini jadi kenyataan. Ini selisih pemasukan dan pengeluaran, jadi kalau angkanya minus, rencanamu perlu disesuaikan."
-                    formula="AI: Prediksi Pemasukan − Prediksi Pengeluaran"
+                    label="Penjelasan Sisa Uang Tunai Bulan Depan"
+                    title="Sisa Uang Tunai Bulan Depan"
+                    text="Perkiraan uang tunai di akhir bulan depan: lanjut dari sisa tunai akhir bulan ini, ditambah pemasukan tunai bulan depan, dikurangi pengeluaran tunai bulan depan."
+                    formula="Tunai Akhir Bulan Ini + Masuk Tunai − Keluar Tunai"
                   />
                 </span>
-                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${f.nextMonthBalance >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                  {formatMoney(f.nextMonthBalance)}
+                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${ap.next.cash >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {formatMoney(ap.next.cash)}
                 </span>
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
-                {f.nextMonthBalance >= 0 ? 'Surplus' : 'Defisit'}
-              </span>
-              <span className="text-[11px] text-zinc-400 mt-1 block">
-                Real: {formatMoney(rva.nextReal.balance)}
-                {last && (
-                  <>
-                    {' · '}Bulan lalu: {formatMoney(last.balance)}
-                    <span className={momClass(momPct(f.nextMonthBalance, last.balance), false)}>
-                      {momText(momPct(f.nextMonthBalance, last.balance))}
-                    </span>
-                  </>
-                )}
+                Akhir bulan ini {formatMoney(ap.eom.cash)}
               </span>
             </div>
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
               <div>
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                  Tingkat Keyakinan
+                  Sisa Saldo Digital
                   <InfoHelp
-                    label="Penjelasan Tingkat Keyakinan"
-                    title="Tingkat Keyakinan"
-                    text="Seberapa bisa kamu percaya pada perkiraan ini. Makin banyak bulan penuh yang tercatat, makin akurat hasilnya."
-                     formulaLabel="Hitungan:"
-                    formula="Rendah: < 2 bulan · Sedang: 2–3 bulan · Tinggi: ≥ 4 bulan"
+                    label="Penjelasan Sisa Saldo Digital Bulan Depan"
+                    title="Sisa Saldo Digital Bulan Depan"
+                    text="Perkiraan saldo digital (e-wallet & rekening, di luar tabungan) di akhir bulan depan: lanjut dari sisa digital akhir bulan ini, ditambah pemasukan digital bulan depan, dikurangi pengeluaran digital bulan depan."
+                    formula="Digital Akhir Bulan Ini + Masuk Digital − Keluar Digital"
                   />
                 </span>
-                <span className="font-mono-num tabular-nums text-lg font-bold text-zinc-900 dark:text-[#FAFAFA] mt-1 block">
-                  {f.confidenceLevel}
+                <span className={`font-mono-num tabular-nums text-lg font-bold mt-1 block ${ap.next.digital >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {formatMoney(ap.next.digital)}
                 </span>
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
-                R² pemasukan {(f.r2Income * 100).toFixed(0)}%
-              </span>
-              <span className="text-[11px] text-zinc-400 mt-1 block">
-                Selisih Real–AI: {formatMoney(Math.abs(rva.nextReal.balance - rva.nextAi.balance))}
+                Akhir bulan ini {formatMoney(ap.eom.digital)}
               </span>
             </div>
           </section>
@@ -833,7 +826,7 @@ export const PredictionPage: React.FC = () => {
                 title="Pemasukan Rutin Terjadwal"
                 text="Pemasukan yang masuk berulang dan ketahuan sendiri dari catatanmu, misalnya gaji atau kiriman rutin. Sistem mencari pola yang cairnya teratur dan nominalnya hampir sama."
                  formulaLabel="Hitungan:"
-                formula="Terdeteksi jika ≥ 3 kali cair, ≥ 2 bulan, interval 2–35 hari, nominal ±20%"
+                formula="Terdeteksi jika ≥ 3 kali cair, ≥ 2 bulan, interval 1–35 hari, nominal ±20%"
               />
             </div>
 
