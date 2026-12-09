@@ -239,6 +239,13 @@ export const PredictionPage: React.FC = () => {
       ? 'text-emerald-600 dark:text-emerald-400'
       : 'text-rose-600 dark:text-rose-400';
   };
+  // Perubahan saldo antar periode, untuk baris kedua kartu tunai/digital
+  // supaya semua kartu tingginya sama (tidak ada yang kosong).
+  const balanceDeltaText = (delta: number, period: string): string => {
+    const d = Math.round(delta);
+    if (d === 0) return `Tidak berubah ${period}`;
+    return `${d > 0 ? 'Bertambah' : 'Berkurang'} ${formatMoney(Math.abs(d))} ${period}`;
+  };
 
   const statusBadge = (s: RecurringIncomeSchedule) => {
     if (s.status === 'received') {
@@ -426,7 +433,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Uang Tunai Akhir Bulan"
                     title="Sisa Uang Tunai Akhir Bulan"
-                    text="Perkiraan uang tunai yang tersisa di akhir bulan ini: tunai sekarang ditambah pemasukan tunai yang akan masuk, dikurangi pengeluaran tunai yang akan keluar. Kalau tunai akan habis, kekurangannya diambil dari saldo digital, jadi tunai tidak pernah minus."
+                    text="Uang tunai di akhir bulan ini. Kalau akan habis, kekurangannya diambil dari saldo digital, jadi tunai tidak pernah minus."
                     formula="Tunai Sekarang + Masuk Tunai − Keluar Tunai"
                   />
                 </span>
@@ -437,6 +444,9 @@ export const PredictionPage: React.FC = () => {
               <span className="text-[11px] text-zinc-400 mt-2 block">
                 Sekarang {formatMoney(ap.current.cash)}
               </span>
+              <span className="text-[11px] text-zinc-400 block">
+                {balanceDeltaText(ap.eom.cash - ap.current.cash, 'bulan ini')}
+              </span>
             </div>
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
               <div>
@@ -445,7 +455,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Saldo Digital Akhir Bulan"
                     title="Sisa Saldo Digital Akhir Bulan"
-                    text="Perkiraan saldo digital (e-wallet & rekening, di luar tabungan) di akhir bulan ini: saldo sekarang ditambah pemasukan digital yang akan masuk, dikurangi pengeluaran digital yang akan keluar."
+                    text="Saldo digital (di luar tabungan) di akhir bulan ini."
                     formula="Digital Sekarang + Masuk Digital − Keluar Digital"
                   />
                 </span>
@@ -455,6 +465,9 @@ export const PredictionPage: React.FC = () => {
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
                 Sekarang {formatMoney(ap.current.digital)}
+              </span>
+              <span className="text-[11px] text-zinc-400 block">
+                {balanceDeltaText(ap.eom.digital - ap.current.digital, 'bulan ini')}
               </span>
             </div>
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
@@ -474,6 +487,9 @@ export const PredictionPage: React.FC = () => {
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
                 Hari ke-{eom.elapsedDays} dari {eom.daysInMonth}
+              </span>
+              <span className="text-[11px] text-zinc-400 block">
+                Berakhir {formatDateShort(`${f.currentPeriod}-${String(eom.daysInMonth).padStart(2, '0')}`)}
               </span>
             </div>
           </section>
@@ -782,7 +798,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Uang Tunai Bulan Depan"
                     title="Sisa Uang Tunai Bulan Depan"
-                    text="Perkiraan uang tunai di akhir bulan depan: lanjut dari sisa tunai akhir bulan ini, ditambah pemasukan tunai bulan depan, dikurangi pengeluaran tunai bulan depan. Kalau tunai akan habis, kekurangannya diambil dari saldo digital, jadi tunai tidak pernah minus."
+                    text="Uang tunai di akhir bulan depan. Kalau akan habis, kekurangannya diambil dari saldo digital, jadi tunai tidak pernah minus."
                     formula="Tunai Akhir Bulan Ini + Masuk Tunai − Keluar Tunai"
                   />
                 </span>
@@ -793,6 +809,9 @@ export const PredictionPage: React.FC = () => {
               <span className="text-[11px] text-zinc-400 mt-2 block">
                 Akhir bulan ini {formatMoney(ap.eom.cash)}
               </span>
+              <span className="text-[11px] text-zinc-400 block">
+                {balanceDeltaText(ap.next.cash - ap.eom.cash, 'bulan depan')}
+              </span>
             </div>
             <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 flex flex-col justify-between">
               <div>
@@ -801,7 +820,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Saldo Digital Bulan Depan"
                     title="Sisa Saldo Digital Bulan Depan"
-                    text="Perkiraan saldo digital (e-wallet & rekening, di luar tabungan) di akhir bulan depan: lanjut dari sisa digital akhir bulan ini, ditambah pemasukan digital bulan depan, dikurangi pengeluaran digital bulan depan."
+                    text="Saldo digital (di luar tabungan) di akhir bulan depan."
                     formula="Digital Akhir Bulan Ini + Masuk Digital − Keluar Digital"
                   />
                 </span>
@@ -811,6 +830,9 @@ export const PredictionPage: React.FC = () => {
               </div>
               <span className="text-[11px] text-zinc-400 mt-2 block">
                 Akhir bulan ini {formatMoney(ap.eom.digital)}
+              </span>
+              <span className="text-[11px] text-zinc-400 block">
+                {balanceDeltaText(ap.next.digital - ap.eom.digital, 'bulan depan')}
               </span>
             </div>
           </section>
