@@ -119,6 +119,16 @@ export function classifyAccountKind(akun: string): AccountKind {
   return 'digital';
 }
 
+/**
+ * Tunai tidak boleh minus (batas bawah 0): kalau proyeksi tunai akan minus,
+ * kekurangannya diambil dari saldo digital. Jumlah total (tunai + digital)
+ * tidak berubah — hanya pindah kantong. Tabungan tidak ikut.
+ */
+export function applyCashFloor(cash: number, digital: number): { cash: number; digital: number } {
+  if (cash >= 0) return { cash, digital };
+  return { cash: 0, digital: digital + cash };
+}
+
 export interface RecurringIncomeSchedule {
   id: string;
   key: string;
@@ -959,21 +969,30 @@ export function computeSharedForecast(
   });
   const expenseSplitNext = spendableSplit(nextMonthExpense, expenseMixFull);
 
-  const eomCash =
+  const eomCashRaw =
     currentByKind.cash + routinePendingSplit.cash + varIncomeSplitEom.cash - varExpenseSplitEom.cash;
-  const eomDigital =
+  const eomDigitalRaw =
     currentByKind.digital +
     routinePendingSplit.digital +
     varIncomeSplitEom.digital -
     varExpenseSplitEom.digital;
+  // Uang tunai tidak boleh minus (batas bawah 0): kalau proyeksi tunai
+  // akan minus, kekurangannya diambil dari saldo digital — karena
+  // kenyataannya belanja tunai yang tidak cukup akan dibayar dari digital.
+  // Tabungan tidak ikut menutup kekurangan dan tidak masuk ke digital.
+  const eomFloored = applyCashFloor(eomCashRaw, eomDigitalRaw);
+  const eomCash = eomFloored.cash;
+  const eomDigital = eomFloored.digital;
+  const nextFloored = applyCashFloor(
+    eomCash + routineNextSplit.cash + varIncomeSplitNext.cash - expenseSplitNext.cash,
+    eomDigital + routineNextSplit.digital + varIncomeSplitNext.digital - expenseSplitNext.digital
+  );
+  const nextCash = nextFloored.cash;
+  const nextDigital = nextFloored.digital;
   const accountProjection: AccountProjection = {
     current: { cash: currentByKind.cash, digital: currentByKind.digital },
     eom: { cash: eomCash, digital: eomDigital },
-    next: {
-      cash: eomCash + routineNextSplit.cash + varIncomeSplitNext.cash - expenseSplitNext.cash,
-      digital:
-        eomDigital + routineNextSplit.digital + varIncomeSplitNext.digital - expenseSplitNext.digital,
-    },
+    next: { cash: nextCash, digital: nextDigital },
   };
 
   return {
