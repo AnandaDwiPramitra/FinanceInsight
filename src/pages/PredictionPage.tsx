@@ -426,7 +426,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Uang Tunai Akhir Bulan"
                     title="Sisa Uang Tunai Akhir Bulan"
-                    text="Perkiraan uang tunai yang tersisa di akhir bulan ini: tunai sekarang ditambah pemasukan tunai yang akan masuk, dikurangi pengeluaran tunai yang akan keluar."
+                    text="Perkiraan uang tunai yang tersisa di akhir bulan ini: tunai sekarang ditambah pemasukan tunai yang akan masuk, dikurangi pengeluaran tunai yang akan keluar. Kalau tunai akan habis, kekurangannya diambil dari saldo digital, jadi tunai tidak pernah minus."
                     formula="Tunai Sekarang + Masuk Tunai − Keluar Tunai"
                   />
                 </span>
@@ -782,7 +782,7 @@ export const PredictionPage: React.FC = () => {
                   <InfoHelp
                     label="Penjelasan Sisa Uang Tunai Bulan Depan"
                     title="Sisa Uang Tunai Bulan Depan"
-                    text="Perkiraan uang tunai di akhir bulan depan: lanjut dari sisa tunai akhir bulan ini, ditambah pemasukan tunai bulan depan, dikurangi pengeluaran tunai bulan depan."
+                    text="Perkiraan uang tunai di akhir bulan depan: lanjut dari sisa tunai akhir bulan ini, ditambah pemasukan tunai bulan depan, dikurangi pengeluaran tunai bulan depan. Kalau tunai akan habis, kekurangannya diambil dari saldo digital, jadi tunai tidak pernah minus."
                     formula="Tunai Akhir Bulan Ini + Masuk Tunai − Keluar Tunai"
                   />
                 </span>
