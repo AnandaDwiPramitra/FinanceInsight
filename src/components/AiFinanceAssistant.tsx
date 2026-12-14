@@ -27,6 +27,39 @@ import {
 } from '../services/aiChatService';
 import { displayAccountName, formatMoney } from '../utils/formatMoney';
 
+// localAiService diimpor DINAMIS (di handler unduh & di aiChatService),
+// supaya library WebLLM yang besar tidak ikut ke bundle utama dan tidak
+// memperlambat muat awal aplikasi. Status awal dihitung ringan di sini
+// (cek WebGPU + penanda model pernah diunduh di localStorage).
+export type AiMode = 'auto' | 'online' | 'offline';
+
+const AI_MODE_KEY = 'fi_ai_mode';
+const LOCAL_AI_MODEL_FLAG_KEY = 'fi_local_ai_model';
+export const LOCAL_AI_MODEL_LABEL = 'Qwen2.5-1.5B';
+
+function readAiMode(): AiMode {
+  try {
+    const raw = localStorage.getItem(AI_MODE_KEY);
+    if (raw === 'online' || raw === 'offline' || raw === 'auto') return raw;
+  } catch {
+    // Abaikan.
+  }
+  return 'auto';
+}
+
+function readLocalAiStatus(): 'unsupported' | 'idle' | 'ready' {
+  if (typeof navigator === 'undefined') return 'idle';
+  if (!('gpu' in navigator) || !(navigator as Navigator & { gpu?: unknown }).gpu) {
+    return 'unsupported';
+  }
+  try {
+    if (localStorage.getItem(LOCAL_AI_MODEL_FLAG_KEY)) return 'ready';
+  } catch {
+    // Abaikan.
+  }
+  return 'idle';
+}
+
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
 }
@@ -327,6 +360,17 @@ export const AiFinanceAssistant: React.FC = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
   const [geminiHistory, setGeminiHistory] = useState<GeminiContent[]>([]);
+  // Hybrid AI: mode 'auto' (default) = online -> Cloud AI, offline ->
+  // Local AI; 'online' = paksa Cloud AI; 'offline' = paksa Local AI.
+  const [aiMode, setAiMode] = useState<AiMode>(() => readAiMode());
+  const [localAiStatus, setLocalAiStatus] = useState<
+    'unsupported' | 'idle' | 'downloading' | 'ready' | 'error'
+  >(() => readLocalAiStatus());
+  const [localAiProgress, setLocalAiProgress] = useState(0);
+  const [localAiProgressText, setLocalAiProgressText] = useState('');
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -375,6 +419,55 @@ export const AiFinanceAssistant: React.FC = () => {
       listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen, isSending, isScanningImage]);
+
+  // Lacak status koneksi (untuk routing Hybrid AI) dan status Local AI.
+  useEffect(() => {
+    const updateOnline = () => {
+      setIsOnline(navigator.onLine);
+      setLocalAiStatus(readLocalAiStatus());
+    };
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
+
+  const handleAiModeChange = (mode: AiMode) => {
+    setAiMode(mode);
+    try {
+      localStorage.setItem(AI_MODE_KEY, mode);
+    } catch {
+      // Abaikan.
+    }
+  };
+
+  // Unduh + muat model Local AI (sekali saja; tersimpan di cache browser).
+  // Library WebLLM dimuat dinamis di sini supaya tidak membebani bundle utama.
+  const handleDownloadLocalAi = async () => {
+    if (localAiStatus === 'downloading' || localAiStatus === 'ready') return;
+    if (readLocalAiStatus() === 'unsupported') {
+      setLocalAiStatus('unsupported');
+      return;
+    }
+    setLocalAiStatus('downloading');
+    setLocalAiProgress(0);
+    setLocalAiProgressText('Memulai unduhan model...');
+    try {
+      const { initLocalAi } = await import('../services/localAiService');
+      await initLocalAi((p) => {
+        setLocalAiProgress(p.progress);
+        setLocalAiProgressText(p.text);
+      });
+      setLocalAiStatus('ready');
+      setLocalAiProgress(1);
+      setLocalAiProgressText('Local AI siap dipakai.');
+    } catch {
+      setLocalAiStatus('error');
+      setLocalAiProgressText('Gagal memuat Local AI. Coba lagi saat online.');
+    }
+  };
 
   useEffect(() => {
     const now = Date.now();
@@ -462,6 +555,7 @@ export const AiFinanceAssistant: React.FC = () => {
         userMessage: trimmed,
         history: geminiHistory,
         finance: financeHandle,
+        aiMode,
         onStreamText: (partialText) => {
           setStreamingReply(partialText);
         },
@@ -843,6 +937,107 @@ export const AiFinanceAssistant: React.FC = () => {
             </div>
           </div>
 
+          {/* Mode AI (Hybrid): Otomatis / Online / Offline + status Local AI */}
+          <div className="border-b border-zinc-200 bg-zinc-50/60 px-4 py-2 dark:border-white/[0.08] dark:bg-[#18181B]/60">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 shrink-0">
+                Mode AI:
+              </span>
+              {(
+                [
+                  { id: 'auto', label: 'Otomatis' },
+                  { id: 'online', label: 'Online' },
+                  { id: 'offline', label: 'Offline' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => handleAiModeChange(m.id)}
+                  disabled={isSending}
+                  aria-pressed={aiMode === m.id}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                    aiMode === m.id
+                      ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900'
+                      : 'bg-zinc-200/70 text-zinc-600 hover:bg-zinc-200 dark:bg-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.12]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+              <span
+                className={`ml-auto text-[11px] font-medium shrink-0 ${
+                  isOnline
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {isOnline ? 'Online' : 'Offline'}
+              </span>
+            </div>
+            {localAiStatus !== 'ready' && (
+              <div className="mt-2 flex items-center gap-2">
+                {localAiStatus === 'unsupported' ? (
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Perangkat ini tidak mendukung Local AI (butuh WebGPU).
+                  </p>
+                ) : localAiStatus === 'downloading' ? (
+                  <div className="flex-1">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-zinc-900 transition-all dark:bg-[#FAFAFA]"
+                        style={{ width: `${Math.round(localAiProgress * 100)}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Mengunduh model Local AI {Math.round(localAiProgress * 100)}% —{' '}
+                      {localAiProgressText}
+                    </p>
+                  </div>
+                ) : localAiStatus === 'error' ? (
+                  <>
+                    <p className="flex-1 text-[11px] text-rose-600 dark:text-rose-400">
+                      Gagal memuat Local AI. Coba lagi saat online.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleDownloadLocalAi}
+                      className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+                    >
+                      Coba lagi
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="flex-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Local AI belum diunduh. Unduh sekali (~1 GB) supaya AI tetap bisa
+                      menjawab saat offline.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleDownloadLocalAi}
+                      disabled={!isOnline}
+                      title={
+                        isOnline
+                          ? 'Unduh model Local AI'
+                          : 'Butuh internet untuk mengunduh model'
+                      }
+                      className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50 dark:bg-[#FAFAFA] dark:text-zinc-900"
+                    >
+                      Unduh Local AI
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {localAiStatus === 'ready' && (
+              <p className="mt-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
+                Local AI siap — model {LOCAL_AI_MODEL_LABEL} tersimpan di perangkat
+                ini dan bisa dipakai offline.
+              </p>
+            )}
+          </div>
+
           {/* Messages */}
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-white dark:bg-[#121215]">
             {messages.map((msg) => {
@@ -886,6 +1081,17 @@ export const AiFinanceAssistant: React.FC = () => {
                     )}
 
                     <span>{isUser ? msg.text : sanitizeAssistantPlainText(msg.text)}</span>
+                    {!isUser && msg.mode && msg.mode !== 'error' && (
+                      <span className="mt-1.5 block text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
+                        {msg.mode === 'local'
+                          ? 'Dijawab Local AI (offline, di perangkatmu)'
+                          : msg.mode === 'gemini'
+                            ? 'Dijawab Cloud AI (Gemini)'
+                            : msg.mode === 'ocr'
+                              ? 'Hasil scan struk'
+                              : 'Dijawab instan (data lokal)'}
+                      </span>
+                    )}
 
                     {msg.receiptDraft && (
                       <ReceiptDraftCard
