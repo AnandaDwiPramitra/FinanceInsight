@@ -16,3 +16,13 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+// Daftarkan Service Worker (PWA) supaya app shell bisa dibuka offline.
+// Hanya di production (bukan localhost dev) dan hanya kalau didukung.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Service Worker gagal didaftarkan — aplikasi tetap jalan online.
+    });
+  });
+}
