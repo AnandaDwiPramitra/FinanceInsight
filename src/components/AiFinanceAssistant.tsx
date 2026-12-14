@@ -33,42 +33,21 @@ import {
 } from '../services/aiChatService';
 import { displayAccountName, formatMoney } from '../utils/formatMoney';
 
-// localAiService diimpor DINAMIS (di handler unduh & di aiChatService),
-// supaya library Transformers.js/ONNX yang besar tidak ikut ke bundle
-// utama dan tidak memperlambat muat awal aplikasi. Status awal dihitung
-// ringan di sini (cek WASM + penanda model pernah diunduh di
-// localStorage). WebGPU bukan syarat — tanpa WebGPU, Local AI tetap
-// jalan lewat CPU (lebih lambat).
-export type AiMode = 'auto' | 'online' | 'offline';
+// Mode AI: 'auto' (default) atau 'online' (paksa Cloud AI). Local AI
+// model DIHAPUS 2026-12-15 atas perintah Ananda — tidak ada lagi mode
+// 'offline' dan tidak ada lagi unduhan model.
+export type AiMode = 'auto' | 'online';
 
 const AI_MODE_KEY = 'fi_ai_mode';
-const LOCAL_AI_MODEL_FLAG_KEY = 'fi_local_ai_model';
-export const LOCAL_AI_MODEL_LABEL = 'Qwen2.5-0.5B';
 
 function readAiMode(): AiMode {
   try {
     const raw = localStorage.getItem(AI_MODE_KEY);
-    if (raw === 'online' || raw === 'offline' || raw === 'auto') return raw;
+    if (raw === 'online' || raw === 'auto') return raw;
   } catch {
     // Abaikan.
   }
   return 'auto';
-}
-
-function readLocalAiStatus(): 'unsupported' | 'idle' | 'ready' {
-  if (typeof window === 'undefined') return 'idle';
-  // WebGPU BUKAN syarat — Local AI jalan lewat CPU (WASM) kalau WebGPU
-  // tidak ada. Hanya browser yang sangat lama tanpa WASM yang tidak
-  // didukung.
-  if (typeof WebAssembly === 'undefined') {
-    return 'unsupported';
-  }
-  try {
-    if (localStorage.getItem(LOCAL_AI_MODEL_FLAG_KEY)) return 'ready';
-  } catch {
-    // Abaikan.
-  }
-  return 'idle';
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -371,14 +350,8 @@ export const AiFinanceAssistant: React.FC = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
   const [geminiHistory, setGeminiHistory] = useState<GeminiContent[]>([]);
-  // Hybrid AI: mode 'auto' (default) = online -> Cloud AI, offline ->
-  // Local AI; 'online' = paksa Cloud AI; 'offline' = paksa Local AI.
+  // Mode AI: 'auto' (default) atau 'online' (paksa Cloud AI).
   const [aiMode, setAiMode] = useState<AiMode>(() => readAiMode());
-  const [localAiStatus, setLocalAiStatus] = useState<
-    'unsupported' | 'idle' | 'downloading' | 'ready' | 'error'
-  >(() => readLocalAiStatus());
-  const [localAiProgress, setLocalAiProgress] = useState(0);
-  const [localAiProgressText, setLocalAiProgressText] = useState('');
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
@@ -435,13 +408,12 @@ export const AiFinanceAssistant: React.FC = () => {
     }
   }, [messages, isOpen, isSending, isScanningImage]);
 
-  // Lacak status koneksi (untuk routing Hybrid AI) dan status Local AI.
-  // Kualitas koneksi diukur dari navigator.onLine + Network Information
-  // API + latensi ping ringan — bukan navigator.onLine saja.
+  // Lacak status koneksi. Kualitas koneksi diukur dari navigator.onLine
+  // + Network Information API + latensi ping ringan — bukan
+  // navigator.onLine saja.
   useEffect(() => {
     const refreshQuality = () => {
       setIsOnline(navigator.onLine);
-      setLocalAiStatus(readLocalAiStatus());
       setConnectionQuality(getConnectionQuality());
     };
     const updateOnline = () => {
@@ -469,58 +441,6 @@ export const AiFinanceAssistant: React.FC = () => {
       localStorage.setItem(AI_MODE_KEY, mode);
     } catch {
       // Abaikan.
-    }
-  };
-
-  // Unduh + muat model Local AI (sekali saja; tersimpan di cache browser).
-  // Library Transformers.js dimuat dinamis di sini supaya tidak membebani bundle utama.
-  const handleDownloadLocalAi = async () => {
-    if (localAiStatus === 'downloading' || localAiStatus === 'ready') return;
-    if (readLocalAiStatus() === 'unsupported') {
-      setLocalAiStatus('unsupported');
-      return;
-    }
-    setLocalAiStatus('downloading');
-    setLocalAiProgress(0);
-    setLocalAiProgressText('Memulai unduhan model...');
-    try {
-      const { initLocalAi } = await import('../services/localAiService');
-      await initLocalAi((p) => {
-        setLocalAiProgress(p.progress);
-        setLocalAiProgressText(p.text);
-      });
-      setLocalAiStatus('ready');
-      setLocalAiProgress(1);
-      setLocalAiProgressText('Local AI siap dipakai.');
-    } catch {
-      setLocalAiStatus('error');
-      setLocalAiProgressText('Gagal memuat Local AI. Coba lagi saat online.');
-    }
-  };
-
-  // Batalkan unduhan model Local AI (best-effort: hasil dibuang).
-  const handleCancelLocalAiDownload = () => {
-    void import('../services/localAiService').then(({ cancelLocalAiDownload }) => {
-      cancelLocalAiDownload();
-      setLocalAiStatus('idle');
-      setLocalAiProgress(0);
-      setLocalAiProgressText('Unduhan dibatalkan.');
-    });
-  };
-
-  // Hapus model Local AI dari cache browser (membebaskan ~500 MB).
-  const handleDeleteLocalAiModel = async () => {
-    setLocalAiStatus('downloading');
-    setLocalAiProgressText('Menghapus model...');
-    try {
-      const { deleteLocalAiModel } = await import('../services/localAiService');
-      await deleteLocalAiModel();
-      setLocalAiStatus('idle');
-      setLocalAiProgress(0);
-      setLocalAiProgressText('');
-    } catch {
-      setLocalAiStatus('error');
-      setLocalAiProgressText('Gagal menghapus model. Coba lagi.');
     }
   };
 
@@ -1004,7 +924,7 @@ export const AiFinanceAssistant: React.FC = () => {
           <div className="border-b border-zinc-200 bg-zinc-50/60 px-4 py-2 dark:border-white/[0.08] dark:bg-[#18181B]/60">
             <div className="flex items-center justify-between gap-2">
               <span
-                className={`text-[11px] font-medium ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
                   connectionQuality === 'offline'
                     ? 'text-amber-600 dark:text-amber-400'
                     : connectionQuality === 'slow'
@@ -1012,6 +932,9 @@ export const AiFinanceAssistant: React.FC = () => {
                       : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
+                {connectionQuality === 'offline' && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="Offline" />
+                )}
                 {connectionStatusText(connectionQuality)}
               </span>
               <button
@@ -1045,7 +968,6 @@ export const AiFinanceAssistant: React.FC = () => {
                     [
                       { id: 'auto', label: 'Otomatis' },
                       { id: 'online', label: 'Online' },
-                      { id: 'offline', label: 'Offline' },
                     ] as const
                   ).map((m) => (
                     <button
@@ -1064,86 +986,19 @@ export const AiFinanceAssistant: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                {/* Local AI — fitur TAMBAHAN yang opsional, bukan syarat utama.
-                    Tidak wajib diunduh; Cloud AI tetap cara utama memakai AI.
-                    Ukuran unduhan dijelaskan dulu sebelum pengguna menyetujui. */}
+                {/* Saat offline: AI hanya bisa membantu soal tabungan dan
+                    saldo dari data di perangkat ini. Pertanyaan lain dijawab
+                    jujur bahwa informasinya tidak bisa diakses saat offline.
+                    Tidak ada lagi model Local AI yang diunduh. */}
                 <div className="mt-2">
                   <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                    Local AI (opsional)
+                    Saat offline
                   </p>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    AI yang jalan di perangkat ini supaya tetap bisa menjawab saat
-                    offline. Tidak wajib — Cloud AI tetap cara utama. Unduhan
-                    sekitar 500 MB, jalan di WebGPU kalau ada, atau CPU kalau tidak.
+                    AI tetap bisa membantu soal tabungan dan saldo dari data di
+                    perangkat ini. Untuk pertanyaan lain, AI akan memberitahu
+                    bahwa informasinya tidak bisa diakses saat offline.
                   </p>
-                  {localAiStatus === 'unsupported' ? (
-                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Perangkat ini tidak mendukung Local AI (butuh WebAssembly).
-                    </p>
-                  ) : localAiStatus === 'downloading' ? (
-                    <div className="mt-1.5">
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
-                        <div
-                          className="h-full rounded-full bg-zinc-900 transition-all dark:bg-[#FAFAFA]"
-                          style={{ width: `${Math.round(localAiProgress * 100)}%` }}
-                        />
-                      </div>
-                      <div className="mt-1 flex items-center gap-2">
-                        <p className="flex-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                          Mengunduh model Local AI {Math.round(localAiProgress * 100)}%
-                          — {localAiProgressText}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleCancelLocalAiDownload}
-                          className="shrink-0 rounded-full bg-zinc-200/70 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 cursor-pointer dark:bg-white/[0.08] dark:text-zinc-300"
-                        >
-                          Batalkan
-                        </button>
-                      </div>
-                    </div>
-                  ) : localAiStatus === 'error' ? (
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <p className="flex-1 text-[11px] text-rose-600 dark:text-rose-400">
-                        Gagal memuat Local AI. Coba lagi saat online.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleDownloadLocalAi}
-                        className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
-                      >
-                        Coba lagi
-                      </button>
-                    </div>
-                  ) : localAiStatus === 'ready' ? (
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <p className="flex-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-                        Local AI siap — model {LOCAL_AI_MODEL_LABEL} tersimpan di
-                        perangkat ini dan bisa dipakai offline.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleDeleteLocalAiModel}
-                        className="shrink-0 rounded-full bg-zinc-200/70 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 cursor-pointer dark:bg-white/[0.08] dark:text-zinc-300"
-                      >
-                        Hapus model
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleDownloadLocalAi}
-                      disabled={!isOnline}
-                      title={
-                        isOnline
-                          ? 'Unduh model Local AI (sekitar 500 MB)'
-                          : 'Butuh internet untuk mengunduh model'
-                      }
-                      className="mt-1.5 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50 dark:bg-[#FAFAFA] dark:text-zinc-900"
-                    >
-                      Unduh Local AI (~500 MB)
-                    </button>
-                  )}
                 </div>
               </div>
             )}
@@ -1194,13 +1049,11 @@ export const AiFinanceAssistant: React.FC = () => {
                     <span>{isUser ? msg.text : sanitizeAssistantPlainText(msg.text)}</span>
                     {!isUser && msg.mode && msg.mode !== 'error' && (
                       <span className="mt-1.5 block text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-                        {msg.mode === 'local'
-                          ? 'Dijawab Local AI (offline, di perangkatmu)'
-                          : msg.mode === 'gemini'
-                            ? 'Dijawab Cloud AI (Gemini)'
-                            : msg.mode === 'ocr'
-                              ? 'Hasil scan struk'
-                              : 'Dijawab instan (data lokal)'}
+                        {msg.mode === 'gemini'
+                          ? 'Dijawab Cloud AI (Gemini)'
+                          : msg.mode === 'ocr'
+                            ? 'Hasil scan struk'
+                            : 'Dijawab instan (data lokal)'}
                       </span>
                     )}
 
