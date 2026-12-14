@@ -1,8 +1,12 @@
 import { FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
+// Urutan model: yang tercepat dulu (target TTFT maks 5 detik). Flash-lite
+// adalah model tercepat untuk pertanyaan umum; flash dipakai sebagai
+// fallback kalau lite tidak tersedia. Kualitas tetap terjaga karena
+// semuanya model Gemini 2.5/3.1 yang mampu menjawab universal.
 const FALLBACK_MODELS = [
-  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
   'gemini-3.1-flash-lite',
 ] as const;
 
@@ -107,8 +111,8 @@ async function discoverFallbackModels(ai: GoogleGenAI): Promise<string[]> {
     }
 
     const scoreModel = (name: string) => {
-      if (/2\.5-flash/i.test(name)) return 0;
-      if (/flash-lite/i.test(name)) return 1;
+      if (/flash-lite/i.test(name)) return 0;
+      if (/2\.5-flash/i.test(name)) return 1;
       if (/flash/i.test(name)) return 2;
       return 3;
     };
