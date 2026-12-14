@@ -34,14 +34,16 @@ import {
 import { displayAccountName, formatMoney } from '../utils/formatMoney';
 
 // localAiService diimpor DINAMIS (di handler unduh & di aiChatService),
-// supaya library WebLLM yang besar tidak ikut ke bundle utama dan tidak
-// memperlambat muat awal aplikasi. Status awal dihitung ringan di sini
-// (cek WebGPU + penanda model pernah diunduh di localStorage).
+// supaya library Transformers.js/ONNX yang besar tidak ikut ke bundle
+// utama dan tidak memperlambat muat awal aplikasi. Status awal dihitung
+// ringan di sini (cek WASM + penanda model pernah diunduh di
+// localStorage). WebGPU bukan syarat — tanpa WebGPU, Local AI tetap
+// jalan lewat CPU (lebih lambat).
 export type AiMode = 'auto' | 'online' | 'offline';
 
 const AI_MODE_KEY = 'fi_ai_mode';
 const LOCAL_AI_MODEL_FLAG_KEY = 'fi_local_ai_model';
-export const LOCAL_AI_MODEL_LABEL = 'Qwen2.5-1.5B';
+export const LOCAL_AI_MODEL_LABEL = 'Qwen2.5-0.5B';
 
 function readAiMode(): AiMode {
   try {
@@ -54,8 +56,11 @@ function readAiMode(): AiMode {
 }
 
 function readLocalAiStatus(): 'unsupported' | 'idle' | 'ready' {
-  if (typeof navigator === 'undefined') return 'idle';
-  if (!('gpu' in navigator) || !(navigator as Navigator & { gpu?: unknown }).gpu) {
+  if (typeof window === 'undefined') return 'idle';
+  // WebGPU BUKAN syarat — Local AI jalan lewat CPU (WASM) kalau WebGPU
+  // tidak ada. Hanya browser yang sangat lama tanpa WASM yang tidak
+  // didukung.
+  if (typeof WebAssembly === 'undefined') {
     return 'unsupported';
   }
   try {
@@ -468,7 +473,7 @@ export const AiFinanceAssistant: React.FC = () => {
   };
 
   // Unduh + muat model Local AI (sekali saja; tersimpan di cache browser).
-  // Library WebLLM dimuat dinamis di sini supaya tidak membebani bundle utama.
+  // Library Transformers.js dimuat dinamis di sini supaya tidak membebani bundle utama.
   const handleDownloadLocalAi = async () => {
     if (localAiStatus === 'downloading' || localAiStatus === 'ready') return;
     if (readLocalAiStatus() === 'unsupported') {
@@ -503,7 +508,7 @@ export const AiFinanceAssistant: React.FC = () => {
     });
   };
 
-  // Hapus model Local AI dari cache browser (membebaskan ~1 GB).
+  // Hapus model Local AI dari cache browser (membebaskan ~500 MB).
   const handleDeleteLocalAiModel = async () => {
     setLocalAiStatus('downloading');
     setLocalAiProgressText('Menghapus model...');
@@ -1069,11 +1074,11 @@ export const AiFinanceAssistant: React.FC = () => {
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                     AI yang jalan di perangkat ini supaya tetap bisa menjawab saat
                     offline. Tidak wajib — Cloud AI tetap cara utama. Unduhan
-                    sekitar 1 GB, hanya untuk perangkat yang mendukung.
+                    sekitar 500 MB, jalan di WebGPU kalau ada, atau CPU kalau tidak.
                   </p>
                   {localAiStatus === 'unsupported' ? (
                     <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Perangkat ini tidak mendukung Local AI (butuh WebGPU).
+                      Perangkat ini tidak mendukung Local AI (butuh WebAssembly).
                     </p>
                   ) : localAiStatus === 'downloading' ? (
                     <div className="mt-1.5">
@@ -1131,12 +1136,12 @@ export const AiFinanceAssistant: React.FC = () => {
                       disabled={!isOnline}
                       title={
                         isOnline
-                          ? 'Unduh model Local AI (sekitar 1 GB)'
+                          ? 'Unduh model Local AI (sekitar 500 MB)'
                           : 'Butuh internet untuk mengunduh model'
                       }
                       className="mt-1.5 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50 dark:bg-[#FAFAFA] dark:text-zinc-900"
                     >
-                      Unduh Local AI (~1 GB)
+                      Unduh Local AI (~500 MB)
                     </button>
                   )}
                 </div>
