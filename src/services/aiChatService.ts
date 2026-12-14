@@ -2751,6 +2751,12 @@ export async function sendFinanceAssistantMessage(params: {
     throw lastError ?? new Error('Gagal menghubungi AI.');
   }
 
+  // Pengukuran performa (target TTFT maks 5 detik): catat waktu mulai
+  // request dan waktu token pertama tiba, supaya kecepatan AI bisa
+  // dievaluasi dari data nyata, bukan perkiraan.
+  const requestStartMs = Date.now();
+  let firstTokenAtMs: number | null = null;
+
   let response: Response;
   try {
     response = await callChatApi();
@@ -2835,6 +2841,13 @@ export async function sendFinanceAssistantMessage(params: {
       };
 
       if (evt.type === 'delta' && evt.text) {
+        if (firstTokenAtMs === null) {
+          firstTokenAtMs = Date.now();
+          // TTFT = waktu dari kirim sampai token pertama tampil.
+          console.info(
+            `[AI perf] TTFT ${firstTokenAtMs - requestStartMs}ms (target maks 5000ms)`
+          );
+        }
         streamedText += evt.text;
         onStreamText?.(sanitizeAssistantPlainText(streamedText));
       } else if (evt.type === 'tool_calls') {
@@ -2944,6 +2957,11 @@ export async function sendFinanceAssistantMessage(params: {
   const replyText =
     sanitizeAssistantPlainText(data.reply || '') ||
     'Aku siap bantu kelola dan cek keuanganmu.';
+
+  // Total waktu respons (dari kirim sampai jawaban lengkap diterima).
+  console.info(
+    `[AI perf] total ${Date.now() - requestStartMs}ms (TTFT ${firstTokenAtMs === null ? 'n/a' : `${firstTokenAtMs - requestStartMs}ms`})`
+  );
 
   workingHistory.push(
     data.modelContent || { role: 'model', parts: [{ text: replyText }] }
