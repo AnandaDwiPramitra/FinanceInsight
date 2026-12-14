@@ -35,6 +35,14 @@ import {
   resetAllUserDataInSupabase,
 } from '../services/supabaseService';
 import {
+  clearPendingSync,
+  getPendingSync,
+  hasPendingSync,
+  isNetworkErrorMessage,
+  markPendingSync,
+  type PendingEntity,
+} from '../services/offlineSyncService';
+import {
   Account,
   AccountType,
   AccountWithBalance,
@@ -912,6 +920,19 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (user) {
         void saveUserTransactionsToSupabase(user.id, next).then((res) => {
           if (!res.ok) {
+            // Gagal karena jaringan/offline: JANGAN kembalikan perubahan.
+            // Transaksi tetap tersimpan di cache lokal dan diantrekan untuk
+            // disinkronkan begitu internet kembali (offline-first).
+            if (isNetworkErrorMessage(res.error)) {
+              markPendingSync(user.id, 'transactions');
+              showToast({
+                type: 'info',
+                title: 'Disimpan offline',
+                description:
+                  'Transaksi tersimpan di perangkat ini dan akan disinkronkan ke Supabase begitu internet kembali.',
+              });
+              return;
+            }
             if (transactionsRef.current === next) {
               transactionsRef.current = prev;
               setTransactions(prev);
@@ -922,6 +943,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
               title: 'Gagal menyimpan transaksi ke Supabase',
               description: res.error || 'Perubahan dikembalikan ke kondisi sebelumnya.',
             });
+          } else {
+            clearPendingSync(user.id, 'transactions');
           }
         });
       }
@@ -937,6 +960,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (user) {
         void saveUserAccountsToSupabase(user.id, next).then((res) => {
           if (!res.ok) {
+            // Gagal karena jaringan/offline: tahan perubahan di cache lokal
+            // dan antrekan sinkronisasi (offline-first), jangan kembalikan.
+            if (isNetworkErrorMessage(res.error)) {
+              markPendingSync(user.id, 'accounts');
+              showToast({
+                type: 'info',
+                title: 'Disimpan offline',
+                description:
+                  'Perubahan akun tersimpan di perangkat ini dan akan disinkronkan ke Supabase begitu internet kembali.',
+              });
+              return;
+            }
             if (accountsRef.current === next) {
               accountsRef.current = prev;
               setAccounts(prev);
@@ -947,6 +982,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
               title: 'Gagal menyimpan akun ke Supabase',
               description: res.error || 'Perubahan dikembalikan ke kondisi sebelumnya.',
             });
+          } else {
+            clearPendingSync(user.id, 'accounts');
           }
         });
       }
@@ -962,6 +999,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (user) {
         void saveUserSavingsGoalsToSupabase(user.id, next).then((res) => {
           if (!res.ok) {
+            // Gagal karena jaringan/offline: tahan perubahan di cache lokal
+            // dan antrekan sinkronisasi (offline-first), jangan kembalikan.
+            if (isNetworkErrorMessage(res.error)) {
+              markPendingSync(user.id, 'savings');
+              showToast({
+                type: 'info',
+                title: 'Disimpan offline',
+                description:
+                  'Perubahan target tabungan tersimpan di perangkat ini dan akan disinkronkan ke Supabase begitu internet kembali.',
+              });
+              return;
+            }
             if (savingsGoalsRef.current === next) {
               savingsGoalsRef.current = prev;
               setSavingsGoals(prev);
@@ -972,6 +1021,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
               title: 'Gagal menyimpan target tabungan ke Supabase',
               description: res.error || 'Perubahan dikembalikan ke kondisi sebelumnya.',
             });
+          } else {
+            clearPendingSync(user.id, 'savings');
           }
         });
       }
@@ -983,10 +1034,93 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (next: BudgetLimit[]) => {
       budgetsRef.current = next;
       setBudgets(next);
-      if (user) saveUserBudgetsToSupabase(user.id, next);
+      if (user) {
+        void saveUserBudgetsToSupabase(user.id, next).then((res) => {
+          if (!res.ok) {
+            // Gagal karena jaringan/offline: tahan perubahan di cache lokal
+            // dan antrekan sinkronisasi (offline-first).
+            if (isNetworkErrorMessage(res.error)) {
+              markPendingSync(user.id, 'budgets');
+              return;
+            }
+            showToast({
+              type: 'error',
+              title: 'Gagal menyimpan batas anggaran ke Supabase',
+              description: res.error || 'Perubahan mungkin belum tersimpan.',
+            });
+          } else {
+            clearPendingSync(user.id, 'budgets');
+          }
+        });
+      }
     },
-    [user]
+    [user, showToast]
   );
+
+  // Sinkronkan ulang data yang tertunda saat internet kembali (offline
+  // queue). Mengirim ulang state lokal terbaru (full-state replace,
+  // last-write-wins) untuk tiap jenis data yang masih tertunda.
+  const flushPendingSync = useCallback(async () => {
+    if (!user) return;
+    const pending = getPendingSync(user.id);
+    if (pending.length === 0) return;
+    const jobs: Array<{ entity: PendingEntity; promise: Promise<{ ok: boolean; error?: string }> }> = [];
+    if (pending.includes('transactions')) {
+      jobs.push({
+        entity: 'transactions',
+        promise: saveUserTransactionsToSupabase(user.id, transactionsRef.current),
+      });
+    }
+    if (pending.includes('accounts')) {
+      jobs.push({
+        entity: 'accounts',
+        promise: saveUserAccountsToSupabase(user.id, accountsRef.current),
+      });
+    }
+    if (pending.includes('savings')) {
+      jobs.push({
+        entity: 'savings',
+        promise: saveUserSavingsGoalsToSupabase(user.id, savingsGoalsRef.current),
+      });
+    }
+    if (pending.includes('budgets')) {
+      jobs.push({
+        entity: 'budgets',
+        promise: saveUserBudgetsToSupabase(user.id, budgetsRef.current),
+      });
+    }
+    const results = await Promise.all(jobs.map((j) => j.promise));
+    let synced = 0;
+    results.forEach((res, i) => {
+      if (res.ok) {
+        clearPendingSync(user.id, jobs[i].entity);
+        synced += 1;
+      }
+    });
+    if (synced > 0) {
+      showToast({
+        type: 'success',
+        title: 'Sinkronisasi selesai',
+        description: `${synced} jenis data yang tertunda sudah tersimpan ke Supabase.`,
+      });
+    }
+  }, [user, showToast]);
+
+  // Saat internet kembali, otomatis sinkronkan antrean yang tertunda.
+  // Juga coba sekali saat pengguna login (data sudah dimuat).
+  useEffect(() => {
+    const onOnline = () => {
+      void flushPendingSync();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [flushPendingSync]);
+
+  useEffect(() => {
+    if (user && hasPendingSync(user.id) && navigator.onLine) {
+      void flushPendingSync();
+    }
+  }, [user, flushPendingSync]);
 
   const persistTypedCategories = useCallback(
     (nextExp: string[], nextInc: string[]) => {
