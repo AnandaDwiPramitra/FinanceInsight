@@ -2591,7 +2591,7 @@ export async function sendFinanceAssistantMessage(params: {
   onStreamText?: (partialText: string) => void;
   // Mode AI (Hybrid Routing): 'auto' = otomatis pilih (online -> Cloud AI,
   // offline -> Local AI); 'online' = paksa Cloud AI (Gemini); 'offline' =
-  // paksa Local AI (WebLLM di perangkat). Default 'auto'.
+  // paksa Local AI (Transformers.js di perangkat). Default 'auto'.
   aiMode?: 'auto' | 'online' | 'offline';
 }): Promise<{
   reply: string;
@@ -2665,7 +2665,7 @@ export async function sendFinanceAssistantMessage(params: {
     };
   };
 
-  // --- HYBRID ROUTING: Cloud AI (Gemini) vs Local AI (WebLLM) ---
+  // --- HYBRID ROUTING: Cloud AI (Gemini) vs Local AI (Transformers.js) ---
   // Default 'auto': internet bagus -> Cloud AI; internet terputus ->
   // Local AI (kalau sudah diunduh dan siap). Mode 'offline' memaksa Local
   // AI; mode 'online' memaksa Cloud AI. Tidak pernah mengklaim Local AI
