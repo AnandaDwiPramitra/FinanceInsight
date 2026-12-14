@@ -83,7 +83,7 @@ export interface ChatUiMessage {
   text: string;
   createdAt: string;
   actions?: string[];
-  mode?: 'gemini' | 'fast' | 'local' | 'ocr' | 'fallback' | 'error';
+  mode?: 'gemini' | 'fast' | 'ocr' | 'fallback' | 'error';
   imageUrl?: string;
   receiptImageUrl?: string;
   receiptDraft?: ScannedReceiptData;
@@ -2589,17 +2589,19 @@ export async function sendFinanceAssistantMessage(params: {
   history: GeminiContent[];
   finance: FinanceAssistantHandle;
   onStreamText?: (partialText: string) => void;
-  // Mode AI (Hybrid Routing): 'auto' = otomatis pilih (online -> Cloud AI,
-  // offline -> Local AI); 'online' = paksa Cloud AI (Gemini); 'offline' =
-  // paksa Local AI (Transformers.js di perangkat). Default 'auto'.
-  aiMode?: 'auto' | 'online' | 'offline';
+  // Mode AI: 'auto' = otomatis (online -> Cloud AI; offline -> jawaban
+  // instan dari data lokal kalau bisa, kalau tidak beri tahu sejujurnya);
+  // 'online' = paksa Cloud AI (Gemini). Default 'auto'. Local AI model
+  // (Qwen2.5-0.5B) DIHAPUS 2026-12-15 atas perintah Ananda — modelnya
+  // sering gagal dimuat dan membingungkan pengguna.
+  aiMode?: 'auto' | 'online';
 }): Promise<{
   reply: string;
   actions: string[];
-  mode: 'gemini' | 'fast' | 'local';
+  mode: 'gemini' | 'fast';
   updatedHistory: GeminiContent[];
 }> {
-  const { userMessage, history, finance, onStreamText, aiMode = 'auto' } = params;
+  const { userMessage, history, finance, onStreamText } = params;
   const trimmed = userMessage.trim();
   const todayIso = getTodayIso();
 
@@ -2665,108 +2667,19 @@ export async function sendFinanceAssistantMessage(params: {
     };
   };
 
-  // --- HYBRID ROUTING: Cloud AI (Gemini) vs Local AI (Transformers.js) ---
-  // Default 'auto': internet bagus -> Cloud AI; internet terputus ->
-  // Local AI (kalau sudah diunduh dan siap). Mode 'offline' memaksa Local
-  // AI; mode 'online' memaksa Cloud AI. Tidak pernah mengklaim Local AI
-  // kalau yang menjawab sebenarnya Cloud AI, dan sebaliknya.
+  // --- OFFLINE: tanpa Local AI model ---
+  // Local AI model DIHAPUS (perintah Ananda 2026-12-15). Saat offline,
+  // yang masih bisa dijawab hanyalah jawaban instan dari data lokal
+  // (tabungan, saldo, "beli X aman ga?" — sudah ditangani fast-path di
+  // atas, sebelum sampai ke sini). Selain itu, jawab sejujurnya: tidak
+  // bisa mengakses informasi itu karena sedang offline. Jangan pura-pura
+  // menjawab.
   const isDeviceOffline =
     typeof navigator !== 'undefined' && !navigator.onLine;
-  const shouldUseLocalAi = aiMode === 'offline' || (aiMode === 'auto' && isDeviceOffline);
-
-  const buildLocalSystemPrompt = (): string => {
-    const ctx = buildFinancialContextSnapshot(finance);
-    const lines: string[] = [
-      'Kamu adalah Asisten AI universal di aplikasi FinanceInsight. Jawab semua pertanyaan pengguna — keuangan, pengetahuan umum, teknologi, akademik, matematika, kehidupan sehari-hari — dengan jawaban yang relevan, akurat, dan mudah dipahami.',
-      'Gunakan "aku" untuk dirimu dan "kamu" untuk pengguna. Jawab dengan teks biasa, jangan pakai Markdown.',
-      'FinanceInsight adalah nama aplikasinya, BUKAN batasan pengetahuanmu.',
-    ];
-    if (ctx) {
-      lines.push(
-        'Data keuangan pengguna (dipakai HANYA kalau pertanyaan soal keuangan; jangan dicampur: uang tunai, saldo digital, dan tabungan adalah kantong yang berbeda):',
-        JSON.stringify(ctx).slice(0, 4000)
-      );
-    }
-    return lines.join('\n');
-  };
-
-  const tryLocalAiReply = async (): Promise<{
-    reply: string;
-    actions: string[];
-    mode: 'local';
-    updatedHistory: GeminiContent[];
-  } | null> => {
-    // Muat engine dari cache browser kalau belum aktif di sesi ini
-    // (mis. setelah refresh). Kalau model belum pernah diunduh dan sedang
-    // offline, init akan gagal dan kita kembalikan null (pesan jujur).
-    const { ensureLocalAiReady, chatWithLocalAi } = await import('./localAiService');
-    try {
-      await ensureLocalAiReady();
-    } catch {
-      return null;
-    }
-    const localMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-      { role: 'system', content: buildLocalSystemPrompt() },
-      ...history.slice(-6).map((h) => ({
-        role: h.role === 'model' ? ('assistant' as const) : ('user' as const),
-        content: h.parts.map((p) => p.text || '').join('\n'),
-      })),
-      { role: 'user' as const, content: trimmed },
-    ];
-    const requestStartMs = Date.now();
-    let firstTokenAtMs: number | null = null;
-    const replyText = await chatWithLocalAi(localMessages, (partial) => {
-      if (firstTokenAtMs === null) {
-        firstTokenAtMs = Date.now();
-        console.info(
-          `[AI perf] Local AI TTFT ${firstTokenAtMs - requestStartMs}ms (target maks 5000ms)`
-        );
-      }
-      onStreamText?.(sanitizeAssistantPlainText(partial));
-    });
-    const cleanReply =
-      sanitizeAssistantPlainText(replyText) ||
-      'Maaf, Local AI belum bisa menjawab pertanyaan itu. Coba tanya lagi dengan kalimat yang lebih sederhana.';
-    console.info(`[AI perf] Local AI total ${Date.now() - requestStartMs}ms`);
-    const nextHistory: GeminiContent[] = [
-      ...history.slice(-10),
-      { role: 'user', parts: [{ text: trimmed }] },
-      { role: 'model', parts: [{ text: cleanReply }] },
-    ];
-    return {
-      reply: cleanReply,
-      actions: [] as string[],
-      mode: 'local' as const,
-      updatedHistory: nextHistory,
-    };
-  };
-
-  // Cloud AI gagal tapi Local AI siap: jawab pakai Local AI (di perangkat)
-  // dan katakan sejujurnya di awal balasan. Kalau Local AI juga belum
-  // siap, kembalikan null supaya pemanggil memakai pesan jujur.
-  const tryLocalAiFallback = async (
-    note: string
-  ): Promise<{
-    reply: string;
-    actions: string[];
-    mode: 'local';
-    updatedHistory: GeminiContent[];
-  } | null> => {
-    const localReply = await tryLocalAiReply().catch(() => null);
-    if (!localReply) return null;
-    return { ...localReply, reply: `${note}\n\n${localReply.reply}` };
-  };
-
-  if (shouldUseLocalAi) {
-    const localReply = await tryLocalAiReply().catch(() => null);
-    if (localReply) return localReply;
-    // Local AI diminta tapi belum siap (belum diunduh / tidak didukung):
-    // beri tahu sejujurnya, jangan pura-pura menjawab.
+  if (isDeviceOffline) {
     return buildHonestFallback(
-      aiMode === 'offline'
-        ? 'Kamu memilih mode Offline Local AI, tapi model Local AI belum siap di perangkat ini.'
-        : 'Internet sedang terputus dan Local AI belum siap di perangkat ini.',
-      'Unduh dulu model Local AI dari panel AI (saat online) supaya bisa dipakai offline, atau aktifkan internet untuk memakai Cloud AI.'
+      'Maaf, saya tidak bisa mengakses informasi tersebut karena Anda sedang offline.',
+      'Saat offline, saya masih bisa membantu soal tabungan dan saldo dari data di perangkat ini. Aktifkan internet untuk memakai Cloud AI.'
     );
   }
 
@@ -2853,12 +2766,7 @@ export async function sendFinanceAssistantMessage(params: {
   try {
     response = await callChatApi();
   } catch (err) {
-    // Cloud AI tidak bisa dihubungi: kalau Local AI siap, jawab pakai
-    // Local AI (dan katakan sejujurnya). Kalau tidak siap, pesan jujur.
-    const localFallback = await tryLocalAiFallback(
-      'Cloud AI sedang tidak bisa dihubungi, jadi aku jawab pakai Local AI di perangkatmu.'
-    );
-    if (localFallback) return localFallback;
+    // Cloud AI tidak bisa dihubungi: beri pesan yang jujur.
     if (err instanceof DOMException && err.name === 'AbortError') {
       return buildHonestFallback(
         'Maaf, AI belum sempat menjawab — servernya butuh waktu lebih lama dari biasanya.',
@@ -2897,20 +2805,12 @@ export async function sendFinanceAssistantMessage(params: {
     // Kuota/token Gemini habis: beri pesan yang jujur, jangan ganti
     // pertanyaan pengguna dengan ringkasan lokal.
     if (isQuota) {
-      const localFallback = await tryLocalAiFallback(
-        'Kuota Cloud AI (Gemini) sedang habis, jadi aku jawab pakai Local AI di perangkatmu.'
-      );
-      if (localFallback) return localFallback;
       return buildHonestFallback(
         'Kuota/token Google AI (Gemini) sedang habis, jadi pertanyaanmu belum bisa dijawab AI.',
         'Coba lagi setelah kuota direset, atau ganti API key di Vercel.'
       );
     }
     if (isTransient) {
-      const localFallback = await tryLocalAiFallback(
-        'Layanan Cloud AI (Gemini) sedang sibuk, jadi aku jawab pakai Local AI di perangkatmu.'
-      );
-      if (localFallback) return localFallback;
       return buildHonestFallback(
         'Layanan AI (Gemini) sedang sibuk, jadi pertanyaanmu belum bisa dijawab.',
         'Coba tanya lagi sebentar lagi ya.'
