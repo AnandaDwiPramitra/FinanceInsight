@@ -11,7 +11,7 @@
 // Keamanan: model dan inference sepenuhnya lokal — data keuangan yang
 // dikirim ke Local AI tidak pernah keluar dari perangkat pengguna.
 
-import { CreateMLCEngine } from '@mlc-ai/web-llm';
+import { CreateMLCEngine, deleteModelAllInfoInCache } from '@mlc-ai/web-llm';
 import type { MLCEngine } from '@mlc-ai/web-llm';
 
 // Model default: Qwen2.5-1.5B-Instruct — paling seimbang untuk pertanyaan
@@ -36,6 +36,21 @@ let engine: MLCEngine | null = null;
 let status: LocalAiStatus = 'idle';
 let statusError = '';
 let initPromise: Promise<MLCEngine> | null = null;
+// Pembatalan unduhan: WebLLM v0.2.89 tidak menyediakan AbortSignal untuk
+// CreateMLCEngine, jadi pembatalan bersifat best-effort — unduhan yang
+// sudah berjalan mungkin selesai di latar belakang, tapi hasilnya
+// dibuang (engine langsung di-unload dan model tidak diaktifkan).
+// Untuk membebaskan penyimpanan, pengguna memakai "Hapus model".
+let cancelRequested = false;
+
+/**
+ * Minta batalkan unduhan/pemuatan model yang sedang berjalan. Hasilnya
+ * dibuang begitu selesai; unduhan yang sudah terlanjur tersimpan di cache
+ * bisa dibersihkan lewat deleteLocalAiModel.
+ */
+export function cancelLocalAiDownload(): void {
+  cancelRequested = true;
+}
 
 // Penanda di localStorage bahwa model pernah berhasil dimuat di perangkat
 // ini (modelnya tersimpan di cache browser WebLLM). Dipakai supaya status
@@ -90,12 +105,24 @@ export async function initLocalAi(
   }
 
   status = 'downloading';
+  cancelRequested = false;
   initPromise = CreateMLCEngine(modelId, {
     initProgressCallback: (report) => {
       onProgress?.({ progress: report.progress, text: report.text });
     },
   })
     .then((created) => {
+      // Kalau pengguna membatalkan saat unduhan berjalan: buang hasilnya.
+      if (cancelRequested) {
+        created.unload().catch(() => {
+          // Abaikan.
+        });
+        engine = null;
+        status = 'idle';
+        statusError = '';
+        initPromise = null;
+        throw new Error('Unduhan Local AI dibatalkan.');
+      }
       engine = created;
       status = 'ready';
       statusError = '';
@@ -107,6 +134,13 @@ export async function initLocalAi(
       return created;
     })
     .catch((err) => {
+      // Pembatalan oleh pengguna bukan error — kembalikan ke 'idle'.
+      if (cancelRequested) {
+        status = 'idle';
+        statusError = '';
+        initPromise = null;
+        throw new Error('Unduhan Local AI dibatalkan.');
+      }
       status = 'error';
       statusError = err instanceof Error ? err.message : 'Gagal memuat Local AI.';
       initPromise = null;
@@ -141,6 +175,30 @@ export async function unloadLocalAi(): Promise<void> {
   engine = null;
   status = 'idle';
   initPromise = null;
+}
+
+/**
+ * Hapus model Local AI dari cache browser (membebaskan ~1 GB penyimpanan).
+ * Dipakai dari panel "Pengaturan AI" supaya pengguna dengan penyimpanan
+ * terbatas bisa menghapus model yang sudah diunduh. Setelah dihapus,
+ * status kembali ke 'idle' dan Local AI tidak lagi dianggap siap.
+ */
+export async function deleteLocalAiModel(
+  modelId: string = LOCAL_AI_MODEL_ID
+): Promise<void> {
+  await unloadLocalAi();
+  try {
+    await deleteModelAllInfoInCache(modelId);
+  } catch {
+    // Abaikan — cache mungkin sudah kosong.
+  }
+  try {
+    localStorage.removeItem(LOCAL_AI_MODEL_FLAG_KEY);
+  } catch {
+    // Abaikan.
+  }
+  status = 'idle';
+  statusError = '';
 }
 
 export interface LocalAiChatMessage {

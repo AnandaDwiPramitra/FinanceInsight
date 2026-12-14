@@ -21,6 +21,19 @@ import {
 import { formatMoney } from '../utils/formatMoney';
 import { classifyAccountKind } from '../utils/forecast';
 import { detectAccountTypeFromName, formatAccountBrandName } from '../context/FinanceContext';
+import { getConnectionQuality } from './connectionService';
+import {
+  buildFinancialContextSnapshot,
+  buildMinimalFinancialContext,
+  buildReducedFinancialContext,
+  isFinanceQuestion,
+} from './aiContextService';
+export {
+  buildFinancialContextSnapshot,
+  buildMinimalFinancialContext,
+  buildReducedFinancialContext,
+  isFinanceQuestion,
+} from './aiContextService';
 import { formatCategoryLabel } from './importService';
 import type { ScannedReceiptData } from './receiptOcrService';
 export type { ScannedReceiptData } from './receiptOcrService';
@@ -639,66 +652,6 @@ function searchTransactions(query: string, txs: Transaction[]): Transaction[] {
       return b.tx.id - a.tx.id;
     })
     .map((s) => s.tx);
-}
-
-export function buildFinancialContextSnapshot(finance: FinanceAssistantHandle) {
-  const recentTransactions = [...finance.transactions]
-    .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.id - a.id)
-    .slice(0, 15)
-    .map((t) => ({
-      id: t.id,
-      tanggal: t.tanggal,
-      tipe: t.tipe,
-      jenis: t.jenisPengeluaran,
-      kategori: t.kategori,
-      akun: t.akun,
-      metode: t.metode,
-      nominal: t.masuk > 0 ? t.masuk : t.keluar,
-      keterangan: t.keterangan,
-      transferId: t.transferId || null,
-    }));
-
-  return {
-    selectedPeriod: finance.selectedPeriod,
-    autoBalanceEnabled: finance.autoBalanceEnabled,
-    kpi: {
-      totalIncome: finance.kpi.totalIncome,
-      totalExpense: finance.kpi.totalExpense,
-      consumptionExpense: finance.kpi.consumptionExpense,
-      netCashflow: finance.kpi.balance,
-      totalSavingsCollected: finance.kpi.savingsFromTransactions,
-    },
-    accounts: finance.accountsWithBalance.map((a) => ({
-      id: a.id,
-      name: a.name,
-      type: a.type,
-      currentBalance: a.currentBalance,
-      initialBalance: a.initialBalance,
-    })),
-    savingsGoals: finance.goalsProgress.map((g) => ({
-      id: g.id,
-      name: g.name,
-      periodKey: g.periodKey,
-      targetAmount: g.targetAmount,
-      collectedAmount: g.collectedAmount,
-      transactionSaved: g.transactionSaved,
-      manualSaved: g.manualSaved,
-      targetDate: g.targetDate || 'Tanpa batas waktu',
-      account: finance.savingsGoalAccounts[g.id] || 'Cash',
-      percentage: g.percentage,
-      status: g.status,
-    })),
-    budgets: finance.budgets.map((b) => ({
-      id: b.id,
-      category: b.category,
-      monthlyLimit: b.monthlyLimit,
-      periodKey: b.periodKey || 'all',
-    })),
-    topExpenseCategories: finance.categoryExpenseData.slice(0, 8),
-    knownExpenseCategories: finance.expenseCategories,
-    knownIncomeCategories: finance.incomeCategories,
-    recentTransactions,
-  };
 }
 
 interface ToolExecutionResult {
@@ -2677,7 +2630,10 @@ export async function sendFinanceAssistantMessage(params: {
   }
 
   const workingHistory: GeminiContent[] = [
-    ...history.slice(-6),
+    // Mode hemat jaringan: koneksi lambat -> kirim lebih sedikit riwayat
+    // (3 pesan terakhir) supaya payload lebih kecil. Koneksi bagus ->
+    // 6 pesan terakhir seperti biasa.
+    ...history.slice(-(getConnectionQuality() === 'slow' ? 3 : 6)),
     { role: 'user', parts: [{ text: trimmed }] },
   ];
 
@@ -2826,20 +2782,47 @@ export async function sendFinanceAssistantMessage(params: {
   const AI_MAX_ATTEMPTS = 2;
 
   async function callChatApi(): Promise<Response> {
+    // Pilih konteks berdasarkan jenis pertanyaan + kualitas koneksi:
+    // - Pertanyaan umum -> konteks minimal (hanya saldo akun).
+    // - Pertanyaan keuangan + koneksi bagus -> konteks lengkap.
+    // - Pertanyaan keuangan + koneksi lambat -> konteks sedang (tanpa
+    //   daftar transaksi) supaya request tetap ringan.
+    const connectionQuality = getConnectionQuality();
+    const financeRelated = isFinanceQuestion(trimmed);
+    const contextLevel =
+      !financeRelated
+        ? 'minimal'
+        : connectionQuality === 'slow'
+          ? 'reduced'
+          : 'full';
+    const financialContext =
+      contextLevel === 'minimal'
+        ? buildMinimalFinancialContext(finance)
+        : contextLevel === 'reduced'
+          ? buildReducedFinancialContext(finance)
+          : buildFinancialContextSnapshot(finance);
+
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= AI_MAX_ATTEMPTS; attempt += 1) {
       const abortController = new AbortController();
       const replyTimeout = setTimeout(() => abortController.abort(), AI_REPLY_TIMEOUT_MS);
       try {
+        const requestBody = JSON.stringify({
+          contents: workingHistory,
+          financialContext,
+          todayIso,
+          stream: Boolean(onStreamText),
+        });
+        // Ukur ukuran request yang sebenarnya dikirim (untuk membuktikan
+        // mode hemat jaringan benar-benar mengurangi payload, bukan
+        // sekadar label di tampilan).
+        console.info(
+          `[AI perf] request ${requestBody.length} bytes (konteks ${contextLevel}, koneksi ${connectionQuality})`
+        );
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: workingHistory,
-            financialContext: buildFinancialContextSnapshot(finance),
-            todayIso,
-            stream: Boolean(onStreamText),
-          }),
+          body: requestBody,
           signal: abortController.signal,
         });
         clearTimeout(replyTimeout);
