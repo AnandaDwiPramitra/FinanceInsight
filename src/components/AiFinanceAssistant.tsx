@@ -33,23 +33,6 @@ import {
 } from '../services/aiChatService';
 import { displayAccountName, formatMoney } from '../utils/formatMoney';
 
-// Mode AI: 'auto' (default) atau 'online' (paksa Cloud AI). Local AI
-// model DIHAPUS 2026-12-15 atas perintah Ananda — tidak ada lagi mode
-// 'offline' dan tidak ada lagi unduhan model.
-export type AiMode = 'auto' | 'online';
-
-const AI_MODE_KEY = 'fi_ai_mode';
-
-function readAiMode(): AiMode {
-  try {
-    const raw = localStorage.getItem(AI_MODE_KEY);
-    if (raw === 'online' || raw === 'auto') return raw;
-  } catch {
-    // Abaikan.
-  }
-  return 'auto';
-}
-
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
 }
@@ -350,8 +333,6 @@ export const AiFinanceAssistant: React.FC = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
   const [geminiHistory, setGeminiHistory] = useState<GeminiContent[]>([]);
-  // Mode AI: 'auto' (default) atau 'online' (paksa Cloud AI).
-  const [aiMode, setAiMode] = useState<AiMode>(() => readAiMode());
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
@@ -434,15 +415,6 @@ export const AiFinanceAssistant: React.FC = () => {
       window.removeEventListener('offline', updateOnline);
     };
   }, []);
-
-  const handleAiModeChange = (mode: AiMode) => {
-    setAiMode(mode);
-    try {
-      localStorage.setItem(AI_MODE_KEY, mode);
-    } catch {
-      // Abaikan.
-    }
-  };
 
   useEffect(() => {
     // Warm-up: jangan lakukan saat offline atau koneksi lambat (hemat
@@ -538,7 +510,6 @@ export const AiFinanceAssistant: React.FC = () => {
         userMessage: trimmed,
         history: geminiHistory,
         finance: financeHandle,
-        aiMode,
         onStreamText: (partialText) => {
           setStreamingReply(partialText);
         },
@@ -960,32 +931,6 @@ export const AiFinanceAssistant: React.FC = () => {
             )}
             {showAiSettings && (
               <div className="mt-2 border-t border-zinc-200/70 pt-2 dark:border-white/[0.08]">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 shrink-0">
-                    Mode AI:
-                  </span>
-                  {(
-                    [
-                      { id: 'auto', label: 'Otomatis' },
-                      { id: 'online', label: 'Online' },
-                    ] as const
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handleAiModeChange(m.id)}
-                      disabled={isSending}
-                      aria-pressed={aiMode === m.id}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                        aiMode === m.id
-                          ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900'
-                          : 'bg-zinc-200/70 text-zinc-600 hover:bg-zinc-200 dark:bg-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.12]'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
                 {/* Saat offline: AI hanya bisa membantu soal tabungan dan
                     saldo dari data di perangkat ini. Pertanyaan lain dijawab
                     jujur bahwa informasinya tidak bisa diakses saat offline.
