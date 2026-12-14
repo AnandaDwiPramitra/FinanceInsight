@@ -2589,12 +2589,6 @@ export async function sendFinanceAssistantMessage(params: {
   history: GeminiContent[];
   finance: FinanceAssistantHandle;
   onStreamText?: (partialText: string) => void;
-  // Mode AI: 'auto' = otomatis (online -> Cloud AI; offline -> jawaban
-  // instan dari data lokal kalau bisa, kalau tidak beri tahu sejujurnya);
-  // 'online' = paksa Cloud AI (Gemini). Default 'auto'. Local AI model
-  // (Qwen2.5-0.5B) DIHAPUS 2026-12-15 atas perintah Ananda — modelnya
-  // sering gagal dimuat dan membingungkan pengguna.
-  aiMode?: 'auto' | 'online';
 }): Promise<{
   reply: string;
   actions: string[];
