@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  connectionStatusText,
   getConnectionQuality,
   measureLatencyMs,
   type ConnectionQuality,
@@ -339,7 +338,6 @@ export const AiFinanceAssistant: React.FC = () => {
   const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>(
     () => getConnectionQuality()
   );
-  const [showAiSettings, setShowAiSettings] = useState(false);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -840,6 +838,15 @@ export const AiFinanceAssistant: React.FC = () => {
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                   Asisten Keuangan AI
                 </p>
+                {/* Logo loading saat offline (tetap terlihat walau blok
+                    pengaturan dihapus): hanya muncul kalau tidak ada
+                    internet, tidak mengganggu saat online. */}
+                {connectionQuality === 'offline' && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="Offline" />
+                    Offline
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -889,64 +896,6 @@ export const AiFinanceAssistant: React.FC = () => {
                 <X className="h-4 w-4" />
               </button>
             </div>
-          </div>
-
-          {/* Status koneksi + data (bahasa sederhana, bukan istilah teknis) */}
-          <div className="border-b border-zinc-200 bg-zinc-50/60 px-4 py-2 dark:border-white/[0.08] dark:bg-[#18181B]/60">
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
-                  connectionQuality === 'offline'
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : connectionQuality === 'slow'
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                }`}
-              >
-                {connectionQuality === 'offline' && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="Offline" />
-                )}
-                {connectionStatusText(connectionQuality)}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowAiSettings((prev) => !prev)}
-                aria-expanded={showAiSettings}
-                className="shrink-0 text-[11px] font-semibold text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-[#FAFAFA] cursor-pointer"
-              >
-                {showAiSettings ? 'Tutup pengaturan' : 'Pengaturan AI'}
-              </button>
-            </div>
-            {finance.lastSyncedAt && (
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                Data terakhir diperbarui{' '}
-                {new Date(finance.lastSyncedAt).toLocaleString('id-ID', {
-                  day: 'numeric',
-                  month: 'short',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-                .
-              </p>
-            )}
-            {showAiSettings && (
-              <div className="mt-2 border-t border-zinc-200/70 pt-2 dark:border-white/[0.08]">
-                {/* Saat offline: AI hanya bisa membantu soal tabungan dan
-                    saldo dari data di perangkat ini. Pertanyaan lain dijawab
-                    jujur bahwa informasinya tidak bisa diakses saat offline.
-                    Tidak ada lagi model Local AI yang diunduh. */}
-                <div className="mt-2">
-                  <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                    Saat offline
-                  </p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    AI tetap bisa membantu soal tabungan dan saldo dari data di
-                    perangkat ini. Untuk pertanyaan lain, AI akan memberitahu
-                    bahwa informasinya tidak bisa diakses saat offline.
-                  </p>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Messages */}
