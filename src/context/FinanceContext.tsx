@@ -109,6 +109,23 @@ export const STANDARD_INCOME_CATEGORIES: string[] = [
 const TYPED_CATEGORIES_KEY = 'fi_typed_categories_by_user';
 const SAVINGS_GOAL_ACCOUNTS_KEY = 'fi_savings_goal_accounts_by_user';
 const AUTO_BALANCE_KEY = 'fi_autobalance_enabled_by_user';
+const LAST_SYNC_KEY_PREFIX = 'fi_last_sync_';
+
+function readLastSyncedAt(userId: string): string | null {
+  try {
+    return localStorage.getItem(`${LAST_SYNC_KEY_PREFIX}${userId}`);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastSyncedAt(userId: string, iso: string): void {
+  try {
+    localStorage.setItem(`${LAST_SYNC_KEY_PREFIX}${userId}`, iso);
+  } catch {
+    // Abaikan.
+  }
+}
 
 const INCOME_ONLY_LOWER = new Set([
   'gaji / uang saku',
@@ -541,6 +558,11 @@ interface FinanceContextValue {
    * belum ada data sama sekali, halaman menampilkan layar loading —
    * bukan angka 0 palsu. */
   isDataLoading: boolean;
+  /** Kapan data terakhir berhasil disinkronkan dari Supabase (ISO string),
+   * atau null kalau belum pernah tersinkron di perangkat ini. Dipakai
+   * untuk penanda "Data terakhir diperbarui ..." supaya data lama tidak
+   * ditampilkan seolah-olah real-time. */
+  lastSyncedAt: string | null;
   autoBalanceEnabled: boolean;
   setAutoBalanceEnabled: (enabled: boolean) => void;
   savingsGoals: SavingsGoal[];
@@ -629,6 +651,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Mulai true supaya dasbor tidak sempat menampilkan angka 0 sebelum
   // data pertama tiba (dari cache lokal atau server).
   const [isDataLoading, setIsDataLoading] = useState<boolean>(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [savingsGoalAccounts, setSavingsGoalAccounts] = useState<Record<string, string>>({});
   const [savingsGoalTxMap, setSavingsGoalTxMap] = useState<Record<string, number[]>>({});
   const [expenseCategories, setExpenseCategories] = useState<string[]>([
@@ -776,6 +799,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     setIsDataLoading(true);
+    // Tampilkan waktu sinkronisasi terakhir yang tersimpan (supaya penanda
+    // "Data terakhir diperbarui ..." muncul walau sinkronisasi baru belum
+    // selesai).
+    setLastSyncedAt(readLastSyncedAt(user.id));
 
     // Pengaman: jangan biarkan layar loading menggantung kalau jaringan macet.
     const loadingFallbackTimer = window.setTimeout(() => {
@@ -901,6 +928,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         saveUserAccounts(user.id, userAcc);
         saveUserSavingsGoals(user.id, sortedGoals);
         saveUserBudgets(user.id, userBudgets);
+        // Catat waktu sinkronisasi berhasil (untuk penanda "Data terakhir
+        // diperbarui ...").
+        const syncedAt = new Date().toISOString();
+        writeLastSyncedAt(user.id, syncedAt);
+        setLastSyncedAt(syncedAt);
       } finally {
         if (mounted) setIsDataLoading(false);
       }
@@ -1098,6 +1130,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     });
     if (synced > 0) {
+      // Sinkronisasi antrean berhasil — perbarui penanda waktu.
+      const syncedAt = new Date().toISOString();
+      writeLastSyncedAt(user.id, syncedAt);
+      setLastSyncedAt(syncedAt);
       showToast({
         type: 'success',
         title: 'Sinkronisasi selesai',
@@ -2252,6 +2288,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     liquidBalance: periodAccountSummary.liquidBalance,
     totalAccountBalance: periodAccountSummary.totalAccountBalance,
     isDataLoading,
+    lastSyncedAt,
     autoBalanceEnabled,
     setAutoBalanceEnabled,
     savingsGoals,
