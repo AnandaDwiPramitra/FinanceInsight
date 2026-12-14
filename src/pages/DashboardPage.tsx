@@ -511,14 +511,14 @@ export const DashboardPage: React.FC = () => {
         <KpiCard
           title="Uang Masuk"
           value={formatMoney(kpi.totalIncome)}
-          subtitle="Pendapatan nyata periode"
+          subtitle="Pemasukan periode ini"
           icon={ArrowUp}
           tone="income"
         />
         <KpiCard
           title="Uang Keluar"
           value={formatMoney(kpi.totalExpense)}
-          subtitle="Pengeluaran konsumsi periode"
+          subtitle="Pengeluaran periode ini"
           icon={ArrowDown}
           tone="expense"
         />
