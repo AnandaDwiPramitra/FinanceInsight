@@ -15,6 +15,12 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
+  connectionStatusText,
+  getConnectionQuality,
+  measureLatencyMs,
+  type ConnectionQuality,
+} from '../services/connectionService';
+import {
   buildFinancialContextSnapshot,
   ChatUiMessage,
   FinanceAssistantHandle,
@@ -371,6 +377,10 @@ export const AiFinanceAssistant: React.FC = () => {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
+  const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>(
+    () => getConnectionQuality()
+  );
+  const [showAiSettings, setShowAiSettings] = useState(false);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -421,11 +431,25 @@ export const AiFinanceAssistant: React.FC = () => {
   }, [messages, isOpen, isSending, isScanningImage]);
 
   // Lacak status koneksi (untuk routing Hybrid AI) dan status Local AI.
+  // Kualitas koneksi diukur dari navigator.onLine + Network Information
+  // API + latensi ping ringan — bukan navigator.onLine saja.
   useEffect(() => {
-    const updateOnline = () => {
+    const refreshQuality = () => {
       setIsOnline(navigator.onLine);
       setLocalAiStatus(readLocalAiStatus());
+      setConnectionQuality(getConnectionQuality());
     };
+    const updateOnline = () => {
+      refreshQuality();
+      // Saat kembali online, ukur latensi supaya status "lambat/cepat"
+      // berdasarkan kondisi nyata, bukan asumsi.
+      if (navigator.onLine) {
+        void measureLatencyMs().then(() => {
+          setConnectionQuality(getConnectionQuality());
+        });
+      }
+    };
+    refreshQuality();
     window.addEventListener('online', updateOnline);
     window.addEventListener('offline', updateOnline);
     return () => {
@@ -469,7 +493,38 @@ export const AiFinanceAssistant: React.FC = () => {
     }
   };
 
+  // Batalkan unduhan model Local AI (best-effort: hasil dibuang).
+  const handleCancelLocalAiDownload = () => {
+    void import('../services/localAiService').then(({ cancelLocalAiDownload }) => {
+      cancelLocalAiDownload();
+      setLocalAiStatus('idle');
+      setLocalAiProgress(0);
+      setLocalAiProgressText('Unduhan dibatalkan.');
+    });
+  };
+
+  // Hapus model Local AI dari cache browser (membebaskan ~1 GB).
+  const handleDeleteLocalAiModel = async () => {
+    setLocalAiStatus('downloading');
+    setLocalAiProgressText('Menghapus model...');
+    try {
+      const { deleteLocalAiModel } = await import('../services/localAiService');
+      await deleteLocalAiModel();
+      setLocalAiStatus('idle');
+      setLocalAiProgress(0);
+      setLocalAiProgressText('');
+    } catch {
+      setLocalAiStatus('error');
+      setLocalAiProgressText('Gagal menghapus model. Coba lagi.');
+    }
+  };
+
   useEffect(() => {
+    // Warm-up: jangan lakukan saat offline atau koneksi lambat (hemat
+    // bandwidth — ping ini hanya berguna kalau koneksi cukup bagus).
+    if (getConnectionQuality() === 'offline' || getConnectionQuality() === 'slow') {
+      return;
+    }
     const now = Date.now();
     if (now - lastWarmupAtRef.current > 30_000) {
       lastWarmupAtRef.current = now;
@@ -484,9 +539,12 @@ export const AiFinanceAssistant: React.FC = () => {
       const now = Date.now();
       if (now - lastWarmupAtRef.current > 30_000) {
         lastWarmupAtRef.current = now;
-        void fetch('/api/chat', { method: 'OPTIONS' }).catch(() => {
-          // ignore warm-up ping failure
-        });
+        // Warm-up hanya kalau koneksi cukup bagus (hemat bandwidth).
+        if (getConnectionQuality() !== 'offline' && getConnectionQuality() !== 'slow') {
+          void fetch('/api/chat', { method: 'OPTIONS' }).catch(() => {
+            // ignore warm-up ping failure
+          });
+        }
       }
       const timer = window.setTimeout(() => {
         inputRef.current?.focus();
@@ -937,104 +995,152 @@ export const AiFinanceAssistant: React.FC = () => {
             </div>
           </div>
 
-          {/* Mode AI (Hybrid): Otomatis / Online / Offline + status Local AI */}
+          {/* Status koneksi + data (bahasa sederhana, bukan istilah teknis) */}
           <div className="border-b border-zinc-200 bg-zinc-50/60 px-4 py-2 dark:border-white/[0.08] dark:bg-[#18181B]/60">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 shrink-0">
-                Mode AI:
-              </span>
-              {(
-                [
-                  { id: 'auto', label: 'Otomatis' },
-                  { id: 'online', label: 'Online' },
-                  { id: 'offline', label: 'Offline' },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => handleAiModeChange(m.id)}
-                  disabled={isSending}
-                  aria-pressed={aiMode === m.id}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                    aiMode === m.id
-                      ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900'
-                      : 'bg-zinc-200/70 text-zinc-600 hover:bg-zinc-200 dark:bg-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.12]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-2">
               <span
-                className={`ml-auto text-[11px] font-medium shrink-0 ${
-                  isOnline
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                className={`text-[11px] font-medium ${
+                  connectionQuality === 'offline'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : connectionQuality === 'slow'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
-                {isOnline ? 'Online' : 'Offline'}
+                {connectionStatusText(connectionQuality)}
               </span>
+              <button
+                type="button"
+                onClick={() => setShowAiSettings((prev) => !prev)}
+                aria-expanded={showAiSettings}
+                className="shrink-0 text-[11px] font-semibold text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-[#FAFAFA] cursor-pointer"
+              >
+                {showAiSettings ? 'Tutup pengaturan' : 'Pengaturan AI'}
+              </button>
             </div>
-            {localAiStatus !== 'ready' && (
-              <div className="mt-2 flex items-center gap-2">
-                {localAiStatus === 'unsupported' ? (
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Perangkat ini tidak mendukung Local AI (butuh WebGPU).
-                  </p>
-                ) : localAiStatus === 'downloading' ? (
-                  <div className="flex-1">
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-zinc-900 transition-all dark:bg-[#FAFAFA]"
-                        style={{ width: `${Math.round(localAiProgress * 100)}%` }}
-                      />
-                    </div>
-                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Mengunduh model Local AI {Math.round(localAiProgress * 100)}% —{' '}
-                      {localAiProgressText}
-                    </p>
-                  </div>
-                ) : localAiStatus === 'error' ? (
-                  <>
-                    <p className="flex-1 text-[11px] text-rose-600 dark:text-rose-400">
-                      Gagal memuat Local AI. Coba lagi saat online.
-                    </p>
+            {finance.lastSyncedAt && (
+              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Data terakhir diperbarui{' '}
+                {new Date(finance.lastSyncedAt).toLocaleString('id-ID', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                .
+              </p>
+            )}
+            {showAiSettings && (
+              <div className="mt-2 border-t border-zinc-200/70 pt-2 dark:border-white/[0.08]">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 shrink-0">
+                    Mode AI:
+                  </span>
+                  {(
+                    [
+                      { id: 'auto', label: 'Otomatis' },
+                      { id: 'online', label: 'Online' },
+                      { id: 'offline', label: 'Offline' },
+                    ] as const
+                  ).map((m) => (
                     <button
+                      key={m.id}
                       type="button"
-                      onClick={handleDownloadLocalAi}
-                      className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+                      onClick={() => handleAiModeChange(m.id)}
+                      disabled={isSending}
+                      aria-pressed={aiMode === m.id}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        aiMode === m.id
+                          ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900'
+                          : 'bg-zinc-200/70 text-zinc-600 hover:bg-zinc-200 dark:bg-white/[0.08] dark:text-zinc-300 dark:hover:bg-white/[0.12]'
+                      }`}
                     >
-                      Coba lagi
+                      {m.label}
                     </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="flex-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Local AI belum diunduh. Unduh sekali (~1 GB) supaya AI tetap bisa
-                      menjawab saat offline.
+                  ))}
+                </div>
+                {/* Local AI — fitur TAMBAHAN yang opsional, bukan syarat utama.
+                    Tidak wajib diunduh; Cloud AI tetap cara utama memakai AI.
+                    Ukuran unduhan dijelaskan dulu sebelum pengguna menyetujui. */}
+                <div className="mt-2">
+                  <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                    Local AI (opsional)
+                  </p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    AI yang jalan di perangkat ini supaya tetap bisa menjawab saat
+                    offline. Tidak wajib — Cloud AI tetap cara utama. Unduhan
+                    sekitar 1 GB, hanya untuk perangkat yang mendukung.
+                  </p>
+                  {localAiStatus === 'unsupported' ? (
+                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Perangkat ini tidak mendukung Local AI (butuh WebGPU).
                     </p>
+                  ) : localAiStatus === 'downloading' ? (
+                    <div className="mt-1.5">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-zinc-900 transition-all dark:bg-[#FAFAFA]"
+                          style={{ width: `${Math.round(localAiProgress * 100)}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center gap-2">
+                        <p className="flex-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Mengunduh model Local AI {Math.round(localAiProgress * 100)}%
+                          — {localAiProgressText}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleCancelLocalAiDownload}
+                          className="shrink-0 rounded-full bg-zinc-200/70 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 cursor-pointer dark:bg-white/[0.08] dark:text-zinc-300"
+                        >
+                          Batalkan
+                        </button>
+                      </div>
+                    </div>
+                  ) : localAiStatus === 'error' ? (
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <p className="flex-1 text-[11px] text-rose-600 dark:text-rose-400">
+                        Gagal memuat Local AI. Coba lagi saat online.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleDownloadLocalAi}
+                        className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+                      >
+                        Coba lagi
+                      </button>
+                    </div>
+                  ) : localAiStatus === 'ready' ? (
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <p className="flex-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                        Local AI siap — model {LOCAL_AI_MODEL_LABEL} tersimpan di
+                        perangkat ini dan bisa dipakai offline.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleDeleteLocalAiModel}
+                        className="shrink-0 rounded-full bg-zinc-200/70 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 cursor-pointer dark:bg-white/[0.08] dark:text-zinc-300"
+                      >
+                        Hapus model
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
                       onClick={handleDownloadLocalAi}
                       disabled={!isOnline}
                       title={
                         isOnline
-                          ? 'Unduh model Local AI'
+                          ? 'Unduh model Local AI (sekitar 1 GB)'
                           : 'Butuh internet untuk mengunduh model'
                       }
-                      className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50 dark:bg-[#FAFAFA] dark:text-zinc-900"
+                      className="mt-1.5 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50 dark:bg-[#FAFAFA] dark:text-zinc-900"
                     >
-                      Unduh Local AI
+                      Unduh Local AI (~1 GB)
                     </button>
-                  </>
-                )}
+                  )}
+                </div>
               </div>
-            )}
-            {localAiStatus === 'ready' && (
-              <p className="mt-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
-                Local AI siap — model {LOCAL_AI_MODEL_LABEL} tersimpan di perangkat
-                ini dan bisa dipakai offline.
-              </p>
             )}
           </div>
 
