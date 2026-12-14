@@ -19,6 +19,7 @@ import {
   KpiSummary,
 } from '../utils/calculations';
 import { formatMoney } from '../utils/formatMoney';
+import { classifyAccountKind } from '../utils/forecast';
 import { detectAccountTypeFromName, formatAccountBrandName } from '../context/FinanceContext';
 import { formatCategoryLabel } from './importService';
 import type { ScannedReceiptData } from './receiptOcrService';
@@ -260,6 +261,76 @@ function tryAnswerIndonesianDateQuestion(
     return `Tanggal ${rest} jatuh pada hari ${weekday}.`;
   }
   return null;
+}
+
+// Saldo likuid = tunai + digital (di luar tabungan). SeaBank adalah
+// tabungan, jadi jangan ikut ke Saldo Digital. Dulu digitalTotal dihitung
+// total - tunai sehingga SeaBank ikut masuk (mis. Saldo Digital tampil
+// Rp1.321.439 padahal yang benar Rp419.000) dan "saldo kas likuid" ikut
+// membengkak. Helper ini dipakai semua jalur lokal AI supaya angkanya
+// sama persis dengan Dashboard.
+function computeLiquidBalances(accounts: AccountWithBalance[]): {
+  cash: number;
+  digital: number;
+  savings: number;
+  liquid: number;
+} {
+  let cash = 0;
+  let digital = 0;
+  let savings = 0;
+  for (const a of accounts) {
+    if (a.type === 'Cash' || a.name.toLowerCase().trim() === 'cash') {
+      cash += a.currentBalance;
+    } else if (classifyAccountKind(a.name) === 'savings') {
+      savings += a.currentBalance;
+    } else {
+      digital += a.currentBalance;
+    }
+  }
+  return { cash, digital, savings, liquid: cash + digital };
+}
+
+// Jawaban instan untuk pertanyaan "aman beli X?" — mis. "kalo gw besok
+// beli tiket doomsday 50k aman ga". Dijawab langsung dari saldo kas
+// likuid (tunai + digital, di luar tabungan) supaya tidak perlu menunggu
+// Gemini dan tetap benar walau Gemini lambat / kuota habis.
+function tryAnswerAffordabilityQuestion(
+  normalizedShort: string,
+  working: WorkingState
+): string | null {
+  const lower = normalizedShort;
+  // Perintah catat transaksi ("catat beli kopi 25rb") bukan pertanyaan
+  // aman/tidak — jangan ditangkap di sini.
+  if (/\b(catat|tambahin|tambahkan|tambah|input|masukkan)\b/.test(lower)) return null;
+  const hasPurchaseVerb = /\b(beli|bayar|jajan|pesan|order|checkout)\b/.test(lower);
+  const hasSafetyWord =
+    /\b(aman|cukup|bisa|mampu|sanggup|kuat|nggak\s+apa|gak\s+apa|ga\s+apa|ngga\s+apa)\b/.test(
+      lower
+    );
+  if (!hasPurchaseVerb || !hasSafetyWord) return null;
+
+  const amounts = extractExplicitAmountMatches(lower);
+  if (amounts.length === 0) return null;
+  // Ambil nominal terbesar (harga barang), abaikan angka lain.
+  const amount = Math.max(...amounts.map((a) => a.value));
+  if (amount < 100) return null;
+
+  const balances = computeLiquidBalances(working.accountsWithBalance);
+  const liquid = balances.liquid;
+  const remaining = liquid - amount;
+
+  // Nama barang: teks di antara kata "beli" dan nominalnya.
+  const itemMatch = lower.match(
+    /\b(?:beli|bayar|jajan|pesan|order)\s+(.+?)\s+(?:rp\.?\s*)?\d+(?:[.,]\d+)*\s*(?:juta|jt|ribu|rb|k)?\b/
+  );
+  const itemName = itemMatch?.[1]?.trim();
+  const itemLabel = itemName ? ` ${itemName}` : '';
+
+  if (remaining >= 0) {
+    const pct = liquid > 0 ? Math.round((amount / liquid) * 100) : 0;
+    return `Aman, kok. Beli${itemLabel} seharga ${formatMoney(amount)} itu ${pct}% dari saldo kas likuidmu ${formatMoney(liquid)} (Tunai ${formatMoney(balances.cash)} + Digital ${formatMoney(balances.digital)}). Setelah beli, sisanya ${formatMoney(remaining)}. Tabunganmu ${formatMoney(balances.savings)} tidak ikut kepakai.`;
+  }
+  return `Belum aman. Beli${itemLabel} seharga ${formatMoney(amount)} lebih besar dari saldo kas likuidmu ${formatMoney(liquid)} (Tunai ${formatMoney(balances.cash)} + Digital ${formatMoney(balances.digital)}), kurang ${formatMoney(-remaining)}. Sebaiknya jangan pakai tabungan ${formatMoney(balances.savings)} untuk ini — tunggu pemasukan berikutnya atau cari yang lebih murah.`;
 }
 
 function buildPastDeadlineRejectionMessage(pastDeadlineIso: string, todayIso: string): string {
@@ -2099,6 +2170,14 @@ function tryRunInstantFastPath(
     return { reply: dateAnswer, actions: [] };
   }
 
+  // 0c. Instant affordability check (< 10ms): "beli tiket 50k aman ga?",
+  // "kalo gw besok beli X 50k aman ga" — dijawab langsung dari saldo kas
+  // likuid supaya tidak perlu menunggu Gemini.
+  const affordAnswer = tryAnswerAffordabilityQuestion(normalizedShort, working);
+  if (affordAnswer) {
+    return { reply: affordAnswer, actions: [] };
+  }
+
   // 1. Instant Read-Only Live Finance Lookups (< 10ms, real live state)
   if (
     /^(?:(?:cek|lihat|tampilkan|info|berapa)\s+)?(?:total\s+|semua\s+|sisa\s+)?saldo(?:\s+(?:semua\s+)?akun|\s+saya|\s+ku|\s+sekarang|\s+berapa)?$/i.test(
@@ -2108,16 +2187,12 @@ function tryRunInstantFastPath(
       normalizedShort
     )
   ) {
-    const totalSaldo = working.accountsWithBalance.reduce((s, a) => s + a.currentBalance, 0);
-    const cashTotal = working.accountsWithBalance
-      .filter((a) => a.type === 'Cash')
-      .reduce((s, a) => s + a.currentBalance, 0);
-    const digitalTotal = totalSaldo - cashTotal;
+    const balances = computeLiquidBalances(working.accountsWithBalance);
     const accLines = working.accountsWithBalance
       .map((a) => `- ${a.name}: ${formatMoney(a.currentBalance)}`)
       .join('\n');
     return {
-      reply: `Total sisa saldomu sekarang: ${formatMoney(totalSaldo)} (Tunai: ${formatMoney(cashTotal)}, Saldo Digital: ${formatMoney(digitalTotal)}).\n\nRincian akun:\n${accLines || '- Cash: Rp0'}`,
+      reply: `Saldo kas likuidmu sekarang: ${formatMoney(balances.liquid)} (Tunai: ${formatMoney(balances.cash)}, Saldo Digital: ${formatMoney(balances.digital)}). Tabungan: ${formatMoney(balances.savings)}.\n\nRincian akun:\n${accLines || '- Cash: Rp0'}`,
       actions: [],
     };
   }
@@ -2608,25 +2683,23 @@ export async function sendFinanceAssistantMessage(params: {
   // habis, layanan AI sibuk/error, atau AI tidak menjawab dalam batas
   // waktu — supaya pengguna selalu dapat balasan, bukan error mentah.
   // Saldo dihitung dari akun (bukan dari properti handle yang tidak ada).
+  // Kalau pertanyaannya soal aman/tidak beli sesuatu, jawab langsung
+  // pakai penilai lokal — jangan cuma menampilkan saldo.
   const buildLocalFallback = (intro: string, outro: string) => {
-    const cashTotal = working.accountsWithBalance
-      .filter((a) => a.type === 'Cash')
-      .reduce((s, a) => s + a.currentBalance, 0);
-    const totalSaldo = working.accountsWithBalance.reduce(
-      (s, a) => s + a.currentBalance,
-      0
+    const balances = computeLiquidBalances(working.accountsWithBalance);
+    const affordAnswer = tryAnswerAffordabilityQuestion(
+      trimmed.toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim(),
+      working
     );
-    const digitalTotal = totalSaldo - cashTotal;
-    const fallbackReply = [
-      intro,
-      '',
-      `Saldo kas likuid saat ini ${formatMoney(totalSaldo)} (Uang Tunai ${formatMoney(cashTotal)} + Saldo Digital ${formatMoney(digitalTotal)}).`,
-      finance.transactions.length > 0
-        ? `Total transaksi tercatat: ${finance.transactions.length}.`
-        : 'Belum ada transaksi tercatat.',
-      '',
-      outro,
-    ].join('\n');
+    const bodyLines: string[] = affordAnswer
+      ? [affordAnswer]
+      : [
+          `Saldo kas likuid saat ini ${formatMoney(balances.liquid)} (Uang Tunai ${formatMoney(balances.cash)} + Saldo Digital ${formatMoney(balances.digital)}). Tabungan: ${formatMoney(balances.savings)}.`,
+          finance.transactions.length > 0
+            ? `Total transaksi tercatat: ${finance.transactions.length}.`
+            : 'Belum ada transaksi tercatat.',
+        ];
+    const fallbackReply = [intro, '', ...bodyLines, '', outro].join('\n');
     const nextHistory: GeminiContent[] = [
       ...history.slice(-10),
       { role: 'user', parts: [{ text: trimmed }] },
