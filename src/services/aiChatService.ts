@@ -2679,26 +2679,18 @@ export async function sendFinanceAssistantMessage(params: {
 
   const actionBadges: string[] = [];
 
-  // Balasan lokal dari data perangkat (tanpa Gemini): dipakai saat kuota
-  // habis, layanan AI sibuk/error, atau AI tidak menjawab dalam batas
-  // waktu — supaya pengguna selalu dapat balasan, bukan error mentah.
-  // Saldo dihitung dari akun (bukan dari properti handle yang tidak ada).
-  // Kalau pertanyaannya soal aman/tidak beli sesuatu, jawab langsung
-  // pakai penilai lokal — jangan cuma menampilkan saldo.
-  const buildLocalFallback = (intro: string, outro: string) => {
-    const balances = computeLiquidBalances(working.accountsWithBalance);
+  // Fallback JUJUR saat Gemini benar-benar tidak bisa dihubungi: katakan
+  // sejujurnya dan sarankan coba lagi. JANGAN pura-pura menjawab pertanyaan
+  // umum dengan data lokal (mis. menampilkan saldo) — itu bukan jawaban
+  // atas pertanyaan pengguna. Satu-satunya jawaban lokal yang boleh
+  // dipakai di sini adalah penilai "aman beli X?" yang memang dihitung
+  // dari data pengguna dan benar-benar menjawab pertanyaannya.
+  const buildHonestFallback = (intro: string, outro: string) => {
     const affordAnswer = tryAnswerAffordabilityQuestion(
       trimmed.toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim(),
       working
     );
-    const bodyLines: string[] = affordAnswer
-      ? [affordAnswer]
-      : [
-          `Saldo kas likuid saat ini ${formatMoney(balances.liquid)} (Uang Tunai ${formatMoney(balances.cash)} + Saldo Digital ${formatMoney(balances.digital)}). Tabungan: ${formatMoney(balances.savings)}.`,
-          finance.transactions.length > 0
-            ? `Total transaksi tercatat: ${finance.transactions.length}.`
-            : 'Belum ada transaksi tercatat.',
-        ];
+    const bodyLines: string[] = affordAnswer ? [affordAnswer] : [];
     const fallbackReply = [intro, '', ...bodyLines, '', outro].join('\n');
     const nextHistory: GeminiContent[] = [
       ...history.slice(-10),
@@ -2713,41 +2705,69 @@ export async function sendFinanceAssistantMessage(params: {
     };
   };
 
-  // Batas waktu balasan: AI diberi 2,5 detik untuk mulai menjawab. Kalau
-  // lewat, batalkan dan jawab pakai data lokal — supaya balasan pertama
-  // selalu muncul dalam ~3 detik, bukan menunggu 7–12 detik lalu error.
-  const AI_REPLY_TIMEOUT_MS = 2500;
-  const abortController = new AbortController();
-  const replyTimeout = setTimeout(() => abortController.abort(), AI_REPLY_TIMEOUT_MS);
+  // Batas waktu balasan: serverless Vercel (cold start) + Gemini butuh
+  // waktu lebih lama dari 2,5 detik — timeout segitu membuat Gemini hampir
+  // tidak pernah sempat menjawab dan AI selalu jatuh ke fallback. Timeout
+  // 15 detik di sini memberi Gemini kesempatan nyata untuk menjawab.
+  // Pengguna tetap melihat indikator "Memproses permintaan..." dan jawaban
+  // streaming muncul begitu token pertama tiba, jadi tidak terasa diam.
+  // Kalau percobaan pertama gagal (timeout / jaringan / 5xx / 429),
+  // coba sekali lagi sebelum menyerah.
+  const AI_REPLY_TIMEOUT_MS = 15000;
+  const AI_MAX_ATTEMPTS = 2;
+
+  async function callChatApi(): Promise<Response> {
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= AI_MAX_ATTEMPTS; attempt += 1) {
+      const abortController = new AbortController();
+      const replyTimeout = setTimeout(() => abortController.abort(), AI_REPLY_TIMEOUT_MS);
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: workingHistory,
+            financialContext: buildFinancialContextSnapshot(finance),
+            todayIso,
+            stream: Boolean(onStreamText),
+          }),
+          signal: abortController.signal,
+        });
+        clearTimeout(replyTimeout);
+        if (res.ok) return res;
+        // 429 / 5xx: coba sekali lagi sebelum menyerah.
+        const retryable =
+          res.status === 429 || [500, 502, 503, 504].includes(res.status);
+        if (!retryable || attempt >= AI_MAX_ATTEMPTS) return res;
+        lastError = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        clearTimeout(replyTimeout);
+        lastError = err;
+        if (attempt >= AI_MAX_ATTEMPTS) throw err;
+      }
+      // Jeda singkat sebelum percobaan ulang.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw lastError ?? new Error('Gagal menghubungi AI.');
+  }
+
   let response: Response;
   try {
-    response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: workingHistory,
-        financialContext: buildFinancialContextSnapshot(finance),
-        todayIso,
-        stream: Boolean(onStreamText),
-      }),
-      signal: abortController.signal,
-    });
+    response = await callChatApi();
   } catch (err) {
-    clearTimeout(replyTimeout);
     if (err instanceof DOMException && err.name === 'AbortError') {
-      return buildLocalFallback(
-        'AI-nya lagi lambat, jadi aku jawab pakai data lokalmu dulu ya.',
-        'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
+      return buildHonestFallback(
+        'Maaf, AI belum sempat menjawab — servernya butuh waktu lebih lama dari biasanya.',
+        'Coba tanya lagi ya, biasanya percobaan kedua langsung dijawab.'
       );
     }
     // Gagal jaringan / server tidak merespons sama sekali: jangan lempar
-    // error mentah ke pengguna — balas pakai data lokal seperti timeout.
-    return buildLocalFallback(
-      'Koneksi ke AI sedang bermasalah, jadi aku jawab pakai data lokalmu dulu ya.',
-      'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
+    // error mentah ke pengguna dan jangan pura-pura menjawab.
+    return buildHonestFallback(
+      'Maaf, koneksi ke AI sedang bermasalah, jadi pertanyaanmu belum bisa dijawab.',
+      'Coba tanya lagi sebentar lagi ya.'
     );
   }
-  clearTimeout(replyTimeout);
 
   if (!response.ok) {
     let errMessage = `HTTP ${response.status}`;
@@ -2770,19 +2790,18 @@ export async function sendFinanceAssistantMessage(params: {
       const textBody = await response.text().catch(() => '');
       if (textBody) errMessage = `[HTTP ${response.status}] ${textBody.slice(0, 240)}`;
     }
-    // Kuota/token Gemini habis: jangan lempar error mentah. Balas dengan
-    // ringkasan lokal dari data user + penjelasan kuota, agar chat tetap
-    // berguna tanpa Gemini.
+    // Kuota/token Gemini habis: beri pesan yang jujur, jangan ganti
+    // pertanyaan pengguna dengan ringkasan lokal.
     if (isQuota) {
-      return buildLocalFallback(
-        'Kuota/token Google AI (Gemini) sedang habis, jadi aku jawab pakai data lokalmu dulu ya.',
+      return buildHonestFallback(
+        'Kuota/token Google AI (Gemini) sedang habis, jadi pertanyaanmu belum bisa dijawab AI.',
         'Coba lagi setelah kuota direset, atau ganti API key di Vercel.'
       );
     }
     if (isTransient) {
-      return buildLocalFallback(
-        'Layanan AI (Gemini) sedang sibuk, jadi aku jawab pakai data lokalmu dulu ya.',
-        'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
+      return buildHonestFallback(
+        'Layanan AI (Gemini) sedang sibuk, jadi pertanyaanmu belum bisa dijawab.',
+        'Coba tanya lagi sebentar lagi ya.'
       );
     }
     throw new Error(errMessage);
@@ -2855,12 +2874,12 @@ export async function sendFinanceAssistantMessage(params: {
       }
     } catch (err) {
       // Error di tengah streaming (mis. Gemini 503 saat menjawab):
-      // balas lokal yang ramah, bukan error mentah.
+      // beri pesan jujur, bukan pura-pura menjawab dengan data lokal.
       const msg = err instanceof Error ? err.message : '';
       if (/\[HTTP\s+(500|502|503|504)\]/.test(msg)) {
-        return buildLocalFallback(
-          'Layanan AI (Gemini) sedang sibuk, jadi aku jawab pakai data lokalmu dulu ya.',
-          'Coba tanya lagi sebentar lagi kalau mau jawaban AI.'
+        return buildHonestFallback(
+          'Layanan AI (Gemini) sedang sibuk, jadi pertanyaanmu belum bisa dijawab.',
+          'Coba tanya lagi sebentar lagi ya.'
         );
       }
       throw err;
