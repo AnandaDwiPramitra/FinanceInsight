@@ -784,6 +784,11 @@ export function computePeriodBudgets(
   //   (kopi/roti/wafer, bioskop, turnamen, parkir nongkrong).
   // - Hiburan tidak lagi punya baris sendiri: isinya sudah termasuk di
   //   Jajan (bioskop & turnamen sifatnya Keinginan).
+  // - Harian lain = SISA jatah fleksibel bulanan: semua kebutuhan lain
+  //   (skincare, kuota, kesehatan, pendidikan, dan kategori apa pun yang
+  //   bukan Makan/Transportasi), dihitung sebagai sisa setelah Makan,
+  //   Transportasi, dan Jajan — supaya total rincian SELALU pas dengan uang
+  //   fleksibel, tanpa selisih pembulatan.
   // Tiap baris dari rata-rata bulanannya, diskalakan supaya jumlahnya pas
   // dengan uang fleksibel bulan itu; frekuensi (±Nx/bulan) adalah rentang
   // hari kunjungan per bulan, bukan jumlah baris. Kalau belum ada riwayat,
@@ -794,33 +799,36 @@ export function computePeriodBudgets(
     return { min: rs.reduce((s, r) => s + r.min, 0), max: rs.reduce((s, r) => s + r.max, 0) };
   };
   const { needsAvg, wantsAvg, needsVisits, wantsVisits } = history;
+  // Semua kebutuhan di luar Makan & Transportasi (kategori apa pun).
+  const otherNeeds = Object.entries(needsAvg).reduce(
+    (s, [cat, v]) => s + (cat === 'Makanan & Minuman' || cat === 'Transportasi' ? 0 : v),
+    0
+  );
+  const otherNeedsVisits = combineVisits(
+    ...Object.entries(needsVisits)
+      .filter(([cat]) => cat !== 'Makanan & Minuman' && cat !== 'Transportasi')
+      .map(([, r]) => r)
+  );
   const historyRows = [
     { label: 'Makan & Minuman', value: needsAvg['Makanan & Minuman'] || 0, visits: needsVisits['Makanan & Minuman'] || null },
     { label: 'Transportasi', value: needsAvg['Transportasi'] || 0, visits: needsVisits['Transportasi'] || null },
     { label: 'Jajan', value: wantsAvg || 0, visits: wantsVisits },
-    {
-      label: 'Harian lain',
-      value:
-        (needsAvg['Skincare'] || 0) +
-        (needsAvg['Internet'] || 0) +
-        (needsAvg['Kebutuhan Harian'] || 0),
-      visits: combineVisits(
-        needsVisits['Skincare'],
-        needsVisits['Internet'],
-        needsVisits['Kebutuhan Harian']
-      ),
-    },
+    { label: 'Harian lain', value: otherNeeds, visits: otherNeedsVisits },
   ];
   const historyTotal = historyRows.reduce((s, r) => s + r.value, 0);
   let monthlyBreakdown: MonthlyBreakdownItem[];
   if (historyTotal > 0 && flex > 0) {
     const scale = flex / historyTotal;
-    monthlyBreakdown = historyRows.map((r) => ({
+    const scaled = historyRows.map((r) => ({
       label: r.label,
       monthly: roundRupiah(r.value * scale),
       usual: roundRupiah(r.value),
       visits: r.visits,
     }));
+    // Harian lain = sisa: total rincian selalu pas dengan uang fleksibel.
+    const firstThree = scaled.slice(0, 3).reduce((s, r) => s + r.monthly, 0);
+    scaled[3].monthly = Math.max(0, flex - firstThree);
+    monthlyBreakdown = scaled;
   } else {
     const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
     monthlyBreakdown = dailyShares.map((x) => ({
