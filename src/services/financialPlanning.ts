@@ -58,6 +58,8 @@ export interface IncomeProjection {
   weekly: number;
   monthly: number;
   yearly: number;
+  routineDaily: number;
+  routineWeekly: number;
   routineMonthly: number;
   nonRoutineMonthly: number;
   routineYearly: number;
@@ -137,6 +139,11 @@ export function projectIncome(sources: IncomeSource[]): IncomeProjection {
     weekly: roundRupiah((monthly * 12) / 52),
     monthly,
     yearly,
+    // Kartu proyeksi di tab Pendapatan memakai angka RUTIN saja — itulah
+    // uang yang bisa diandalkan untuk anggaran. Pemasukan tidak rutin tidak
+    // ikut, supaya tidak tercampur dengan angka aktual bulan ini.
+    routineDaily: roundRupiah((routineMonthly * 12) / 365),
+    routineWeekly: roundRupiah((routineMonthly * 12) / 52),
     routineMonthly,
     nonRoutineMonthly,
     routineYearly: routineMonthly * 12,
@@ -331,6 +338,7 @@ export function averageMonthlyWants(
 }
 
 // Perkiraan pengeluaran wajib bulanan dari riwayat tagihan + internet.
+// Dipakai tab Anggaran sebagai "Kewajiban" (tagihan tetap yang harus dibayar).
 export function estimateMandatoryMonthly(
   transactions: Transaction[],
   monthsBack = 3,
@@ -340,6 +348,23 @@ export function estimateMandatoryMonthly(
   let sum = 0;
   for (const c of MANDATORY_BILL_CATEGORIES) sum += avg[c] || 0;
   return sum;
+}
+
+// Perkiraan SELURUH kebutuhan esensial bulanan dari riwayat: jumlah
+// rata-rata semua belanja Kebutuhan dari kategori apa pun (makan, transport,
+// tagihan, internet, skincare, kesehatan, pendidikan, ...). Dipakai tab Dana
+// Darurat sebagai "Pengeluaran wajib" — target dana darurat harus menutup
+// biaya hidup, bukan cuma tagihan. Jajan (Keinginan), transfer, dan setor
+// tabungan TIDAK ikut, jadi tidak ada penghitungan ganda. Kalau tidak ada
+// riwayat, hasilnya 0 — pemanggil harus menampilkan catatan, bukan angka
+// asumsi.
+export function estimateEssentialMonthly(
+  transactions: Transaction[],
+  monthsBack = 3,
+  referenceDate: Date = new Date()
+): number {
+  const needsAvg = averageMonthlyNeedsByCategory(transactions, monthsBack, referenceDate);
+  return Object.values(needsAvg).reduce((s, v) => s + v, 0);
 }
 
 /**
@@ -693,6 +718,8 @@ export function planEmergencyFund(
 
 // Saran kontribusi bulanan: kejar target dalam N bulan tanpa melebihi
 // 20% dari sisa uang setelah kewajiban (jangan korbankan kebutuhan pokok).
+// Kalau sisa uang setelah kewajiban 0 atau negatif, sarannya 0 — jangan
+// menyarankan nominal yang tidak mampu dibayar pengguna.
 export function suggestEmergencyContribution(
   remaining: number,
   monthsToFinish: number,
@@ -701,8 +728,40 @@ export function suggestEmergencyContribution(
   if (remaining <= 0) return 0;
   const perMonth = Math.ceil(remaining / Math.max(1, monthsToFinish));
   const cap = Math.floor(Math.max(0, moneyAfterObligations) * 0.2);
-  if (cap <= 0) return perMonth;
+  if (cap <= 0) return 0;
   return Math.min(perMonth, cap);
+}
+
+// Saran penyesuaian yang realistis saat total anggaran melebihi pendapatan.
+// Kebutuhan wajib TIDAK PERNAH disarankan untuk dipangkas (sesuai prioritas
+// 1 dan tabungan/dana darurat yang dilindungi). Urutannya: turunkan target
+// tabungan dulu (paling besar dan paling fleksibel); kalau tidak cukup,
+// tunda kontribusi dana darurat + turunkan tabungan; kalau kebutuhan wajib
+// saja sudah melebihi pendapatan, sarankan tambahan pemasukan dengan jujur.
+// Ini SARAN untuk dipilih pengguna — bukan pemangkasan otomatis.
+export function overBudgetSuggestions(
+  categories: { id: string; amount: number }[],
+  income: number
+): string[] {
+  const total = categories.reduce((s, c) => s + c.amount, 0);
+  const overBy = total - income;
+  if (overBy <= 0 || income <= 0) return [];
+  const savings = categories.find((c) => c.id === 'tabungan')?.amount ?? 0;
+  const ef = categories.find((c) => c.id === 'dana-darurat')?.amount ?? 0;
+  const fmt = (n: number) => n.toLocaleString('id-ID');
+  if (savings >= overBy) {
+    return [
+      `Turunkan target tabungan menjadi Rp${fmt(savings - overBy)}/bulan (dari Rp${fmt(savings)}).`,
+    ];
+  }
+  if (savings + ef >= overBy) {
+    return [
+      `Tunda kontribusi dana darurat Rp${fmt(ef)}/bulan dan turunkan target tabungan menjadi Rp${fmt(savings + ef - overBy)}/bulan.`,
+    ];
+  }
+  return [
+    `Kebutuhan wajib saja sudah melebihi pendapatan sebesar Rp${fmt(overBy - savings - ef)} — perlu tambahan pemasukan.`,
+  ];
 }
 
 // ---------------------------------------------------------------------------
