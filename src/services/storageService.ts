@@ -287,7 +287,10 @@ export function removeGeminiApiKey(): void {
 
 export function getStoredTheme(): 'light' | 'dark' {
   const val = localStorage.getItem(KEYS.THEME);
-  return val === 'light' ? 'light' : 'dark';
+  // Default TERANG: perangkat baru (belum pernah memilih) memakai tema
+  // terang, bukan mengikuti dark mode HP. Pilihan dark yang disimpan
+  // pengguna tetap dihormati.
+  return val === 'dark' ? 'dark' : 'light';
 }
 
 export function saveStoredTheme(theme: 'light' | 'dark'): void {

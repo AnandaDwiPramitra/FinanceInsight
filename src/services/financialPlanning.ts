@@ -6,6 +6,8 @@
 // tetap: alokasi menyesuaikan pendapatan, kewajiban, tanggungan, dan riwayat
 // pengeluaran pengguna.
 import type { Transaction } from '../types/finance';
+import { isSavingsTransaction } from '../utils/calculations';
+import { classifyAccountKind } from '../utils/forecast';
 
 export type IncomeFrequency =
   | 'daily'
@@ -192,6 +194,40 @@ export function estimateMandatoryMonthly(
   return sum;
 }
 
+/**
+ * Deteksi setoran tabungan bulanan dari riwayat transaksi (median 3 bulan
+ * terakhir). Hanya sisi MASUK ke rekening tabungan yang dihitung — pasangan
+ * keluar dari Cash di bulan yang sama tidak dihitung supaya tidak saling
+ * meniadakan (satu setoran 300rb tercatat sebagai 2 baris: Cash keluar 300rb
+ * + SeaBank masuk 300rb; yang dihitung hanya yang masuk ke SeaBank).
+ * Penarikan dari tabungan (masuk ke Cash) tidak ikut dihitung.
+ */
+export function detectMonthlySavings(
+  transactions: Transaction[],
+  monthsBack = 3,
+  referenceDate: Date = new Date()
+): number {
+  const monthly = new Map<string, number>();
+  const asOfMonth = referenceDate.toISOString().slice(0, 7);
+  for (const t of transactions) {
+    if (!isSavingsTransaction(t)) continue;
+    const masuk = Number(t.masuk) || 0;
+    if (masuk <= 0) continue;
+    if (classifyAccountKind(t.akun) !== 'savings') continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t.tanggal)) continue;
+    const m = t.tanggal.slice(0, 7);
+    if (m > asOfMonth) continue;
+    monthly.set(m, (monthly.get(m) || 0) + masuk);
+  }
+  const months = [...monthly.keys()].sort().slice(-monthsBack);
+  if (months.length === 0) return 0;
+  const values = months.map((m) => monthly.get(m) || 0).sort((a, b) => a - b);
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 === 1
+    ? values[mid]
+    : Math.round((values[mid - 1] + values[mid]) / 2);
+}
+
 // ---------------------------------------------------------------------------
 // Smart Budget Planner — 12 kategori
 // ---------------------------------------------------------------------------
@@ -335,13 +371,17 @@ export function recommendBudgetAllocation(
   let total = totalOf(categories);
   const reducedCategories: string[] = [];
 
-  // Kalau total melebihi pendapatan rutin: turunkan kategori fleksibel
-  // (prioritas 3 dulu, lalu 2), jangan sentuh kebutuhan wajib (prioritas 1).
+  // Tabungan dan dana darurat TIDAK BOLEH disentuh sama sekali — bukan cuma
+  // kebutuhan wajib (prioritas 1). Kalau total masih melebihi pendapatan
+  // setelah semua kategori fleksibel dipangkas, laporkan over-budget dengan
+  // jujur, jangan korbankan tabungan.
+  const PROTECTED_IDS = new Set(['tabungan', 'dana-darurat']);
   if (income > 0 && total > income) {
     for (const prio of [3, 2] as const) {
       for (const c of categories) {
         if (total <= income) break;
         if (c.priority !== prio || c.amount <= 0) continue;
+        if (PROTECTED_IDS.has(c.id)) continue;
         const cut = Math.min(c.amount, total - income);
         c.amount -= cut;
         total -= cut;
@@ -369,7 +409,7 @@ export function recommendBudgetAllocation(
   } else if (overBudget) {
     notes.push(
       `Total anggaran masih melebihi pendapatan rutin sebesar ${overBy.toLocaleString('id-ID')}. ` +
-        'Kebutuhan wajib tidak diturunkan; sesuaikan kategori fleksibel atau naikkan pendapatan.'
+        'Kebutuhan wajib, tabungan, dan dana darurat tidak diturunkan; sesuaikan kategori fleksibel atau naikkan pendapatan.'
     );
   }
   if (reducedCategories.length > 0) {
