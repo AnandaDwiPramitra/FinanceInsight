@@ -337,6 +337,87 @@ export function averageMonthlyWants(
   };
 }
 
+// Rata-rata bulanan per kategori HANYA untuk belanja Keinginan (cermin
+// averageMonthlyNeedsByCategory) — dipakai untuk menentukan prioritas dan
+// lantai kebutuhan tiap kategori di tabel Rencana Anggaran.
+export function averageMonthlyWantsByCategory(
+  transactions: Transaction[],
+  monthsBack: number,
+  referenceDate: Date = new Date()
+): Record<string, number> {
+  const refYear = referenceDate.getFullYear();
+  const refMonth = referenceDate.getMonth();
+  const totals: Record<string, number> = {};
+  const monthsSeen = new Set<string>();
+  for (const tx of transactions) {
+    if (tx.tipe !== 'Pengeluaran') continue;
+    if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (!isWantsRow(tx)) continue;
+    if (!tx.tanggal || tx.tanggal.length < 7) continue;
+    const y = Number(tx.tanggal.slice(0, 4));
+    const m = Number(tx.tanggal.slice(5, 7)) - 1;
+    const diff = (refYear - y) * 12 + (refMonth - m);
+    if (diff < 1 || diff > monthsBack) continue;
+    monthsSeen.add(`${y}-${m}`);
+    const amt = Number(tx.keluar) || 0;
+    if (amt <= 0) continue;
+    const cat = canonicalCategoryName(tx.kategori);
+    totals[cat] = (totals[cat] || 0) + amt;
+  }
+  const divisor = Math.max(1, monthsSeen.size);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(totals)) out[k] = roundRupiah(v / divisor);
+  return out;
+}
+
+// Definisi kategori perencanaan yang DIBANGUN DARI RIWAYAT TRANSAKSI
+// pengguna, bukan dari daftar template tetap. id = nama kategori transaksi
+// (sudah dinormalisasi), jadi "Terapkan sebagai batas anggaran" tidak perlu
+// pemetaan nama lagi. Prioritas dari sifat belanjanya: murni Kebutuhan -> 1
+// (Wajib), campuran -> 2, murni Keinginan -> 3. needsFloor = bagian
+// Kebutuhan — tidak pernah dipangkas saat total melebihi pendapatan.
+export interface PlanningCategoryDef {
+  id: string;
+  label: string;
+  priority: 1 | 2 | 3;
+  fromHistory?: boolean;
+  historyAmount?: number;
+  needsFloor?: number;
+}
+
+export function planningCategoryDefsFromHistory(
+  needsAvg: Record<string, number>,
+  wantsAvg: Record<string, number>
+): PlanningCategoryDef[] {
+  const merged = new Map<string, { n: number; w: number }>();
+  const add = (rec: Record<string, number> | undefined, isNeeds: boolean) => {
+    for (const [k, v] of Object.entries(rec || {})) {
+      const canon = canonicalCategoryName(k);
+      const e = merged.get(canon) || { n: 0, w: 0 };
+      if (isNeeds) e.n += v || 0;
+      else e.w += v || 0;
+      merged.set(canon, e);
+    }
+  };
+  add(needsAvg, true);
+  add(wantsAvg, false);
+  const defs: PlanningCategoryDef[] = [];
+  for (const [label, { n, w }] of merged) {
+    const total = n + w;
+    if (total <= 0) continue;
+    defs.push({
+      id: label,
+      label,
+      priority: w <= 0 ? 1 : n <= 0 ? 3 : 2,
+      fromHistory: true,
+      historyAmount: total,
+      needsFloor: n,
+    });
+  }
+  defs.sort((a, b) => a.priority - b.priority || (b.historyAmount || 0) - (a.historyAmount || 0));
+  return defs;
+}
+
 // Perkiraan pengeluaran wajib bulanan dari riwayat tagihan + internet.
 // Dipakai tab Anggaran sebagai "Kewajiban" (tagihan tetap yang harus dibayar).
 export function estimateMandatoryMonthly(
@@ -465,6 +546,10 @@ export interface BudgetRecommendationInput {
   emergencyMonthlyContribution: number; // kontribusi dana darurat per bulan (0 bila tidak ada)
   historyAvg: Record<string, number>; // rata-rata bulanan per kategori transaksi
   monthsOfHistory: number; // 0 bila belum ada riwayat
+  // Kalau diisi (dari planningCategoryDefsFromHistory), tabel dibangun dari
+  // kategori transaksi pengguna sendiri. Kalau kosong, pakai template tetap
+  // (untuk pengguna baru tanpa riwayat).
+  categoryDefs?: PlanningCategoryDef[];
 }
 
 export interface BudgetRecommendation {
@@ -506,7 +591,16 @@ export function recommendBudgetAllocation(
 
   const depBump = Math.min(0.12, dependents * 0.03); // tiap tanggungan +3% kebutuhan, maks +12%
 
+  // Daftar kategori yang dipakai: dari riwayat pengguna kalau diberikan,
+  // kalau tidak template tetap (pengguna baru tanpa riwayat).
+  const defs: PlanningCategoryDef[] = input.categoryDefs ?? PLANNING_CATEGORY_DEFS;
+  const defById = new Map(defs.map((d) => [d.id, d]));
+
   const get = (id: string): number => {
+    // Kategori dari riwayat: jumlahnya = rata-rata bulanan kategori itu
+    // sendiri, tanpa rumus perkiraan apa pun.
+    const def = defById.get(id);
+    if (def?.fromHistory) return def.historyAmount || 0;
     switch (id) {
       case 'kebutuhan-pokok': {
         const h = history['Kebutuhan Harian'] || 0;
@@ -561,13 +655,30 @@ export function recommendBudgetAllocation(
     }
   };
 
-  let categories: PlanningCategory[] = PLANNING_CATEGORY_DEFS.map((d) => ({
+  let categories: PlanningCategory[] = defs.map((d) => ({
     id: d.id,
     label: d.label,
     amount: roundToThousand(get(d.id)),
     priority: d.priority,
     isCustom: false,
   }));
+
+  // Tabungan + Dana Darurat selalu ada sebagai baris khusus (bukan kategori
+  // belanja), di akhir daftar — kalau belum ada di defs, tambahkan.
+  for (const special of [
+    { id: 'tabungan', label: 'Tabungan' },
+    { id: 'dana-darurat', label: 'Dana Darurat' },
+  ] as const) {
+    if (!categories.some((c) => c.id === special.id)) {
+      categories.push({
+        id: special.id,
+        label: special.label,
+        amount: roundToThousand(get(special.id)),
+        priority: 1,
+        isCustom: false,
+      });
+    }
+  }
 
   const totalOf = (cats: PlanningCategory[]) => cats.reduce((s, c) => s + c.amount, 0);
   let total = totalOf(categories);
@@ -584,7 +695,13 @@ export function recommendBudgetAllocation(
         if (total <= income) break;
         if (c.priority !== prio || c.amount <= 0) continue;
         if (PROTECTED_IDS.has(c.id)) continue;
-        const cut = Math.min(c.amount, total - income);
+        // Lantai kebutuhan: bagian Kebutuhan sebuah kategori tidak pernah
+        // dipangkas — hanya bagian Keinginannya yang boleh turun (untuk
+        // kategori template, lantainya 0 seperti sebelumnya).
+        const floor = defById.get(c.id)?.needsFloor || 0;
+        const cuttable = Math.max(0, c.amount - floor);
+        const cut = Math.min(cuttable, total - income);
+        if (cut <= 0) continue;
         c.amount -= cut;
         total -= cut;
         if (!reducedCategories.includes(c.label)) reducedCategories.push(c.label);
@@ -631,7 +748,8 @@ export function recommendBudgetAllocation(
     `Pendapatan Rp${income.toLocaleString('id-ID')}/bulan` +
     ` · kewajiban Rp${mandatory.toLocaleString('id-ID')}/bulan` +
     ` · ${dependents} tanggungan` +
-    (hasHistory ? ` · riwayat ${input.monthsOfHistory} bulan.` : ' · tanpa riwayat.');
+    (hasHistory ? ` · riwayat ${input.monthsOfHistory} bulan.` : ' · tanpa riwayat.') +
+    (input.categoryDefs ? ' Kategori dari riwayat transaksimu.' : '');
 
   return {
     categories,
@@ -1022,20 +1140,27 @@ export function compareBudgetVsActual(
   warnAt = 75,
   almostAt = 90
 ): BudgetActualRow[] {
-  const actualByCat: Record<string, number> = {};
+  // Realisasi dikumpulkan dua arah: per nama kategori mentah (untuk batas
+  // yang kuncinya nama kategori asli — rencana baru dari riwayat) DAN per
+  // pos anggaran rollup (Skincare -> Kebutuhan Harian, Internet -> Tagihan —
+  // untuk batas lama dari template). Baris memakai yang terbesar dari
+  // keduanya, supaya tidak ada yang terlewat dan tidak ada yang dihitung
+  // ganda (rollup sudah mencakup mentahnya).
+  const rawActualByCat: Record<string, number> = {};
+  const rolledActualByCat: Record<string, number> = {};
   for (const tx of transactions) {
     if (tx.tipe !== 'Pengeluaran') continue;
     if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
     if (!tx.tanggal || tx.tanggal.slice(0, 7) !== periodKey) continue;
     const amt = Number(tx.keluar) || 0;
     if (amt <= 0) continue;
-    // Realisasi dikumpulkan per POS ANGGARAN, bukan per nama kategori mentah
-    // (Skincare -> Kebutuhan Harian, Internet -> Tagihan).
+    const cat = canonicalCategoryName(tx.kategori);
+    rawActualByCat[cat] = (rawActualByCat[cat] || 0) + amt;
     const bucket = budgetCategoryOf(tx.kategori);
-    actualByCat[bucket] = (actualByCat[bucket] || 0) + amt;
+    rolledActualByCat[bucket] = (rolledActualByCat[bucket] || 0) + amt;
   }
   return limits.map((l) => {
-    const actual = actualByCat[l.category] || 0;
+    const actual = Math.max(rawActualByCat[l.category] || 0, rolledActualByCat[l.category] || 0);
     const limit = Math.max(0, l.monthlyLimit);
     const percent = limit > 0 ? Math.round((actual / limit) * 100) : actual > 0 ? 100 : 0;
     const status: BudgetActualRow['status'] =
