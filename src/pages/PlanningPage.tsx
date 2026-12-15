@@ -91,7 +91,7 @@ export const PlanningPage: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const userId = user?.id ?? 'anonymous';
-  const { transactions, budgets, setBudgetLimit, availablePeriods } = finance;
+  const { transactions, budgets, setBudgetLimit, availablePeriods, cashBalance, digitalBalance, seaBankBalance } = finance;
 
   const [tab, setTab] = useState<TabId>('anggaran');
   const now = useMemo(() => new Date(), []);
@@ -531,9 +531,12 @@ export const PlanningPage: React.FC = () => {
       effectiveEmergencyContribution
   );
   const periodBudgets = useMemo(
-    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1),
-    [flexibleMonthly, periodYear, periodMonthNum]
+    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, historyAvg),
+    [flexibleMonthly, periodYear, periodMonthNum, historyAvg]
   );
+  // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank).
+  const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
+  const spendableLiquid = Math.max(0, cashBalance) + spendableDigital;
 
   return (
     <div className="space-y-4">
@@ -720,7 +723,16 @@ export const PlanningPage: React.FC = () => {
                 <thead>
                   <tr className="text-left text-xs text-zinc-500">
                     <th className="py-2 pr-2 font-medium">Kategori</th>
-                    <th className="py-2 pr-2 font-medium">Prioritas</th>
+                    <th className="py-2 pr-2 font-medium">
+                      <span className="inline-flex items-center gap-1">
+                        Prioritas
+                        <InfoHelp
+                          label="Tentang prioritas"
+                          title="Prioritas"
+                          text="1 Wajib tidak pernah dipangkas, 3 Fleksibel dipangkas duluan. Tabungan dan dana darurat selalu Wajib — tidak pernah dipangkas."
+                        />
+                      </span>
+                    </th>
                     <th className="py-2 text-right font-medium">Anggaran</th>
                     <th className="py-2" />
                   </tr>
@@ -1305,6 +1317,15 @@ export const PlanningPage: React.FC = () => {
                 formulaLabel="Hitungan:"
               />
             </p>
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+              Saldo saat ini: Tunai {formatMoney(cashBalance)} + Digital{' '}
+              {formatMoney(spendableDigital)} = <b>{formatMoney(spendableLiquid)}</b>.
+              <InfoHelp
+                label="Tentang saldo saat ini"
+                title="Saldo saat ini"
+                text="Saldo tunai dan digital yang bisa dipakai, di luar tabungan. Uang tabungan (SeaBank) tidak ikut dihitung."
+              />
+            </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#121215]">
                 <div className="flex items-center justify-between gap-2">
@@ -1361,8 +1382,13 @@ export const PlanningPage: React.FC = () => {
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per bulan</p>
               </div>
             </div>
-            <h3 className="mt-4 font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA]">
+            <h3 className="mt-4 flex items-center gap-1.5 font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA]">
               Rincian jatah harian
+              <InfoHelp
+                label="Tentang rincian jatah harian"
+                title="Rincian jatah harian"
+                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir, diskalakan supaya pas dengan uang fleksibel bulan itu. Jajan tidak punya kategori sendiri — sudah termasuk di Makan."
+              />
             </h3>
             <div className="mt-2 space-y-1.5">
               {periodBudgets.dailyBreakdown.map((b) => (
