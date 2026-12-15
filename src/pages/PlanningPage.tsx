@@ -24,6 +24,8 @@ import { useToast } from '../context/ToastContext';
 import { formatMoney } from '../utils/formatMoney';
 import {
   averageMonthlySpendingByCategory,
+  averageMonthlyNeedsByCategory,
+  averageMonthlyWants,
   visitDaysRangeByCategory,
   formatVisitFrequency,
   compareBudgetVsActual,
@@ -150,10 +152,19 @@ export const PlanningPage: React.FC = () => {
     () => averageMonthlySpendingByCategory(transactions, 3, now),
     [transactions, now]
   );
-  const historyVisits = useMemo(
-    () => visitDaysRangeByCategory(transactions, 3, now),
-    [transactions, now]
-  );
+  // Riwayat untuk rincian jatah bulanan: Makan hanya yang Kebutuhan,
+  // Jajan semua yang Keinginan (dari kategori apa pun).
+  const breakdownHistory = useMemo(() => {
+    const needsAvg = averageMonthlyNeedsByCategory(transactions, 3, now);
+    const wants = averageMonthlyWants(transactions, 3, now);
+    const needsVisits = visitDaysRangeByCategory(transactions, 3, now, 'Kebutuhan');
+    return {
+      needsAvg,
+      wantsAvg: wants.amount,
+      needsVisits,
+      wantsVisits: wants.visits,
+    };
+  }, [transactions, now]);
   const suggestedMandatory = useMemo(
     () => estimateMandatoryMonthly(transactions, 3, now),
     [transactions, now]
@@ -537,8 +548,8 @@ export const PlanningPage: React.FC = () => {
       effectiveEmergencyContribution
   );
   const periodBudgets = useMemo(
-    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, historyAvg, undefined, historyVisits),
-    [flexibleMonthly, periodYear, periodMonthNum, historyAvg, historyVisits]
+    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, breakdownHistory),
+    [flexibleMonthly, periodYear, periodMonthNum, breakdownHistory]
   );
   // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank).
   const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
@@ -1393,7 +1404,7 @@ export const PlanningPage: React.FC = () => {
               <InfoHelp
                 label="Tentang rincian jatah bulanan"
                 title="Rincian jatah bulanan"
-                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir. Angka per bulan adalah total kategori itu; belanjanya tetap per sekali beli, bukan dicicil harian."
+                text="Makan hanya belanja Kebutuhan (kantin rutin). Jajan adalah semua belanja Keinginan, dari kategori apa pun. Angka per bulan adalah total kategori itu; belanjanya tetap per sekali beli, bukan dicicil harian."
               />
             </h3>
             <div className="mt-2 space-y-1.5">
@@ -1402,11 +1413,9 @@ export const PlanningPage: React.FC = () => {
                   <span className="text-zinc-600 dark:text-zinc-300">
                     {b.label}
                     <span className="block text-[11px] text-zinc-400">
-                      {b.monthly === 0 && b.label === 'Jajan'
-                        ? 'tidak ada kategori sendiri — sudah termasuk di Makan & Minuman'
-                        : b.usual > 0
-                          ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}`
-                          : 'belum ada riwayat'}
+                      {b.usual > 0
+                        ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}`
+                        : 'belum ada riwayat'}
                     </span>
                   </span>
                   <span className="font-semibold whitespace-nowrap">{formatMoney(b.monthly)}/bulan</span>
