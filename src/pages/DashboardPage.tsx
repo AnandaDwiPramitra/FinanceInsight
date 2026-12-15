@@ -33,6 +33,8 @@ import { useToast } from '../context/ToastContext';
 import { buildFallbackAiAnalysis } from '../services/aiService';
 import { fetchEmergencyFundFromSupabase } from '../services/supabaseService';
 import {
+  estimateEssentialMonthly,
+  estimateMandatoryMonthly,
   planEmergencyFund,
   type EmergencyFundState,
 } from '../services/financialPlanning';
@@ -92,10 +94,19 @@ export const DashboardPage: React.FC = () => {
       cancelled = true;
     };
   }, [userId]);
-  const emergencyPlan = useMemo(
-    () => (emergencyFund ? planEmergencyFund(emergencyFund) : null),
-    [emergencyFund]
-  );
+  const emergencyPlan = useMemo(() => {
+    if (!emergencyFund) return null;
+    // Kewajiban pakai nilai EFEKTIF, sama seperti di halaman Perencanaan:
+    // yang tersimpan di akun hanya terisi kalau pengguna pernah mengetiknya.
+    // Kalau masih 0, pakai perkiraan dari riwayat (semua kebutuhan esensial,
+    // bukan cuma tagihan) supaya strip tidak terus bilang "Belum diatur"
+    // padahal target + iuran sudah diatur lewat tombol Saran.
+    const stored = Math.max(0, emergencyFund.mandatoryMonthly);
+    const essential = stored > 0 ? stored : estimateEssentialMonthly(transactions, 3, new Date());
+    const effective =
+      essential > 0 ? essential : estimateMandatoryMonthly(transactions, 3, new Date());
+    return planEmergencyFund({ ...emergencyFund, mandatoryMonthly: effective });
+  }, [emergencyFund, transactions]);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
