@@ -837,20 +837,49 @@ export function planEmergencyFund(
   };
 }
 
-// Saran kontribusi bulanan: kejar target dalam N bulan tanpa melebihi
-// 20% dari sisa uang setelah kewajiban (jangan korbankan kebutuhan pokok).
-// Kalau sisa uang setelah kewajiban 0 atau negatif, sarannya 0 — jangan
-// menyarankan nominal yang tidak mampu dibayar pengguna.
+// Saran kontribusi dana darurat: 5% dari total pemasukan per bulan
+// (pilihan pengguna, 2026-12-15), dibatasi sisa target — kalau sisa
+// tinggal sedikit, sarannya sebesar sisanya saja supaya tidak melebihi
+// target. Bukan 20% dari sisa uang lagi: aturan lama itu bikin iurannya
+// Rp109.333/bulan, dan ditambah tabungan Rp300.000 berarti 47% pemasukan
+// disisihkan — itu yang bikin rencana anggaran jebol.
+export const EMERGENCY_CONTRIBUTION_INCOME_SHARE = 0.05;
+
 export function suggestEmergencyContribution(
   remaining: number,
-  monthsToFinish: number,
-  moneyAfterObligations: number
+  routineMonthlyIncome: number
 ): number {
-  if (remaining <= 0) return 0;
-  const perMonth = Math.ceil(remaining / Math.max(1, monthsToFinish));
-  const cap = Math.floor(Math.max(0, moneyAfterObligations) * 0.2);
-  if (cap <= 0) return 0;
-  return Math.min(perMonth, cap);
+  if (remaining <= 0 || routineMonthlyIncome <= 0) return 0;
+  return Math.min(
+    Math.floor(routineMonthlyIncome * EMERGENCY_CONTRIBUTION_INCOME_SHARE),
+    Math.floor(remaining)
+  );
+}
+
+// Penyeimbang saat rencana anggaran melebihi pemasukan: jeda kontribusi
+// dana darurat dulu (turunkan secukupnya, mentok 0), sebelum menyentuh
+// yang lain. Tabungan TIDAK PERNAH dipangkas di sini — itu pilihan
+// pengguna sendiri, bukan pemangkasan otomatis. Kebutuhan wajib juga
+// tidak disentuh. Kalau dana darurat sudah 0 tapi rencana masih
+// melebihi, sisanya dilaporkan apa adanya lewat remainingOverBy.
+export function balancePlanByPausingEmergencyFund<T extends { id: string; amount: number }>(
+  categories: T[],
+  income: number
+): { categories: T[]; pausedAmount: number; remainingOverBy: number } {
+  const total = categories.reduce((s, c) => s + c.amount, 0);
+  const overBy = total - income;
+  if (overBy <= 0 || income <= 0) {
+    return { categories, pausedAmount: 0, remainingOverBy: 0 };
+  }
+  const ef = categories.find((c) => c.id === 'dana-darurat');
+  if (!ef || ef.amount <= 0) {
+    return { categories, pausedAmount: 0, remainingOverBy: overBy };
+  }
+  const cut = Math.min(ef.amount, overBy);
+  const next = categories.map((c) =>
+    c.id === 'dana-darurat' ? { ...c, amount: c.amount - cut } : c
+  );
+  return { categories: next, pausedAmount: cut, remainingOverBy: overBy - cut };
 }
 
 // Rencana penarikan dana darurat dengan auto-balancing tunai & digital.
