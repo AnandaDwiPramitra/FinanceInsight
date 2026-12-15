@@ -11,6 +11,9 @@ import {
   useFinance,
 } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { detectMonthlySavings, resolveAutoSavingsTarget } from '../services/financialPlanning';
+import { loadSavingsTarget } from '../services/planningStorage';
 import { AccountType, SavingsGoal, SavingsGoalProgress } from '../types/finance';
 import { formatDateShort, formatMoney, getMonthLabel } from '../utils/formatMoney';
 
@@ -27,6 +30,19 @@ export const SavingsPage: React.FC = () => {
     savingsGoalAccounts,
   } = useFinance();
   const { showToast, confirmAction } = useToast();
+  const { user } = useAuth();
+  const userId = user?.id ?? 'anonymous';
+
+  // Laju tabungan bulanan pengguna: pilihan yang tersimpan, kalau tidak ada
+  // pakai pola setoran dari riwayat — bukan angka tetap 300.000.
+  const monthlySavingsRate = useMemo(
+    () =>
+      resolveAutoSavingsTarget(
+        loadSavingsTarget(userId),
+        detectMonthlySavings(transactions)
+      ),
+    [userId, transactions]
+  );
 
   const existingCashAccount = accounts.find(
     (a) => a.type === 'Cash' || a.name.trim().toLowerCase() === 'cash'
@@ -352,10 +368,10 @@ export const SavingsPage: React.FC = () => {
                 : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.04] text-zinc-600 dark:text-zinc-400';
 
           const shortfall = goal.shortfall;
-          const avgMonthlySaved = goal.collectedAmount > 0 ? goal.collectedAmount : 150000;
-          const optimalMonthlySaved = 300000;
-          const monthsActual = avgMonthlySaved > 0 ? Math.ceil(shortfall / avgMonthlySaved) : 999;
-          const monthsOptimal = Math.ceil(shortfall / optimalMonthlySaved);
+          const avgMonthlySaved = goal.collectedAmount > 0 ? goal.collectedAmount : monthlySavingsRate;
+          const optimalMonthlySaved = monthlySavingsRate;
+          const monthsActual = avgMonthlySaved > 0 ? Math.ceil(shortfall / avgMonthlySaved) : -1;
+          const monthsOptimal = optimalMonthlySaved > 0 ? Math.ceil(shortfall / optimalMonthlySaved) : -1;
 
           const getFutureDateStr = (mCount: number) => {
             const d = new Date();
@@ -364,8 +380,18 @@ export const SavingsPage: React.FC = () => {
             return `${mNames[d.getMonth()]} ${d.getFullYear()}`;
           };
 
-          const actualEtaStr = monthsActual !== 999 && shortfall > 0 ? `Selesai ±${monthsActual} bln (${getFutureDateStr(monthsActual)})` : 'Target tercapai!';
-          const optimalEtaStr = shortfall > 0 ? `Dengan Optimasi: Selesai ±${monthsOptimal} bln (${getFutureDateStr(monthsOptimal)})` : 'Tercapai';
+          const actualEtaStr =
+            shortfall <= 0
+              ? 'Target tercapai!'
+              : monthsActual > 0
+                ? `Selesai ±${monthsActual} bln (${getFutureDateStr(monthsActual)})`
+                : 'Belum ada laju setoran.';
+          const optimalEtaStr =
+            shortfall <= 0
+              ? 'Tercapai'
+              : monthsOptimal > 0
+                ? `Dengan target bulanan: Selesai ±${monthsOptimal} bln (${getFutureDateStr(monthsOptimal)})`
+                : 'Dengan target bulanan: atur dulu di Perencanaan.';
 
           const hasDeadline = Boolean(goal.targetDate && goal.targetDate.trim() !== '');
           const targetDateObj = hasDeadline ? new Date(goal.targetDate) : null;
@@ -476,7 +502,7 @@ export const SavingsPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-zinc-600 dark:text-zinc-400">1. Laju Aktual: {actualEtaStr}</p>
-                  <p className="text-emerald-600 dark:text-emerald-400 font-medium">2. Laju Optimasi: {optimalEtaStr}</p>
+                  <p className="text-emerald-600 dark:text-emerald-400 font-medium">2. Laju Target: {optimalEtaStr}</p>
                 </div>
               </div>
 

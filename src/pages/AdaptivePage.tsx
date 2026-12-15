@@ -50,7 +50,7 @@ export const AdaptivePage: React.FC = () => {
     transactions: monthTransactions.length > 0 ? monthTransactions : transactions,
     allTransactions: transactions,
     selectedPeriod: effectivePeriod,
-    savingsTarget: safeSavingsOverride ?? activeSavingsTarget ?? 300000,
+    savingsTarget: safeSavingsOverride ?? activeSavingsTarget ?? 0,
     categoryForecasts: sharedForecast.categoryForecasts,
   });
 

@@ -27,7 +27,7 @@ export const OptimizationPage: React.FC = () => {
   const effectiveTarget =
     customTarget.trim() !== ''
       ? Math.max(0, Math.round(Number(customTarget) || 0))
-      : activeSavingsTarget || 300000;
+      : activeSavingsTarget || 0;
 
   // LP memakai perkiraan per kategori dari sumber yang sama dengan halaman
   // Prediksi — jadi "Baseline per Kategori" di sini sama persis.
@@ -187,13 +187,13 @@ export const OptimizationPage: React.FC = () => {
               inputMode="numeric"
               value={customTarget.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
               onChange={(e) => setCustomTarget(e.target.value.replace(/\D/g, ''))}
-              placeholder={(activeSavingsTarget || 300000).toLocaleString('id-ID')}
+              placeholder={(activeSavingsTarget || 0).toLocaleString('id-ID')}
               className="rounded-xl border border-zinc-300 dark:border-white/[0.12] bg-white dark:bg-[#09090B] px-3.5 py-2 text-sm text-zinc-900 dark:text-[#FAFAFA] focus:outline-none focus:ring-2 focus:ring-sky-500/30 w-40"
             />
             <button
               type="button"
               onClick={() => {
-                if (!customTarget) setCustomTarget(String(activeSavingsTarget || 300000));
+                if (!customTarget) setCustomTarget(String(activeSavingsTarget || 0));
               }}
               className="rounded-xl bg-sky-600 hover:bg-sky-500 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer shadow-xs"
             >
