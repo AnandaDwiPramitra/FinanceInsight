@@ -229,6 +229,35 @@ export function detectMonthlySavings(
 }
 
 // ---------------------------------------------------------------------------
+// Pola setoran tabungan bulanan — dipakai sebagai target bulan yang setorannya
+// belum masuk (mis. bulan berjalan). Median setoran 3 bulan terakhir SEBELUM
+// monthKey yang ada setorannya; bulan yang setorannya belum masuk tidak ikut
+// dihitung. Jadi target bulan Desember yang setorannya belum masuk mengikuti
+// pola Sep–Nov (300rb), bukan cuma bunga yang terkumpul sejauh ini (930).
+// ---------------------------------------------------------------------------
+export function patternMonthlySavingsFromDeposits(
+  depositTotalsByMonth: Map<string, number> | Record<string, number>,
+  monthKey: string,
+  monthsBack = 3
+): number {
+  const entries =
+    (depositTotalsByMonth instanceof Map
+      ? [...depositTotalsByMonth.entries()]
+      : Object.entries(depositTotalsByMonth)
+    )
+      .filter(([k, v]) => k < monthKey && v > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-monthsBack)
+      .map(([, v]) => v)
+      .sort((a, b) => a - b);
+  if (entries.length === 0) return 0;
+  const mid = Math.floor(entries.length / 2);
+  return entries.length % 2 === 1
+    ? entries[mid]
+    : Math.round((entries[mid - 1] + entries[mid]) / 2);
+}
+
+// ---------------------------------------------------------------------------
 // Smart Budget Planner — 12 kategori
 // ---------------------------------------------------------------------------
 
