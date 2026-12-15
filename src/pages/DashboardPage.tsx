@@ -12,6 +12,7 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Target,
   Trash2,
@@ -27,8 +28,14 @@ import { KpiCard } from '../components/KpiCard';
 import { PrintableReport } from '../components/PrintableReport';
 import { TransactionFormModal } from '../components/TransactionForm';
 import { useFinance } from '../context/FinanceContext';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { buildFallbackAiAnalysis } from '../services/aiService';
+import { fetchEmergencyFundFromSupabase } from '../services/supabaseService';
+import {
+  planEmergencyFund,
+  type EmergencyFundState,
+} from '../services/financialPlanning';
 import {
   formatCategoryLabel,
   normalizePaymentMethod,
@@ -69,6 +76,26 @@ export const DashboardPage: React.FC = () => {
   } = useFinance();
   const { showToast, confirmAction } = useToast();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const userId = user?.id || 'demo';
+
+  // Ringkasan dana darurat untuk strip Dashboard (detail lengkapnya tetap
+  // di halaman Perencanaan → Dana Darurat). Diambil dari Supabase per
+  // pengguna, cadangan lokal kalau tabel belum ada / tidak ada internet.
+  const [emergencyFund, setEmergencyFund] = useState<EmergencyFundState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchEmergencyFundFromSupabase(userId).then((ef) => {
+      if (!cancelled) setEmergencyFund(ef);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+  const emergencyPlan = useMemo(
+    () => (emergencyFund ? planEmergencyFund(emergencyFund) : null),
+    [emergencyFund]
+  );
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -1163,6 +1190,77 @@ export const DashboardPage: React.FC = () => {
             <strong className="text-amber-600 dark:text-amber-400">tabungan</strong> pada periode terkait.
           </p>
         </div>
+      </section>
+
+      {/* Dana Darurat — ringkasan singkat; pengaturan lengkapnya di Perencanaan */}
+      <section
+        aria-label="Ringkasan Dana Darurat"
+        className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121215] p-4 sm:p-5"
+      >
+        {emergencyPlan && emergencyPlan.targetAmount > 0 ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  Dana Darurat
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-mono-num tabular-nums font-semibold text-zinc-800 dark:text-zinc-200">
+                    {formatMoney(emergencyPlan.currentAmount)}
+                  </span>{' '}
+                  dari {formatMoney(emergencyPlan.targetAmount)} ({emergencyPlan.percent}%) ·{' '}
+                  {emergencyPlan.remaining > 0
+                    ? emergencyPlan.monthsToTarget > 0 && emergencyPlan.etaDate
+                      ? `kurang ${formatMoney(emergencyPlan.remaining)} · selesai ±${emergencyPlan.monthsToTarget} bln (${getMonthLabel(emergencyPlan.etaDate.slice(0, 7))})`
+                      : `kurang ${formatMoney(emergencyPlan.remaining)} · atur kontribusi bulanan untuk melihat perkiraan selesai`
+                    : 'target tercapai — dana daruratmu aman.'}
+                </p>
+                <div className="mt-2 h-2 w-full max-w-md rounded-full bg-zinc-100 dark:bg-white/[0.08] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      emergencyPlan.percent >= 100 ? 'bg-emerald-500' : 'bg-emerald-500/80'
+                    }`}
+                    style={{ width: `${Math.min(100, emergencyPlan.percent)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+            <Link
+              to="/planning"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+            >
+              Atur di Perencanaan
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <ShieldAlert className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  Dana Darurat
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  Belum diatur. Tentukan target berdasarkan pengeluaran wajibmu supaya
+                  ada bantalan kalau ada hal tak terduga.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/planning"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+            >
+              Atur di Perencanaan
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )}
       </section>
 
       {/* All 6 Recharts Visualizations */}

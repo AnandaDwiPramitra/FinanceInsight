@@ -1,8 +1,10 @@
-// Halaman Perencanaan Keuangan — Prioritas 1 (lokal saja, tanpa Supabase).
+// Halaman Perencanaan Keuangan — Prioritas 1 (Supabase + cadangan lokal).
 // Empat tab: Anggaran Cerdas (Smart Budget Planner), Pendapatan (Income
 // Tracker), Dana Darurat (Emergency Fund Planner), Harian/Mingguan/Bulanan.
-// Semua data baru (sumber pendapatan, dana darurat, rencana anggaran)
-// disimpan di localStorage per pengguna (planningStorage.ts).
+// Data perencanaan tersimpan di Supabase per pengguna; localStorage hanya
+// cadangan kalau tabel belum ada / tidak ada internet. Rekomendasi dihitung
+// dari seluruh transaksi pengguna: rata-rata pengeluaran per kategori,
+// kewajiban dari riwayat tagihan, dan deteksi pemasukan rutin.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
@@ -25,6 +27,7 @@ import {
   estimateMandatoryMonthly,
   INCOME_FREQUENCY_LABELS,
   INCOME_SOURCE_CATEGORIES,
+  mapIntervalToFrequency,
   planEmergencyFund,
   PLANNING_CATEGORY_DEFS,
   projectIncome,
@@ -36,6 +39,7 @@ import {
   type IncomeSource,
   type PlanningCategory,
 } from '../services/financialPlanning';
+import { detectRecurringIncome } from '../utils/forecast';
 import {
   deleteBudgetPlanFromSupabase,
   fetchBudgetPlanFromSupabase,
@@ -342,6 +346,48 @@ export const PlanningPage: React.FC = () => {
     setSrcDate(s.receiveDate ?? '');
   };
 
+  // Deteksi pemasukan rutin dari SELURUH transaksi pengguna (pola yang sama
+  // dipakai halaman Prediksi): pemasukan yang cair teratur ≥3 kali di ≥2
+  // bulan dengan nominal yang konsisten. Hasilnya jadi sumber pendapatan
+  // yang bisa diedit/dihapus seperti sumber yang diisi manual.
+  const handleDetectIncome = () => {
+    const schedules = detectRecurringIncome(transactions, new Date());
+    if (schedules.length === 0) {
+      showToast({ type: 'error', title: 'Tidak ada pemasukan rutin yang terdeteksi dari transaksi.' });
+      return;
+    }
+    const existingNames = new Set(incomeSources.map((s) => s.name.trim().toLowerCase()));
+    const added: IncomeSource[] = [];
+    for (const sch of schedules) {
+      const name = (sch.label || sch.category || 'Pendapatan rutin').trim();
+      if (existingNames.has(name.toLowerCase())) continue;
+      const { frequency, multiplier } = mapIntervalToFrequency(sch.typicalIntervalDays);
+      added.push({
+        id: newId('inc'),
+        name,
+        amount: Math.max(0, Math.round(sch.typicalAmount * multiplier)),
+        frequency,
+        receiveDate: sch.nextExpectedDate || undefined,
+        isFixed: true,
+        isRoutine: true,
+        category: (INCOME_SOURCE_CATEGORIES as readonly string[]).includes(sch.category)
+          ? sch.category
+          : 'Lainnya',
+        note: `Terdeteksi otomatis: rata-rata ${formatMoney(sch.typicalAmount)} tiap ${Math.round(sch.typicalIntervalDays)} hari, ${sch.occurrences} kali cair.`,
+        createdAt: todayIso(),
+      });
+    }
+    if (added.length === 0) {
+      showToast({ type: 'success', title: 'Semua pemasukan rutin yang terdeteksi sudah ada di daftar.' });
+      return;
+    }
+    persistSources([...incomeSources, ...added]);
+    showToast({
+      type: 'success',
+      title: `Terdeteksi ${added.length} sumber pendapatan rutin dari transaksi.`,
+    });
+  };
+
   // ---------- Tab Dana Darurat ----------
   const efPlan = useMemo(() => planEmergencyFund(emergency, now), [emergency, now]);
   const [efAmount, setEfAmount] = useState('');
@@ -434,7 +480,7 @@ export const PlanningPage: React.FC = () => {
         </h1>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           Anggaran otomatis, sumber pendapatan, dana darurat, dan batas harian —
-          semuanya dihitung dari datamu sendiri dan tersimpan di perangkat ini.
+          semuanya dihitung dari datamu sendiri dan tersimpan di akunmu.
         </p>
       </div>
 
@@ -748,6 +794,26 @@ export const PlanningPage: React.FC = () => {
               Aktual bulan ini: <b>{formatMoney(actualIncomeThisMonth)}</b> (dari transaksi
               tercatat).
             </p>
+          </section>
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                  Deteksi otomatis dari transaksi
+                </h2>
+                <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+                  Cari pemasukan yang cair teratur di seluruh riwayat transaksimu, lalu
+                  jadikan sumber pendapatan. Bisa diedit atau dihapus setelahnya.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDetectIncome}
+                className="rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+              >
+                Deteksi otomatis
+              </button>
+            </div>
           </section>
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
             <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
