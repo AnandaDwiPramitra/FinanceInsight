@@ -89,6 +89,13 @@ const CATEGORY_TO_TX: Record<string, string> = {
   lainnya: 'Lainnya',
 };
 
+// Kebalikan pemetaan di atas (untuk "Anggaran vs Realisasi"): dari nama batas
+// anggaran ke id kategori rencana, supaya label dan urutannya sama 1:1 dengan
+// tabel "Rencana Anggaran" (Kebutuhan Pokok, Tagihan & Kewajiban, dst).
+const TX_TO_PLANNING_ID: Record<string, string> = Object.fromEntries(
+  Object.entries(CATEGORY_TO_TX).map(([id, tx]) => [tx, id])
+);
+
 // Penjelasan singkat tiap pos rincian jatah bulanan (tampil lewat ikon ?).
 // Bahasanya dibuat sederhana supaya mudah dipahami muda maupun tua.
 // Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan
@@ -262,16 +269,37 @@ export const PlanningPage: React.FC = () => {
   );
   const effectiveSavingsTarget =
     savingsTarget === '' ? detectedSavings : parseRawNumber(savingsTarget);
-  const effectiveEmergencyContribution =
-    emergencyContribution === ''
-      ? emergency.monthlyContribution
-      : parseRawNumber(emergencyContribution);
   const effectiveEfMandatory =
     emergency.mandatoryMonthly > 0
       ? emergency.mandatoryMonthly
       : suggestedEssential > 0
         ? suggestedEssential
         : suggestedMandatory;
+  // Kontribusi dana darurat: deteksi otomatis (saran) kalau belum pernah
+  // diatur di mana pun. Urutan: isi pengguna > yang tersimpan di tab Dana
+  // Darurat > saran otomatis dari riwayat (target selesai 12 bulan, dibatasi
+  // 20% sisa uang). Sama seperti target tabungan (detectedSavings) dan
+  // kewajiban dana darurat (suggestedEssential): kolom kosong berarti otomatis,
+  // bukan 0. Tanpa ini, di perangkat yang belum pernah menekan tombol "Saran"
+  // (mis. HP), kontribusinya tetap 0 dan rencana anggarannya tidak lengkap.
+  // Rumus target/sisa di sini sama dengan planEmergencyFund (target =
+  // kewajiban x bulan perlindungan, sisa = target - terkumpul).
+  const efTargetMonths = Math.max(1, Math.floor(emergency.targetMonths) || 3);
+  const efRemainingForSuggestion = Math.max(
+    0,
+    effectiveEfMandatory * efTargetMonths - Math.max(0, emergency.currentAmount)
+  );
+  const suggestedContribution = suggestEmergencyContribution(
+    efRemainingForSuggestion,
+    12,
+    Math.max(0, effectiveIncome - effectiveMandatory - effectiveSavingsTarget)
+  );
+  const effectiveEmergencyContribution =
+    emergencyContribution === ''
+      ? emergency.monthlyContribution > 0
+        ? emergency.monthlyContribution
+        : suggestedContribution
+      : parseRawNumber(emergencyContribution);
 
   const recommendation = useMemo(
     () =>
@@ -391,6 +419,26 @@ export const PlanningPage: React.FC = () => {
     () => compareBudgetVsActual(budgets, transactions, currentPeriod),
     [budgets, transactions, currentPeriod]
   );
+
+  // Tampilan "Anggaran vs Realisasi": nama dan urutan kategorinya diseragamkan
+  // 1:1 dengan tabel "Rencana Anggaran" di atas (Kebutuhan Pokok, bukan
+  // Kebutuhan Harian; Tagihan & Kewajiban, bukan Tagihan), dan diurutkan sama
+  // seperti urutan di tabel rencana. Tabungan dan dana darurat bukan batas
+  // pengeluaran, jadi tidak punya baris di sini — itu benar, bukan kekurangan.
+  const budgetActualDisplay = useMemo(() => {
+    const orderOf = (cat: string) => {
+      const id = TX_TO_PLANNING_ID[cat];
+      const idx = id ? PLANNING_CATEGORY_DEFS.findIndex((d) => d.id === id) : -1;
+      return idx >= 0 ? idx : 99;
+    };
+    const labelOf = (cat: string) => {
+      const id = TX_TO_PLANNING_ID[cat];
+      return (id ? PLANNING_CATEGORY_DEFS.find((d) => d.id === id)?.label : undefined) ?? cat;
+    };
+    return [...budgetActual]
+      .sort((a, b) => orderOf(a.category) - orderOf(b.category))
+      .map((r) => ({ ...r, label: labelOf(r.category) }));
+  }, [budgetActual]);
 
   // ---------- Tab Pendapatan ----------
   const [srcName, setSrcName] = useState('');
@@ -530,9 +578,20 @@ export const PlanningPage: React.FC = () => {
   }, [sourcesLoaded, transactions]);
 
   // ---------- Tab Dana Darurat ----------
+  // Rencana dana darurat memakai kontribusi EFEKTIF (termasuk saran otomatis
+  // kalau belum diatur), supaya perkiraan tanggal tercapainya ikut terisi
+  // tanpa harus menekan tombol "Saran" dulu.
   const efPlan = useMemo(
-    () => planEmergencyFund({ ...emergency, mandatoryMonthly: effectiveEfMandatory }, now),
-    [emergency, effectiveEfMandatory, now]
+    () =>
+      planEmergencyFund(
+        {
+          ...emergency,
+          mandatoryMonthly: effectiveEfMandatory,
+          monthlyContribution: effectiveEmergencyContribution,
+        },
+        now
+      ),
+    [emergency, effectiveEfMandatory, effectiveEmergencyContribution, now]
   );
   const [efAmount, setEfAmount] = useState('');
   const [efNote, setEfNote] = useState('');
@@ -761,7 +820,9 @@ export const PlanningPage: React.FC = () => {
                     emergencyContribution === ''
                       ? emergency.monthlyContribution > 0
                         ? formatThousands(emergency.monthlyContribution)
-                        : ''
+                        : suggestedContribution > 0
+                          ? formatThousands(suggestedContribution)
+                          : ''
                       : emergencyContribution
                   }
                   placeholder="0"
@@ -771,6 +832,11 @@ export const PlanningPage: React.FC = () => {
                 {emergencyContribution === '' && emergency.monthlyContribution > 0 && (
                   <span className="text-[11px] text-zinc-400">
                     Dari tab Dana Darurat.
+                  </span>
+                )}
+                {emergencyContribution === '' && emergency.monthlyContribution <= 0 && suggestedContribution > 0 && (
+                  <span className="text-[11px] text-zinc-400">
+                    Saran otomatis dari riwayat: {formatMoney(suggestedContribution)}/bulan.
                   </span>
                 )}
               </label>
@@ -906,7 +972,7 @@ export const PlanningPage: React.FC = () => {
               <input
                 type="text"
                 inputMode="numeric"
-                value={newCatAmount}
+                value={newCatAmount === '' ? '' : formatThousands(parseRawNumber(newCatAmount))}
                 onChange={(e) => setNewCatAmount(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="Nominal"
                 className="w-32 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
@@ -947,15 +1013,15 @@ export const PlanningPage: React.FC = () => {
             <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
               Anggaran vs Realisasi — {currentPeriod}
             </h2>
-            {budgetActual.length === 0 ? (
+            {budgetActualDisplay.length === 0 ? (
               <p className="mt-1 text-sm text-zinc-500">
                 Belum ada batas anggaran aktif. Terapkan rencana di atas.
               </p>
             ) : (
               <div className="mt-3 space-y-2">
-                {budgetActual.map((r) => (
+                {budgetActualDisplay.map((r) => (
                   <div key={r.category} className="flex items-center gap-3 text-sm">
-                    <span className="w-40 shrink-0 truncate">{r.category}</span>
+                    <span className="w-40 shrink-0 truncate">{r.label}</span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-white/[0.08]">
                       <div
                         className={`h-full rounded-full ${
@@ -1072,7 +1138,7 @@ export const PlanningPage: React.FC = () => {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={srcAmount}
+                  value={srcAmount === '' ? '' : formatThousands(parseRawNumber(srcAmount))}
                   onChange={(e) => setSrcAmount(e.target.value.replace(/[^0-9]/g, ''))}
                   placeholder="0"
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
@@ -1268,7 +1334,13 @@ export const PlanningPage: React.FC = () => {
                   <input
                     type="text"
                     inputMode="numeric"
-                    value={formatThousands(emergency.monthlyContribution)}
+                    value={
+                      emergency.monthlyContribution > 0
+                        ? formatThousands(emergency.monthlyContribution)
+                        : suggestedContribution > 0
+                          ? formatThousands(suggestedContribution)
+                          : '0'
+                    }
                     onChange={(e) =>
                       updateEmergency({ monthlyContribution: parseRawNumber(e.target.value.replace(/[^0-9]/g, '')) })
                     }
@@ -1347,7 +1419,9 @@ export const PlanningPage: React.FC = () => {
               <input
                 type="text"
                 inputMode="numeric"
-                value={efAmount}
+                value={
+                  efAmount === '' ? '' : formatThousands(parseRawNumber(efAmount))
+                }
                 onChange={(e) => setEfAmount(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="Nominal"
                 className="w-40 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
