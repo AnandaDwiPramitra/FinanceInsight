@@ -106,6 +106,12 @@ function buildPerTransactionAccountDeltas(transactions: Transaction[]): Map<numb
   // Fallback pairing pools untuk transaksi lama tanpa transferId
   const transferInPool = new Map<string, number>();
   const transferOutPool = new Map<string, number>();
+  // Pasangan TARIK TUNAI (ShopeePay -> Cash): kebalikan arah top-up.
+  // Tanpa pool ini, kedua kaki pasangan masing-masing menerapkan
+  // (tunai +X, ShopeePay -X) sehingga transfer terhitung DUA KALI —
+  // itu yang membuat garis ShopeePay di Tren Keuangan jatuh ke -181.000.
+  const withdrawalOutPool = new Map<string, number>();
+  const withdrawalInPool = new Map<string, number>();
   const savingsCashOutPool = new Map<string, number>();
   const savingsSeaBankPool = new Map<string, number>();
 
@@ -122,6 +128,12 @@ function buildPerTransactionAccountDeltas(transactions: Transaction[]): Map<numb
       } else if (akunKey === 'cash' && keluar > 0 && masuk === 0) {
         const k = `${t.tanggal}|${keluar}`;
         transferOutPool.set(k, (transferOutPool.get(k) || 0) + 1);
+      } else if (akunKey === 'shopeepay' && keluar > 0 && masuk === 0) {
+        const k = `${t.tanggal}|${keluar}`;
+        withdrawalOutPool.set(k, (withdrawalOutPool.get(k) || 0) + 1);
+      } else if (akunKey === 'cash' && masuk > 0 && keluar === 0) {
+        const k = `${t.tanggal}|${masuk}`;
+        withdrawalInPool.set(k, (withdrawalInPool.get(k) || 0) + 1);
       }
     } else if (isSavingsTransaction(t)) {
       const amt = keluar > 0 ? keluar : masuk;
@@ -139,6 +151,8 @@ function buildPerTransactionAccountDeltas(transactions: Transaction[]): Map<numb
 
   const remainingTransferInForCash = new Map(transferInPool);
   const remainingTransferOutForShopee = new Map(transferOutPool);
+  const remainingWithdrawalOutForShopee = new Map(withdrawalOutPool);
+  const remainingWithdrawalInForCash = new Map(withdrawalInPool);
   const remainingSavingsCashOut = new Map(savingsCashOutPool);
   const remainingSavingsSeaBank = new Map(savingsSeaBankPool);
 
@@ -201,7 +215,17 @@ function buildPerTransactionAccountDeltas(transactions: Transaction[]): Map<numb
       }
 
       if (akunCompact === 'cash' && masuk > 0 && keluar === 0) {
-        applySingle(masuk, -masuk, 0);
+        const key = `${t.tanggal}|${masuk}`;
+        const pairedOut = remainingWithdrawalOutForShopee.get(key) || 0;
+        if (pairedOut > 0) {
+          // Kaki masuk dari pasangan tarik tunai: hanya sisi tunai,
+          // sisi ShopeePay sudah dihitung baris pasangannya.
+          remainingWithdrawalOutForShopee.set(key, pairedOut - 1);
+          applySingle(masuk, 0, 0);
+        } else {
+          // Single-row tarik tunai: tunai masuk dari ShopeePay.
+          applySingle(masuk, -masuk, 0);
+        }
         return;
       }
 
@@ -224,7 +248,17 @@ function buildPerTransactionAccountDeltas(transactions: Transaction[]): Map<numb
         if (ketLower.includes('top up') && ketLower.includes('shopee')) {
           applySingle(-keluar, keluar, 0);
         } else {
-          applySingle(keluar, -keluar, 0);
+          const key = `${t.tanggal}|${keluar}`;
+          const pairedIn = remainingWithdrawalInForCash.get(key) || 0;
+          if (pairedIn > 0) {
+            // Kaki keluar dari pasangan tarik tunai: hanya sisi ShopeePay,
+            // sisi tunai sudah dihitung baris pasangannya.
+            remainingWithdrawalInForCash.set(key, pairedIn - 1);
+            applySingle(0, -keluar, 0);
+          } else {
+            // Single-row tarik tunai: tunai masuk, ShopeePay keluar.
+            applySingle(keluar, -keluar, 0);
+          }
         }
         return;
       }
@@ -885,6 +919,12 @@ export function buildTrendData(
     }
   });
 
+  // Balancing web: saldo tiap akun tidak pernah minus (sama seperti
+  // computeAccountBalances: saldo = max(0, saldoAwal + masuk - keluar)).
+  // Berlaku juga untuk carry-over bulan sebelumnya.
+  carryOverCash = Math.max(0, carryOverCash);
+  carryOverShopeePay = Math.max(0, carryOverShopeePay);
+
   if (periodTx.length === 0) return [];
 
   const byDate = new Map<
@@ -924,8 +964,10 @@ export function buildTrendData(
   return Array.from(byDate.values())
     .sort((a, b) => a.tanggal.localeCompare(b.tanggal))
     .map((row) => {
-      runningCash += row.cashDelta;
-      runningShopeePay += row.shopeePayDelta;
+      // Saldo berjalan tiap akun dijepit ke 0 — tren tidak boleh minus,
+      // mengikuti balancing web (computeAccountBalances).
+      runningCash = Math.max(0, runningCash + row.cashDelta);
+      runningShopeePay = Math.max(0, runningShopeePay + row.shopeePayDelta);
       return {
         tanggal: row.tanggal,
         label: row.tanggal.slice(5),
