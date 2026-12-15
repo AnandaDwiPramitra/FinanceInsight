@@ -1,0 +1,104 @@
+// Penyimpanan lokal perencanaan keuangan (localStorage per pengguna).
+// SENGAJA lokal saja: atas perintah Ananda 2026-12-15, fitur perencanaan
+// tidak memakai Supabase (tidak ada tabel baru, tidak ada sinkronisasi).
+// Pola kunci mengikuti penyimpanan lokal yang sudah ada (fi_*_by_user:
+// satu kunci berisi peta userId -> data).
+import type {
+  BudgetRecommendation,
+  EmergencyFundState,
+  IncomeSource,
+  PlanningCategory,
+} from './financialPlanning';
+
+const INCOME_KEY = 'fi_income_sources_by_user';
+const EMERGENCY_KEY = 'fi_emergency_fund_by_user';
+const PLAN_KEY = 'fi_budget_plan_by_user';
+
+function readMap<T>(key: string): Record<string, T> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, T>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function writeMap<T>(key: string, map: Record<string, T>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch {
+    // Abaikan (mis. mode privat / penyimpanan penuh).
+  }
+}
+
+export function loadIncomeSources(userId: string): IncomeSource[] {
+  const list = readMap<IncomeSource[]>(INCOME_KEY)[userId];
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveIncomeSources(userId: string, sources: IncomeSource[]): void {
+  const map = readMap<IncomeSource[]>(INCOME_KEY);
+  map[userId] = sources;
+  writeMap(INCOME_KEY, map);
+}
+
+export function loadEmergencyFund(userId: string): EmergencyFundState | null {
+  const state = readMap<EmergencyFundState>(EMERGENCY_KEY)[userId];
+  if (!state || typeof state !== 'object') return null;
+  return {
+    targetMonths: typeof state.targetMonths === 'number' ? state.targetMonths : 6,
+    mandatoryMonthly: typeof state.mandatoryMonthly === 'number' ? state.mandatoryMonthly : 0,
+    currentAmount: typeof state.currentAmount === 'number' ? state.currentAmount : 0,
+    monthlyContribution:
+      typeof state.monthlyContribution === 'number' ? state.monthlyContribution : 0,
+    history: Array.isArray(state.history) ? state.history : [],
+    updatedAt: typeof state.updatedAt === 'string' ? state.updatedAt : new Date().toISOString(),
+  };
+}
+
+export function saveEmergencyFund(userId: string, state: EmergencyFundState): void {
+  const map = readMap<EmergencyFundState>(EMERGENCY_KEY);
+  map[userId] = state;
+  writeMap(EMERGENCY_KEY, map);
+}
+
+export interface SavedBudgetPlan {
+  categories: PlanningCategory[];
+  totalAllocated: number;
+  incomeUsed: number;
+  remaining: number;
+  updatedAt: string;
+}
+
+export function loadBudgetPlan(userId: string): SavedBudgetPlan | null {
+  const plan = readMap<SavedBudgetPlan>(PLAN_KEY)[userId];
+  if (!plan || !Array.isArray(plan.categories)) return null;
+  return plan;
+}
+
+export function saveBudgetPlan(userId: string, rec: BudgetRecommendation): void {
+  const map = readMap<SavedBudgetPlan>(PLAN_KEY);
+  map[userId] = {
+    categories: rec.categories,
+    totalAllocated: rec.totalAllocated,
+    incomeUsed: rec.incomeUsed,
+    remaining: rec.remaining,
+    updatedAt: new Date().toISOString(),
+  };
+  writeMap(PLAN_KEY, map);
+}
+
+export function clearBudgetPlan(userId: string): void {
+  const map = readMap<SavedBudgetPlan>(PLAN_KEY);
+  delete map[userId];
+  writeMap(PLAN_KEY, map);
+}
+
+export function newId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}

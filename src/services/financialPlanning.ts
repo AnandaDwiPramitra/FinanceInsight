@@ -1,0 +1,567 @@
+// Mesin perhitungan perencanaan keuangan (deterministik, bisa diuji).
+// Dipakai Smart Budget Planner, Income Tracker, Emergency Fund Planner,
+// dan anggaran harian/mingguan/bulanan. Semua fungsi murni: tidak membaca
+// localStorage, tidak memanggil Supabase — data masuk lewat parameter.
+// Semua nominal dalam Rupiah (bilangan bulat). TIDAK ADA angka rekomendasi
+// tetap: alokasi menyesuaikan pendapatan, kewajiban, tanggungan, dan riwayat
+// pengeluaran pengguna.
+import type { Transaction } from '../types/finance';
+
+export type IncomeFrequency =
+  | 'daily'
+  | 'weekly'
+  | 'biweekly'
+  | 'monthly'
+  | 'yearly'
+  | 'irregular';
+
+export const INCOME_FREQUENCY_LABELS: Record<IncomeFrequency, string> = {
+  daily: 'Harian',
+  weekly: 'Mingguan',
+  biweekly: 'Dua mingguan',
+  monthly: 'Bulanan',
+  yearly: 'Tahunan',
+  irregular: 'Tidak rutin',
+};
+
+export const INCOME_SOURCE_CATEGORIES = [
+  'Gaji Bulanan',
+  'Gaji Mingguan',
+  'Pendapatan Harian',
+  'Freelance',
+  'Bisnis',
+  'Komisi',
+  'Bonus',
+  'Uang Saku',
+  'Tunjangan',
+  'Pendapatan Pasif',
+  'Lainnya',
+] as const;
+
+export interface IncomeSource {
+  id: string;
+  name: string;
+  amount: number; // nominal per penerimaan
+  frequency: IncomeFrequency;
+  receiveDate?: string; // YYYY-MM-DD tanggal penerimaan berikutnya
+  isFixed: boolean; // tetap (pasti) atau perkiraan
+  isRoutine: boolean; // rutin atau tidak rutin
+  category: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface IncomeProjection {
+  daily: number;
+  weekly: number;
+  monthly: number;
+  yearly: number;
+  routineMonthly: number;
+  nonRoutineMonthly: number;
+  routineYearly: number;
+  nonRoutineYearly: number;
+  count: number;
+  routineCount: number;
+}
+
+// Pengali ke setara bulanan. Harian/mingguan dihitung dari kalender
+// (365 hari / 52 minggu per tahun dibagi 12 bulan).
+export function monthlyMultiplier(frequency: IncomeFrequency): number {
+  switch (frequency) {
+    case 'daily':
+      return 365 / 12;
+    case 'weekly':
+      return 52 / 12;
+    case 'biweekly':
+      return 26 / 12;
+    case 'monthly':
+      return 1;
+    case 'yearly':
+      return 1 / 12;
+    case 'irregular':
+      // Tidak rutin TIDAK dihitung sebagai pendapatan pasti.
+      return 0;
+    default:
+      return 0;
+  }
+}
+
+export function roundRupiah(n: number): number {
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n);
+}
+
+function toMonthly(source: IncomeSource): number {
+  return roundRupiah(source.amount * monthlyMultiplier(source.frequency));
+}
+
+export function projectIncome(sources: IncomeSource[]): IncomeProjection {
+  let routineMonthly = 0;
+  let nonRoutineMonthly = 0;
+  let routineCount = 0;
+  for (const s of sources) {
+    const m = toMonthly(s);
+    if (s.isRoutine) {
+      routineMonthly += m;
+      routineCount += 1;
+    } else {
+      nonRoutineMonthly += m;
+    }
+  }
+  const monthly = routineMonthly + nonRoutineMonthly;
+  const yearly = monthly * 12;
+  return {
+    daily: roundRupiah((monthly * 12) / 365),
+    weekly: roundRupiah((monthly * 12) / 52),
+    monthly,
+    yearly,
+    routineMonthly,
+    nonRoutineMonthly,
+    routineYearly: routineMonthly * 12,
+    nonRoutineYearly: nonRoutineMonthly * 12,
+    count: sources.length,
+    routineCount,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Riwayat pengeluaran (untuk dasar rekomendasi)
+// ---------------------------------------------------------------------------
+
+const MANDATORY_BILL_CATEGORIES = ['Tagihan', 'Internet'];
+
+// Rata-rata pengeluaran bulanan per kategori dari N bulan terakhir
+// (tidak termasuk transfer antar akun dan setor tabungan).
+export function averageMonthlySpendingByCategory(
+  transactions: Transaction[],
+  monthsBack: number,
+  referenceDate: Date = new Date()
+): Record<string, number> {
+  const refYear = referenceDate.getFullYear();
+  const refMonth = referenceDate.getMonth();
+  const totals: Record<string, number> = {};
+  const monthsSeen = new Set<string>();
+  for (const tx of transactions) {
+    if (tx.tipe !== 'Pengeluaran') continue;
+    if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (!tx.tanggal || tx.tanggal.length < 7) continue;
+    const y = Number(tx.tanggal.slice(0, 4));
+    const m = Number(tx.tanggal.slice(5, 7)) - 1;
+    const diff = (refYear - y) * 12 + (refMonth - m);
+    if (diff < 1 || diff > monthsBack) continue;
+    monthsSeen.add(`${y}-${m}`);
+    const amt = Number(tx.keluar) || 0;
+    if (amt <= 0) continue;
+    totals[tx.kategori] = (totals[tx.kategori] || 0) + amt;
+  }
+  const divisor = Math.max(1, monthsSeen.size);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(totals)) out[k] = roundRupiah(v / divisor);
+  return out;
+}
+
+// Perkiraan pengeluaran wajib bulanan dari riwayat tagihan + internet.
+export function estimateMandatoryMonthly(
+  transactions: Transaction[],
+  monthsBack = 3,
+  referenceDate: Date = new Date()
+): number {
+  const avg = averageMonthlySpendingByCategory(transactions, monthsBack, referenceDate);
+  let sum = 0;
+  for (const c of MANDATORY_BILL_CATEGORIES) sum += avg[c] || 0;
+  return sum;
+}
+
+// ---------------------------------------------------------------------------
+// Smart Budget Planner — 12 kategori
+// ---------------------------------------------------------------------------
+
+export interface PlanningCategory {
+  id: string;
+  label: string;
+  amount: number;
+  priority: 1 | 2 | 3; // 1 = wajib, 2 = penting, 3 = fleksibel
+  isCustom: boolean;
+}
+
+export const PLANNING_CATEGORY_DEFS: { id: string; label: string; priority: 1 | 2 | 3 }[] = [
+  { id: 'kebutuhan-pokok', label: 'Kebutuhan Pokok', priority: 1 },
+  { id: 'makanan', label: 'Makanan & Minuman', priority: 1 },
+  { id: 'transportasi', label: 'Transportasi', priority: 1 },
+  { id: 'tagihan', label: 'Tagihan & Kewajiban', priority: 1 },
+  { id: 'tabungan', label: 'Tabungan', priority: 2 },
+  { id: 'dana-darurat', label: 'Dana Darurat', priority: 2 },
+  { id: 'hiburan', label: 'Hiburan', priority: 3 },
+  { id: 'belanja-pribadi', label: 'Belanja Pribadi', priority: 3 },
+  { id: 'pendidikan', label: 'Pendidikan & Pengembangan Diri', priority: 2 },
+  { id: 'kesehatan', label: 'Kesehatan', priority: 2 },
+  { id: 'keluarga', label: 'Kebutuhan Keluarga', priority: 2 },
+  { id: 'lainnya', label: 'Pengeluaran Lainnya', priority: 3 },
+];
+
+export interface BudgetRecommendationInput {
+  routineMonthlyIncome: number;
+  mandatoryMonthly: number; // tagihan + cicilan + kewajiban tetap
+  dependents: number; // jumlah tanggungan (0 bila tidak ada)
+  savingsTargetMonthly: number; // target tabungan per bulan (0 bila tidak ada)
+  emergencyMonthlyContribution: number; // kontribusi dana darurat per bulan (0 bila tidak ada)
+  historyAvg: Record<string, number>; // rata-rata bulanan per kategori transaksi
+  monthsOfHistory: number; // 0 bila belum ada riwayat
+}
+
+export interface BudgetRecommendation {
+  categories: PlanningCategory[];
+  totalAllocated: number;
+  incomeUsed: number;
+  remaining: number;
+  overBudget: boolean;
+  overBy: number;
+  reducedCategories: string[];
+  notes: string[];
+  basis: string;
+}
+
+function roundToThousand(n: number): number {
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n / 1000) * 1000;
+}
+
+// Pangsa kebutuhan menyesuaikan tingkat pendapatan (bukan persentase tetap):
+// pendapatan kecil -> pangsa kebutuhan lebih besar; pendapatan besar ->
+// pangsa kebutuhan mengecil dan ruang tabungan/hiburan membesar.
+function needShare(income: number, low: number, mid: number, high: number): number {
+  if (income <= 0) return mid;
+  if (income <= 3_000_000) return low;
+  if (income <= 7_000_000) return mid;
+  return high;
+}
+
+export function recommendBudgetAllocation(
+  input: BudgetRecommendationInput
+): BudgetRecommendation {
+  const income = Math.max(0, Math.floor(input.routineMonthlyIncome));
+  const mandatory = Math.max(0, Math.floor(input.mandatoryMonthly));
+  const dependents = Math.max(0, Math.floor(input.dependents));
+  const notes: string[] = [];
+  const history = input.historyAvg || {};
+  const hasHistory = (input.monthsOfHistory || 0) >= 1;
+
+  const depBump = Math.min(0.12, dependents * 0.03); // tiap tanggungan +3% kebutuhan, maks +12%
+
+  const get = (id: string): number => {
+    switch (id) {
+      case 'kebutuhan-pokok': {
+        const h = history['Kebutuhan Harian'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * (needShare(income, 0.18, 0.14, 0.1) + depBump);
+      }
+      case 'makanan': {
+        const h = history['Makanan & Minuman'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * (needShare(income, 0.3, 0.25, 0.2) + depBump);
+      }
+      case 'transportasi': {
+        const h = history['Transportasi'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * needShare(income, 0.1, 0.08, 0.06);
+      }
+      case 'tagihan':
+        return mandatory;
+      case 'tabungan':
+        return Math.max(input.savingsTargetMonthly || 0, income * 0.1);
+      case 'dana-darurat':
+        return input.emergencyMonthlyContribution || 0;
+      case 'hiburan': {
+        const h = history['Hiburan'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * needShare(income, 0.03, 0.05, 0.08);
+      }
+      case 'belanja-pribadi': {
+        const h = history['Skincare'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * needShare(income, 0.03, 0.05, 0.06);
+      }
+      case 'pendidikan': {
+        const h = history['Pendidikan'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * 0.03;
+      }
+      case 'kesehatan': {
+        const h = history['Kesehatan'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * 0.03;
+      }
+      case 'keluarga':
+        return dependents > 0 ? income * (0.05 + 0.02 * Math.min(dependents, 3)) : 0;
+      case 'lainnya': {
+        const h = history['Lainnya'] || 0;
+        if (hasHistory && h > 0) return h;
+        return income * 0.02;
+      }
+      default:
+        return 0;
+    }
+  };
+
+  let categories: PlanningCategory[] = PLANNING_CATEGORY_DEFS.map((d) => ({
+    id: d.id,
+    label: d.label,
+    amount: roundToThousand(get(d.id)),
+    priority: d.priority,
+    isCustom: false,
+  }));
+
+  const totalOf = (cats: PlanningCategory[]) => cats.reduce((s, c) => s + c.amount, 0);
+  let total = totalOf(categories);
+  const reducedCategories: string[] = [];
+
+  // Kalau total melebihi pendapatan rutin: turunkan kategori fleksibel
+  // (prioritas 3 dulu, lalu 2), jangan sentuh kebutuhan wajib (prioritas 1).
+  if (income > 0 && total > income) {
+    for (const prio of [3, 2] as const) {
+      for (const c of categories) {
+        if (total <= income) break;
+        if (c.priority !== prio || c.amount <= 0) continue;
+        const cut = Math.min(c.amount, total - income);
+        c.amount -= cut;
+        total -= cut;
+        if (!reducedCategories.includes(c.label)) reducedCategories.push(c.label);
+      }
+      if (total <= income) break;
+    }
+  }
+
+  // Sisa pembulatan: sesuaikan di "Pengeluaran Lainnya" supaya total pas.
+  const roundedTotal = totalOf(categories);
+  if (roundedTotal !== total) {
+    const diff = total - roundedTotal;
+    const other = categories.find((c) => c.id === 'lainnya');
+    if (other) other.amount = Math.max(0, other.amount + diff);
+    total = totalOf(categories);
+  }
+
+  const overBudget = income > 0 && total > income;
+  const overBy = overBudget ? total - income : 0;
+  const remaining = Math.max(0, income - total);
+
+  if (income <= 0) {
+    notes.push('Pendapatan rutin belum diisi, jadi rekomendasi memakai angka 0. Isi sumber pendapatan di tab Pendapatan agar anggarannya realistis.');
+  } else if (overBudget) {
+    notes.push(
+      `Total anggaran masih melebihi pendapatan rutin sebesar ${overBy.toLocaleString('id-ID')}. ` +
+        'Kebutuhan wajib tidak diturunkan; sesuaikan kategori fleksibel atau naikkan pendapatan.'
+    );
+  }
+  if (reducedCategories.length > 0) {
+    notes.push(`Kategori yang diturunkan agar muat di pendapatan: ${reducedCategories.join(', ')}.`);
+  }
+  if (!hasHistory) {
+    notes.push('Belum ada riwayat pengeluaran yang cukup, jadi rekomendasi memakai perkiraan berdasarkan pendapatan. Setelah ada transaksi, rekomendasi akan menyesuaikan kebiasaanmu.');
+  }
+  if (dependents > 0) {
+    notes.push(`Tanggungan ${dependents} orang sudah diperhitungkan pada kebutuhan pokok, makanan, dan kebutuhan keluarga.`);
+  }
+  if (remaining > 0) {
+    notes.push(`Sisa ${remaining.toLocaleString('id-ID')} dari pendapatan belum dialokasikan — bisa ditambah ke tabungan atau dana darurat.`);
+  }
+
+  const basis =
+    `Dasar perhitungan: pendapatan rutin Rp${income.toLocaleString('id-ID')}/bulan` +
+    `, kewajiban Rp${mandatory.toLocaleString('id-ID')}/bulan` +
+    `, tanggungan ${dependents} orang` +
+    (hasHistory ? `, rata-rata pengeluaran ${input.monthsOfHistory} bulan terakhir.` : ', tanpa riwayat pengeluaran.');
+
+  return {
+    categories,
+    totalAllocated: total,
+    incomeUsed: income,
+    remaining,
+    overBudget,
+    overBy,
+    reducedCategories,
+    notes,
+    basis,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Emergency Fund Planner
+// ---------------------------------------------------------------------------
+
+export interface EmergencyFundEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: 'deposit' | 'withdraw';
+  amount: number;
+  note: string;
+  isEmergency: boolean; // penarikan darurat (true) atau bukan
+}
+
+export interface EmergencyFundState {
+  targetMonths: number; // 3, 6, 9, 12, atau khusus
+  mandatoryMonthly: number;
+  currentAmount: number;
+  monthlyContribution: number;
+  history: EmergencyFundEntry[];
+  updatedAt: string;
+}
+
+export interface EmergencyFundPlan {
+  targetMonths: number;
+  mandatoryMonthly: number;
+  targetAmount: number;
+  currentAmount: number;
+  remaining: number;
+  percent: number;
+  monthlyContribution: number;
+  monthsToTarget: number; // -1 bila kontribusi 0 dan belum tercapai
+  etaDate: string | null;
+  status: 'Tercapai' | 'Berjalan' | 'Belum Dimulai';
+}
+
+export function planEmergencyFund(
+  state: EmergencyFundState,
+  today: Date = new Date()
+): EmergencyFundPlan {
+  const mandatory = Math.max(0, Math.floor(state.mandatoryMonthly));
+  const months = Math.max(1, Math.floor(state.targetMonths) || 3);
+  const targetAmount = mandatory * months;
+  const current = Math.max(0, Math.floor(state.currentAmount));
+  const remaining = Math.max(0, targetAmount - current);
+  const percent = targetAmount > 0 ? Math.min(100, Math.round((current / targetAmount) * 100)) : 0;
+  const contribution = Math.max(0, Math.floor(state.monthlyContribution));
+  let monthsToTarget = -1;
+  let etaDate: string | null = null;
+  if (remaining <= 0) {
+    monthsToTarget = 0;
+    etaDate = today.toISOString().slice(0, 10);
+  } else if (contribution > 0) {
+    monthsToTarget = Math.ceil(remaining / contribution);
+    const eta = new Date(today.getFullYear(), today.getMonth() + monthsToTarget, today.getDate());
+    etaDate = eta.toISOString().slice(0, 10);
+  }
+  return {
+    targetMonths: months,
+    mandatoryMonthly: mandatory,
+    targetAmount,
+    currentAmount: current,
+    remaining,
+    percent,
+    monthlyContribution: contribution,
+    monthsToTarget,
+    etaDate,
+    status: remaining <= 0 ? 'Tercapai' : current > 0 ? 'Berjalan' : 'Belum Dimulai',
+  };
+}
+
+// Saran kontribusi bulanan: kejar target dalam N bulan tanpa melebihi
+// 20% dari sisa uang setelah kewajiban (jangan korbankan kebutuhan pokok).
+export function suggestEmergencyContribution(
+  remaining: number,
+  monthsToFinish: number,
+  moneyAfterObligations: number
+): number {
+  if (remaining <= 0) return 0;
+  const perMonth = Math.ceil(remaining / Math.max(1, monthsToFinish));
+  const cap = Math.floor(Math.max(0, moneyAfterObligations) * 0.2);
+  if (cap <= 0) return perMonth;
+  return Math.min(perMonth, cap);
+}
+
+// ---------------------------------------------------------------------------
+// Anggaran harian / mingguan / bulanan
+// ---------------------------------------------------------------------------
+
+export interface DailyBreakdownItem {
+  label: string;
+  amount: number;
+}
+
+export interface PeriodBudgets {
+  flexibleMonthly: number;
+  daily: number;
+  weekly: number;
+  monthly: number;
+  daysInMonth: number;
+  dailyBreakdown: DailyBreakdownItem[];
+}
+
+export function daysInMonth(year: number, monthZeroBased: number): number {
+  return new Date(year, monthZeroBased + 1, 0).getDate();
+}
+
+// Anggaran fleksibel bulanan -> harian (pakai jumlah hari aktual bulan itu)
+// dan mingguan. dailyBreakdown membagi jatah harian ke Makan, Transportasi,
+// Jajan, Hiburan, dan Harian lain berdasarkan pangsa dari riwayat/paket.
+export function computePeriodBudgets(
+  flexibleMonthly: number,
+  year: number,
+  monthZeroBased: number,
+  dailyShares: { label: string; share: number }[] = [
+    { label: 'Makan', share: 0.45 },
+    { label: 'Transportasi', share: 0.2 },
+    { label: 'Jajan', share: 0.15 },
+    { label: 'Hiburan', share: 0.1 },
+    { label: 'Harian lain', share: 0.1 },
+  ]
+): PeriodBudgets {
+  const flex = Math.max(0, Math.floor(flexibleMonthly));
+  const days = daysInMonth(year, monthZeroBased);
+  const daily = roundRupiah(flex / days);
+  const weekly = roundRupiah((flex * 7) / days);
+  const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
+  const dailyBreakdown = dailyShares.map((x) => ({
+    label: x.label,
+    amount: roundRupiah((daily * x.share) / totalShare),
+  }));
+  return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, dailyBreakdown };
+}
+
+// ---------------------------------------------------------------------------
+// Budget vs Actual — perbandingan anggaran dan realisasi
+// ---------------------------------------------------------------------------
+
+export interface BudgetActualRow {
+  category: string;
+  limit: number;
+  actual: number;
+  remaining: number;
+  percent: number; // 0..n (bisa >100)
+  status: 'Aman' | 'Hampir Habis' | 'Melebihi';
+  overBy: number;
+}
+
+export function compareBudgetVsActual(
+  limits: { category: string; monthlyLimit: number }[],
+  transactions: Transaction[],
+  periodKey: string, // 'YYYY-MM'
+  warnAt = 75,
+  almostAt = 90
+): BudgetActualRow[] {
+  const actualByCat: Record<string, number> = {};
+  for (const tx of transactions) {
+    if (tx.tipe !== 'Pengeluaran') continue;
+    if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (!tx.tanggal || tx.tanggal.slice(0, 7) !== periodKey) continue;
+    const amt = Number(tx.keluar) || 0;
+    if (amt <= 0) continue;
+    actualByCat[tx.kategori] = (actualByCat[tx.kategori] || 0) + amt;
+  }
+  return limits.map((l) => {
+    const actual = actualByCat[l.category] || 0;
+    const limit = Math.max(0, l.monthlyLimit);
+    const percent = limit > 0 ? Math.round((actual / limit) * 100) : actual > 0 ? 100 : 0;
+    const status: BudgetActualRow['status'] =
+      actual > limit ? 'Melebihi' : percent >= almostAt ? 'Hampir Habis' : 'Aman';
+    void warnAt;
+    return {
+      category: l.category,
+      limit,
+      actual,
+      remaining: limit - actual,
+      percent,
+      status,
+      overBy: Math.max(0, actual - limit),
+    };
+  });
+}
