@@ -1,6 +1,21 @@
 import { DEFAULT_CASH_ACCOUNT } from '../data/initialData';
 import { Account, BudgetLimit, SavingsGoal, Transaction, User } from '../types/finance';
 import { isSupabaseConfigured, supabase, supabaseUrlError } from './supabaseClient';
+import type {
+  BudgetRecommendation,
+  EmergencyFundState,
+  IncomeSource,
+} from './financialPlanning';
+import {
+  clearBudgetPlan,
+  loadBudgetPlan,
+  loadEmergencyFund,
+  loadIncomeSources,
+  saveBudgetPlan,
+  saveEmergencyFund,
+  saveIncomeSources,
+  type SavedBudgetPlan,
+} from './planningStorage';
 import {
   ensureDemoUserExists,
   getCurrentUser,
@@ -934,6 +949,195 @@ export async function saveUserBudgetsToSupabase(
   }
 }
 
+// ---------- Perencanaan Keuangan (Supabase + fallback lokal) ----------
+// Dipakai banyak pengguna: data perencanaan tersimpan di Supabase per user_id
+// supaya bisa dibuka dari perangkat mana saja. Kalau tabelnya belum dibuat
+// di Supabase (404) atau tidak ada internet, otomatis pakai data lokal di
+// perangkat — aplikasi tetap jalan, dan mulai tersinkron begitu tabelnya ada.
+// Tabel: income_sources, emergency_fund, budget_plans.
+
+export async function fetchIncomeSourcesFromSupabase(userId: string): Promise<IncomeSource[]> {
+  if (USE_LOCAL_FALLBACK) return loadIncomeSources(userId);
+  try {
+    const { data, error } = await supabase
+      .from('income_sources')
+      .select('*')
+      .eq('user_id', userId);
+
+    if (error || !data) return loadIncomeSources(userId);
+
+    return data.map((r: any) => ({
+      id: String(r.id),
+      name: String(r.name || 'Pendapatan'),
+      amount: Number(r.amount) || 0,
+      frequency: r.frequency || 'monthly',
+      receiveDate: r.receive_date || undefined,
+      isFixed: r.is_fixed !== false,
+      isRoutine: r.is_routine !== false,
+      category: String(r.category || 'Lainnya'),
+      note: r.note || undefined,
+      createdAt: r.created_at || new Date().toISOString(),
+    }));
+  } catch {
+    return loadIncomeSources(userId);
+  }
+}
+
+export async function saveIncomeSourcesToSupabase(
+  userId: string,
+  sources: IncomeSource[]
+): Promise<{ ok: boolean; error?: string }> {
+  saveIncomeSources(userId, sources);
+  if (USE_LOCAL_FALLBACK) return { ok: true };
+
+  try {
+    const rows = sources.map((s) => ({
+      id: s.id,
+      user_id: userId,
+      name: s.name,
+      amount: s.amount,
+      frequency: s.frequency,
+      receive_date: s.receiveDate || null,
+      is_fixed: s.isFixed,
+      is_routine: s.isRoutine,
+      category: s.category,
+      note: s.note || null,
+      created_at: s.createdAt,
+    }));
+
+    const { error: delError } = await supabase
+      .from('income_sources')
+      .delete()
+      .eq('user_id', userId);
+    if (delError) return { ok: false, error: delError.message };
+    if (rows.length > 0) {
+      const { error: upsertError } = await supabase.from('income_sources').upsert(rows);
+      if (upsertError) return { ok: false, error: upsertError.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron sumber pendapatan ke Supabase';
+    return { ok: false, error: message };
+  }
+}
+
+export async function fetchEmergencyFundFromSupabase(
+  userId: string
+): Promise<EmergencyFundState | null> {
+  if (USE_LOCAL_FALLBACK) return loadEmergencyFund(userId);
+  try {
+    const { data, error } = await supabase
+      .from('emergency_fund')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error || !data) return loadEmergencyFund(userId);
+
+    return {
+      targetMonths: Number(data.target_months) || 6,
+      mandatoryMonthly: Number(data.mandatory_monthly) || 0,
+      currentAmount: Number(data.current_amount) || 0,
+      monthlyContribution: Number(data.monthly_contribution) || 0,
+      history: Array.isArray(data.history) ? data.history : [],
+      updatedAt: data.updated_at || new Date().toISOString(),
+    };
+  } catch {
+    return loadEmergencyFund(userId);
+  }
+}
+
+export async function saveEmergencyFundToSupabase(
+  userId: string,
+  state: EmergencyFundState
+): Promise<{ ok: boolean; error?: string }> {
+  saveEmergencyFund(userId, state);
+  if (USE_LOCAL_FALLBACK) return { ok: true };
+
+  try {
+    const { error } = await supabase.from('emergency_fund').upsert({
+      user_id: userId,
+      target_months: state.targetMonths,
+      mandatory_monthly: state.mandatoryMonthly,
+      current_amount: state.currentAmount,
+      monthly_contribution: state.monthlyContribution,
+      history: state.history,
+      updated_at: state.updatedAt,
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron dana darurat ke Supabase';
+    return { ok: false, error: message };
+  }
+}
+
+export async function fetchBudgetPlanFromSupabase(
+  userId: string
+): Promise<SavedBudgetPlan | null> {
+  if (USE_LOCAL_FALLBACK) return loadBudgetPlan(userId);
+  try {
+    const { data, error } = await supabase
+      .from('budget_plans')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error || !data) return loadBudgetPlan(userId);
+
+    if (!Array.isArray(data.categories)) return loadBudgetPlan(userId);
+    return {
+      categories: data.categories,
+      totalAllocated: Number(data.total_allocated) || 0,
+      incomeUsed: Number(data.income_used) || 0,
+      remaining: Number(data.remaining) || 0,
+      updatedAt: data.updated_at || new Date().toISOString(),
+    };
+  } catch {
+    return loadBudgetPlan(userId);
+  }
+}
+
+export async function saveBudgetPlanToSupabase(
+  userId: string,
+  rec: BudgetRecommendation
+): Promise<{ ok: boolean; error?: string }> {
+  saveBudgetPlan(userId, rec);
+  if (USE_LOCAL_FALLBACK) return { ok: true };
+
+  try {
+    const { error } = await supabase.from('budget_plans').upsert({
+      user_id: userId,
+      categories: rec.categories,
+      total_allocated: rec.totalAllocated,
+      income_used: rec.incomeUsed,
+      remaining: rec.remaining,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal sinkron rencana anggaran ke Supabase';
+    return { ok: false, error: message };
+  }
+}
+
+export async function deleteBudgetPlanFromSupabase(
+  userId: string
+): Promise<{ ok: boolean; error?: string }> {
+  clearBudgetPlan(userId);
+  if (USE_LOCAL_FALLBACK) return { ok: true };
+
+  try {
+    const { error } = await supabase.from('budget_plans').delete().eq('user_id', userId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal menghapus rencana anggaran di Supabase';
+    return { ok: false, error: message };
+  }
+}
+
 export async function resetAllUserDataInSupabase(
   userId: string
 ): Promise<{ ok: boolean; error?: string }> {
@@ -944,6 +1148,16 @@ export async function resetAllUserDataInSupabase(
   saveUserAccounts(userId, cleanAccounts);
   saveUserSavingsGoals(userId, []);
   saveUserBudgets(userId, []);
+  saveIncomeSources(userId, []);
+  saveEmergencyFund(userId, {
+    targetMonths: 6,
+    mandatoryMonthly: 0,
+    currentAmount: 0,
+    monthlyContribution: 0,
+    history: [],
+    updatedAt: new Date().toISOString(),
+  });
+  clearBudgetPlan(userId);
 
   if (USE_LOCAL_FALLBACK) {
     return { ok: true };
@@ -977,6 +1191,15 @@ export async function resetAllUserDataInSupabase(
       await supabase.from('budgets').delete().eq('user_id', userId);
     } catch {
       // ignore optional budgets table error
+    }
+
+    // Tabel perencanaan juga opsional (dibuat belakangan); abaikan kalau belum ada.
+    try {
+      await supabase.from('income_sources').delete().eq('user_id', userId);
+      await supabase.from('emergency_fund').delete().eq('user_id', userId);
+      await supabase.from('budget_plans').delete().eq('user_id', userId);
+    } catch {
+      // ignore optional planning tables error
     }
 
     return { ok: true };

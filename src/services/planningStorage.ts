@@ -1,8 +1,9 @@
 // Penyimpanan lokal perencanaan keuangan (localStorage per pengguna).
-// SENGAJA lokal saja: atas perintah Ananda 2026-12-15, fitur perencanaan
-// tidak memakai Supabase (tidak ada tabel baru, tidak ada sinkronisasi).
-// Pola kunci mengikuti penyimpanan lokal yang sudah ada (fi_*_by_user:
-// satu kunci berisi peta userId -> data).
+// Ini lapisan CADANGAN lokal: fungsi sync di supabaseService.ts selalu
+// menulis ke sini dulu, lalu ke Supabase. Kalau tabel Supabase belum ada
+// atau tidak ada internet, data tetap aman di perangkat dan tersinkron
+// begitu tabelnya tersedia. Pola kunci mengikuti penyimpanan lokal yang
+// sudah ada (fi_*_by_user: satu kunci berisi peta userId -> data).
 import type {
   BudgetRecommendation,
   EmergencyFundState,
