@@ -633,7 +633,7 @@ export function computePeriodBudgets(
   monthZeroBased: number,
   historyAvg: Record<string, number> = {},
   dailyShares: { label: string; share: number }[] = [
-    { label: 'Makan', share: 0.45 },
+    { label: 'Makan & Minuman', share: 0.45 },
     { label: 'Transportasi', share: 0.2 },
     { label: 'Jajan', share: 0.15 },
     { label: 'Hiburan', share: 0.1 },
@@ -663,7 +663,7 @@ export function computePeriodBudgets(
     return { min: rs.reduce((s, r) => s + r.min, 0), max: rs.reduce((s, r) => s + r.max, 0) };
   };
   const historyRows = [
-    { label: 'Makan', value: historyAvg['Makanan & Minuman'] || 0, visits: historyVisits['Makanan & Minuman'] || null },
+    { label: 'Makan & Minuman', value: historyAvg['Makanan & Minuman'] || 0, visits: historyVisits['Makanan & Minuman'] || null },
     { label: 'Transportasi', value: historyAvg['Transportasi'] || 0, visits: historyVisits['Transportasi'] || null },
     { label: 'Jajan', value: 0, visits: null },
     { label: 'Hiburan', value: historyAvg['Hiburan'] || 0, visits: historyVisits['Hiburan'] || null },
