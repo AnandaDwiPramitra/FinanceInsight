@@ -42,6 +42,7 @@ import {
   markPendingSync,
   type PendingEntity,
 } from '../services/offlineSyncService';
+import { patternMonthlySavingsFromDeposits } from '../services/financialPlanning';
 import {
   Account,
   AccountType,
@@ -1062,6 +1063,46 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [user, showToast]
   );
 
+  // Perbaiki target goal tabungan bulanan yang masih memakai nilai bunga saja
+  // (mis. Desember 2026: Rp930 dari bunga, padahal pola 3 bulan sebelumnya
+  // 300rb/bulan). Hanya menyentuh goal bulanan otomatis ("Tabungan <Bulan>")
+  // yang bulan itu belum ada setorannya dan targetnya sama dengan total bunga
+  // yang terkumpul (toleransi pembulatan Rp10) — jadi target yang diubah
+  // manual oleh pengguna tidak ikut berubah.
+  useEffect(() => {
+    if (transactions.length === 0 || savingsGoals.length === 0) return;
+    const depositTotals = new Map<string, number>();
+    const collectedTotals = new Map<string, number>();
+    const rowsByMonth = new Map<string, Transaction[]>();
+    transactions.forEach((t) => {
+      const mKey = resolveTransactionPeriodKey(t);
+      if (!/^\d{4}-\d{2}$/.test(mKey)) return;
+      const list = rowsByMonth.get(mKey) || [];
+      list.push(t);
+      rowsByMonth.set(mKey, list);
+    });
+    rowsByMonth.forEach((rows, mKey) => {
+      const depositRows = rows.filter(isWorkbookSavingsDepositTransaction);
+      depositTotals.set(mKey, computeSavingsRowsTotal(depositRows));
+      const matchedRows = rows.filter(isWorkbookSavingsTransaction);
+      collectedTotals.set(mKey, computeSavingsRowsTotal(matchedRows));
+    });
+    let changed = false;
+    const next = savingsGoals.map((g) => {
+      const mKey = g.periodKey || '';
+      if (!/^\d{4}-\d{2}$/.test(mKey)) return g;
+      if (!(g.name || '').startsWith('Tabungan ')) return g;
+      if ((depositTotals.get(mKey) || 0) > 0) return g;
+      const pattern = patternMonthlySavingsFromDeposits(depositTotals, mKey);
+      if (pattern <= 0 || g.targetAmount >= pattern) return g;
+      const monthCollected = collectedTotals.get(mKey) || 0;
+      if (Math.abs(g.targetAmount - monthCollected) > 10) return g;
+      changed = true;
+      return { ...g, targetAmount: pattern };
+    });
+    if (changed) persistSavingsGoals(next);
+  }, [transactions, savingsGoals, persistSavingsGoals]);
+
   const persistBudgets = useCallback(
     (next: BudgetLimit[]) => {
       budgetsRef.current = next;
@@ -1530,12 +1571,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const monthDeposit = depositTotalsByMonth.get(monthKey) || 0;
           const monthLabel = getMonthLabel(monthKey);
           const goalName = `Tabungan ${monthLabel}`;
+          // Bulan yang setorannya belum masuk: target mengikuti pola setoran
+          // bulan-bulan sebelumnya (median 3 bulan terakhir), bukan cuma
+          // bunga yang terkumpul sejauh ini.
+          const patternSavings = patternMonthlySavingsFromDeposits(depositTotalsByMonth, monthKey);
           const targetAmount =
             explicitMonthlyTarget && explicitMonthlyTarget > 0
               ? explicitMonthlyTarget
               : monthDeposit > 0
                 ? monthDeposit
-                : monthCollected;
+                : patternSavings > 0
+                  ? patternSavings
+                  : monthCollected;
           const targetDate = getLastDayOfMonthISO(monthKey);
           const detectedAcc = resolveAccountForRows(matchedMonthTxs);
           const txIds = matchedMonthTxs.map((t) => t.id);
