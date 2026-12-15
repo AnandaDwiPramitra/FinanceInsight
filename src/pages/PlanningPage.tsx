@@ -1481,7 +1481,7 @@ export const PlanningPage: React.FC = () => {
               <InfoHelp
                 label="Tentang rincian jatah bulanan"
                 title="Rincian jatah bulanan"
-                text="Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Total jatah bisa melebihi uang fleksibel."
+                text="Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Angka per kali = jatah dibagi hari belanja bulan itu, bukan dibagi 30."
               />
             </h3>
             <div className="mt-2 space-y-1.5">
@@ -1499,7 +1499,7 @@ export const PlanningPage: React.FC = () => {
                       </span>
                       <span className="block text-[11px] text-zinc-400">
                         {b.usual > 0
-                          ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}`
+                          ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}${b.perVisit ? ` · ±${formatMoney(b.perVisit)} per kali` : ''}`
                           : b.label === 'Jajan'
                             ? 'belum ada jajan tercatat'
                             : 'belum ada riwayat'}
