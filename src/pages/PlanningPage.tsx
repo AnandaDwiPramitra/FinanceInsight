@@ -24,7 +24,8 @@ import { useToast } from '../context/ToastContext';
 import { formatMoney } from '../utils/formatMoney';
 import {
   averageMonthlySpendingByCategory,
-  averageMonthlyCountByCategory,
+  visitDaysRangeByCategory,
+  formatVisitFrequency,
   compareBudgetVsActual,
   computePeriodBudgets,
   detectMonthlySavings,
@@ -149,8 +150,8 @@ export const PlanningPage: React.FC = () => {
     () => averageMonthlySpendingByCategory(transactions, 3, now),
     [transactions, now]
   );
-  const historyCount = useMemo(
-    () => averageMonthlyCountByCategory(transactions, 3, now),
+  const historyVisits = useMemo(
+    () => visitDaysRangeByCategory(transactions, 3, now),
     [transactions, now]
   );
   const suggestedMandatory = useMemo(
@@ -536,8 +537,8 @@ export const PlanningPage: React.FC = () => {
       effectiveEmergencyContribution
   );
   const periodBudgets = useMemo(
-    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, historyAvg, undefined, historyCount),
-    [flexibleMonthly, periodYear, periodMonthNum, historyAvg, historyCount]
+    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, historyAvg, undefined, historyVisits),
+    [flexibleMonthly, periodYear, periodMonthNum, historyAvg, historyVisits]
   );
   // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank).
   const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
@@ -1404,7 +1405,7 @@ export const PlanningPage: React.FC = () => {
                       {b.monthly === 0 && b.label === 'Jajan'
                         ? 'tidak ada kategori sendiri — sudah termasuk di Makan'
                         : b.usual > 0
-                          ? `biasanya ${formatMoney(b.usual)}${b.count >= 1 ? ` · ±${b.count}x/bulan` : ''}`
+                          ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}`
                           : 'belum ada riwayat'}
                     </span>
                   </span>
