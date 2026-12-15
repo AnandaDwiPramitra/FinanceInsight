@@ -47,6 +47,7 @@ const MOBILE_TABS: NavItem[] = [
   { to: '/transactions', label: 'Transaksi', icon: ListOrdered },
   { to: '/accounts', label: 'Akun', icon: Wallet },
   { to: '/analysis', label: 'Analisis', icon: BarChart3 },
+  { to: '/planning', label: 'Perencanaan', icon: Calculator },
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
