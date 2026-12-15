@@ -15,6 +15,7 @@ const INCOME_KEY = 'fi_income_sources_by_user';
 const EMERGENCY_KEY = 'fi_emergency_fund_by_user';
 const PLAN_KEY = 'fi_budget_plan_by_user';
 const BREAKDOWN_DAYS_KEY = 'fi_breakdown_days_by_user';
+const SAVINGS_TARGET_KEY = 'fi_savings_target_by_user';
 
 function readMap<T>(key: string): Record<string, T> {
   try {
@@ -120,6 +121,25 @@ export function saveBreakdownDayOverrides(userId: string, overrides: Record<stri
   const map = readMap<Record<string, number>>(BREAKDOWN_DAYS_KEY);
   map[userId] = overrides;
   writeMap(BREAKDOWN_DAYS_KEY, map);
+}
+
+// Target tabungan bulanan pilihan pengguna (Rp/bulan). Hanya disimpan di
+// perangkat ini. Kalau belum pernah diatur, kembalikan null supaya
+// deteksi dari riwayat setoran yang dipakai.
+export function loadSavingsTarget(userId: string): number | null {
+  const raw = readMap<number>(SAVINGS_TARGET_KEY)[userId];
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return null;
+  return Math.floor(raw);
+}
+
+export function saveSavingsTarget(userId: string, amount: number | null): void {
+  const map = readMap<number>(SAVINGS_TARGET_KEY);
+  if (amount === null) {
+    delete map[userId];
+  } else {
+    map[userId] = Math.floor(amount);
+  }
+  writeMap(SAVINGS_TARGET_KEY, map);
 }
 
 export function newId(prefix: string): string {

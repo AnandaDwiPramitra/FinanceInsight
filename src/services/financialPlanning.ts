@@ -857,11 +857,13 @@ export function suggestEmergencyContribution(
 }
 
 // Penyeimbang saat rencana anggaran melebihi pemasukan: jeda kontribusi
-// dana darurat dulu (turunkan secukupnya, mentok 0), sebelum menyentuh
-// yang lain. Tabungan TIDAK PERNAH dipangkas di sini — itu pilihan
-// pengguna sendiri, bukan pemangkasan otomatis. Kebutuhan wajib juga
-// tidak disentuh. Kalau dana darurat sudah 0 tapi rencana masih
-// melebihi, sisanya dilaporkan apa adanya lewat remainingOverBy.
+// dana darurat PENUH ke 0 dulu, sebelum menyentuh yang lain. Bukan
+// dipangkas sebagian: sisanya tetap di kas/digital pengguna (pilihan
+// pengguna 2026-12-15), bukan dialihkan ke dana darurat. Tabungan TIDAK
+// PERNAH dipangkas di sini — itu pilihan pengguna sendiri, bukan
+// pemangkasan otomatis. Kebutuhan wajib juga tidak disentuh. Kalau dana
+// darurat sudah 0 tapi rencana masih melebihi, sisanya dilaporkan apa
+// adanya lewat remainingOverBy.
 export function balancePlanByPausingEmergencyFund<T extends { id: string; amount: number }>(
   categories: T[],
   income: number
@@ -875,11 +877,30 @@ export function balancePlanByPausingEmergencyFund<T extends { id: string; amount
   if (!ef || ef.amount <= 0) {
     return { categories, pausedAmount: 0, remainingOverBy: overBy };
   }
-  const cut = Math.min(ef.amount, overBy);
   const next = categories.map((c) =>
-    c.id === 'dana-darurat' ? { ...c, amount: c.amount - cut } : c
+    c.id === 'dana-darurat' ? { ...c, amount: 0 } : c
   );
-  return { categories: next, pausedAmount: cut, remainingOverBy: overBy - cut };
+  return {
+    categories: next,
+    pausedAmount: ef.amount,
+    remainingOverBy: Math.max(0, overBy - ef.amount),
+  };
+}
+
+// Target tabungan bulanan otomatis: pilihan pengguna yang tersimpan menang
+// atas deteksi riwayat; kalau belum pernah diatur, pakai deteksi setoran.
+export function resolveAutoSavingsTarget(
+  storedPreference: number | null,
+  detected: number
+): number {
+  if (
+    storedPreference !== null &&
+    Number.isFinite(storedPreference) &&
+    storedPreference >= 0
+  ) {
+    return Math.floor(storedPreference);
+  }
+  return Math.max(0, Math.floor(detected));
 }
 
 // Rencana penarikan dana darurat dengan auto-balancing tunai & digital.
