@@ -17,6 +17,9 @@ export const AdaptivePage: React.FC = () => {
     activeSavingsTarget,
     sharedForecast,
     safeSavingsOverride,
+    cashBalance,
+    digitalBalance,
+    seaBankBalance,
   } = useFinance();
 
   const [caraKerjaOpen, setCaraKerjaOpen] = useState(false);
@@ -112,6 +115,11 @@ export const AdaptivePage: React.FC = () => {
   const targetAlloc = optimization.totalOptimalAllocation;
   const sisaAnggaranSebelumSimulasi = Math.max(0, targetAlloc - actualExpense);
   const remainingBudget = Math.max(0, sisaAnggaranSebelumSimulasi - extraExpenseSim);
+  // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank) —
+  // ditampilkan supaya jelas bedanya dengan Sisa Anggaran (sisa rencana
+  // bulan ini, bukan uang di tangan).
+  const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
+  const spendableLiquid = Math.max(0, cashBalance) + spendableDigital;
 
   // Belanja per kategori bulan ini (dipakai untuk menghitung SISA kuota
   // harian dan pos wajib yang belum terealisasi).
@@ -244,7 +252,7 @@ export const AdaptivePage: React.FC = () => {
             <p className="font-mono-num tabular-nums text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
               {formatMoney(remainingBudget)}
             </p>
-            <span className="text-[11px] text-zinc-400 mt-0.5 block">menuju target tabungan</span>
+            <span className="text-[11px] text-zinc-400 mt-0.5 block">sisa dari anggaran bulan ini</span>
           </div>
           <div>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">Realisasi Pengeluaran</span>
@@ -259,6 +267,17 @@ export const AdaptivePage: React.FC = () => {
             Pos wajib yang belum dibayar ({formatMoney(unrealizedEssential)}) melebihi sisa anggaran ({formatMoney(remainingBudget)}) — batas harian Rp0. Tahan belanja fleksibel atau turunkan target tabungan di Optimasi.
           </p>
         )}
+        <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+          Saldo tunai + digital saat ini <b>{formatMoney(spendableLiquid)}</b> — uang di
+          tangan, bukan sisa anggaran.
+          <InfoHelp
+            label="Tentang Sisa Anggaran dan saldo"
+            title="Sisa Anggaran bukan saldo"
+            text="Sisa Anggaran adalah sisa dari anggaran bulan ini setelah dikurangi yang sudah dibelanjakan. Saldo adalah uang di tangan, akumulasi semua bulan."
+            formula={`Sisa Anggaran ${formatMoney(remainingBudget)} = Anggaran ${formatMoney(targetAlloc)} − Belanja ${formatMoney(actualExpense)}`}
+            formulaLabel="Hitungan:"
+          />
+        </p>
       </section>
 
       {/* Adaptive Status Banner */}
