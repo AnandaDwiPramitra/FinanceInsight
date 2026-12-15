@@ -1133,6 +1133,17 @@ export function budgetCategoryOf(txCategory: string): string {
   return BUDGET_ROLLUP[canonical] ?? canonical;
 }
 
+// Batas anggaran hanya untuk POS BELANJA: Tabungan dan Dana Darurat bukan
+// pengeluaran (uangnya tidak habis dibelanjakan), dan batas 0 tidak ada
+// gunanya dilacak — keduanya cuma menghasilkan bar kosong di Anggaran vs
+// Realisasi. Dipakai saat "Terapkan sebagai batas anggaran" dan saat
+// menampilkan bar, supaya batas lama yang telanjur tersimpan juga hilang.
+export function isSpendingBudgetLimit(category: string, monthlyLimit: number): boolean {
+  if (!(monthlyLimit > 0)) return false;
+  const c = (category || '').trim().toLowerCase();
+  return c !== 'tabungan' && c !== 'dana-darurat' && c !== 'dana darurat';
+}
+
 export function compareBudgetVsActual(
   limits: { category: string; monthlyLimit: number }[],
   transactions: Transaction[],
