@@ -2219,7 +2219,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       computeOptimization({
         transactions: filteredTransactions,
         selectedPeriod,
-        savingsTarget: savingsSummary.activeTargetAmount || 300000,
+        savingsTarget: savingsSummary.activeTargetAmount || 0,
       }),
     [filteredTransactions, selectedPeriod, savingsSummary.activeTargetAmount]
   );
