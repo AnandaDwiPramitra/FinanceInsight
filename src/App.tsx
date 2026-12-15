@@ -18,6 +18,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
 import { SavingsPage } from './pages/SavingsPage';
 import { TransactionDetailPage } from './pages/TransactionDetailPage';
+import { WarningsPage } from './pages/WarningsPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { AiAnalysisResult } from './types/finance';
 
@@ -199,6 +200,14 @@ export function App() {
                 element={
                   <ProtectedShell>
                     {() => <PlanningPage />}
+                  </ProtectedShell>
+                }
+              />
+              <Route
+                path="/peringatan"
+                element={
+                  <ProtectedShell>
+                    {() => <WarningsPage />}
                   </ProtectedShell>
                 }
               />
