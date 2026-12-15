@@ -245,8 +245,8 @@ export const PLANNING_CATEGORY_DEFS: { id: string; label: string; priority: 1 | 
   { id: 'makanan', label: 'Makanan & Minuman', priority: 1 },
   { id: 'transportasi', label: 'Transportasi', priority: 1 },
   { id: 'tagihan', label: 'Tagihan & Kewajiban', priority: 1 },
-  { id: 'tabungan', label: 'Tabungan', priority: 2 },
-  { id: 'dana-darurat', label: 'Dana Darurat', priority: 2 },
+  { id: 'tabungan', label: 'Tabungan', priority: 1 },
+  { id: 'dana-darurat', label: 'Dana Darurat', priority: 1 },
   { id: 'hiburan', label: 'Hiburan', priority: 3 },
   { id: 'belanja-pribadi', label: 'Belanja Pribadi', priority: 3 },
   { id: 'pendidikan', label: 'Pendidikan & Pengembangan Diri', priority: 2 },
@@ -557,6 +557,7 @@ export function computePeriodBudgets(
   flexibleMonthly: number,
   year: number,
   monthZeroBased: number,
+  historyAvg: Record<string, number> = {},
   dailyShares: { label: string; share: number }[] = [
     { label: 'Makan', share: 0.45 },
     { label: 'Transportasi', share: 0.2 },
@@ -569,11 +570,39 @@ export function computePeriodBudgets(
   const days = daysInMonth(year, monthZeroBased);
   const daily = roundRupiah(flex / days);
   const weekly = roundRupiah((flex * 7) / days);
-  const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
-  const dailyBreakdown = dailyShares.map((x) => ({
-    label: x.label,
-    amount: roundRupiah((daily * x.share) / totalShare),
-  }));
+  // Rincian jatah harian: ikuti kebiasaan belanja pengguna dari riwayat
+  // 3 bulan terakhir — BUKAN pembagian tetap. Tiap baris dari rata-rata
+  // bulanannya, diskalakan supaya jumlahnya pas dengan uang fleksibel bulan
+  // itu. Jajan tidak punya kategori sendiri di transaksi — sudah termasuk
+  // di Makan. Kalau belum ada riwayat, pakai pembagian tetap.
+  const historyRows = [
+    { label: 'Makan', value: historyAvg['Makanan & Minuman'] || 0 },
+    { label: 'Transportasi', value: historyAvg['Transportasi'] || 0 },
+    { label: 'Jajan', value: 0 },
+    { label: 'Hiburan', value: historyAvg['Hiburan'] || 0 },
+    {
+      label: 'Harian lain',
+      value:
+        (historyAvg['Skincare'] || 0) +
+        (historyAvg['Internet'] || 0) +
+        (historyAvg['Kebutuhan Harian'] || 0),
+    },
+  ];
+  const historyTotal = historyRows.reduce((s, r) => s + r.value, 0);
+  let dailyBreakdown: { label: string; amount: number }[];
+  if (historyTotal > 0 && flex > 0) {
+    const scale = flex / historyTotal;
+    dailyBreakdown = historyRows.map((r) => ({
+      label: r.label,
+      amount: roundRupiah((r.value * scale) / days),
+    }));
+  } else {
+    const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
+    dailyBreakdown = dailyShares.map((x) => ({
+      label: x.label,
+      amount: roundRupiah((daily * x.share) / totalShare),
+    }));
+  }
   return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, dailyBreakdown };
 }
 
