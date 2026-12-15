@@ -1,0 +1,1141 @@
+// Halaman Perencanaan Keuangan — Prioritas 1 (lokal saja, tanpa Supabase).
+// Empat tab: Anggaran Cerdas (Smart Budget Planner), Pendapatan (Income
+// Tracker), Dana Darurat (Emergency Fund Planner), Harian/Mingguan/Bulanan.
+// Semua data baru (sumber pendapatan, dana darurat, rencana anggaran)
+// disimpan di localStorage per pengguna (planningStorage.ts).
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Banknote,
+  CalendarDays,
+  Calculator,
+  PiggyBank,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
+import { formatThousands, parseRawNumber, useFinance } from '../context/FinanceContext';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { formatMoney } from '../utils/formatMoney';
+import {
+  averageMonthlySpendingByCategory,
+  compareBudgetVsActual,
+  computePeriodBudgets,
+  estimateMandatoryMonthly,
+  INCOME_FREQUENCY_LABELS,
+  INCOME_SOURCE_CATEGORIES,
+  planEmergencyFund,
+  PLANNING_CATEGORY_DEFS,
+  projectIncome,
+  recommendBudgetAllocation,
+  suggestEmergencyContribution,
+  type EmergencyFundEntry,
+  type EmergencyFundState,
+  type IncomeFrequency,
+  type IncomeSource,
+  type PlanningCategory,
+} from '../services/financialPlanning';
+import {
+  clearBudgetPlan,
+  loadBudgetPlan,
+  loadEmergencyFund,
+  loadIncomeSources,
+  newId,
+  saveBudgetPlan,
+  saveEmergencyFund,
+  saveIncomeSources,
+} from '../services/planningStorage';
+
+type TabId = 'anggaran' | 'pendapatan' | 'darurat' | 'periode';
+
+const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'anggaran', label: 'Anggaran', icon: Calculator },
+  { id: 'pendapatan', label: 'Pendapatan', icon: Wallet },
+  { id: 'darurat', label: 'Dana Darurat', icon: ShieldCheck },
+  { id: 'periode', label: 'Harian / Mingguan / Bulanan', icon: CalendarDays },
+];
+
+// Pemetaan kategori rencana -> kategori transaksi (untuk "Terapkan sebagai
+// batas anggaran"). Tabungan dan dana darurat bukan batas pengeluaran,
+// jadi tidak diterapkan.
+const CATEGORY_TO_TX: Record<string, string> = {
+  makanan: 'Makanan & Minuman',
+  transportasi: 'Transportasi',
+  'kebutuhan-pokok': 'Kebutuhan Harian',
+  tagihan: 'Tagihan',
+  hiburan: 'Hiburan',
+  kesehatan: 'Kesehatan',
+  pendidikan: 'Pendidikan',
+  lainnya: 'Lainnya',
+};
+
+function monthKeyOf(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export const PlanningPage: React.FC = () => {
+  const finance = useFinance();
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const userId = user?.id ?? 'anonymous';
+  const { transactions, budgets, setBudgetLimit } = finance;
+
+  const [tab, setTab] = useState<TabId>('anggaran');
+  const now = useMemo(() => new Date(), []);
+  const currentPeriod = monthKeyOf(now);
+
+  // ---------- Data perencanaan (localStorage) ----------
+  const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
+  const [emergency, setEmergency] = useState<EmergencyFundState>({
+    targetMonths: 6,
+    mandatoryMonthly: 0,
+    currentAmount: 0,
+    monthlyContribution: 0,
+    history: [],
+    updatedAt: todayIso(),
+  });
+  const [planLoaded, setPlanLoaded] = useState(false);
+
+  useEffect(() => {
+    setIncomeSources(loadIncomeSources(userId));
+    const ef = loadEmergencyFund(userId);
+    if (ef) setEmergency(ef);
+    setPlanLoaded(true);
+  }, [userId]);
+
+  const persistSources = (next: IncomeSource[]) => {
+    setIncomeSources(next);
+    saveIncomeSources(userId, next);
+  };
+  const persistEmergency = (next: EmergencyFundState) => {
+    setEmergency(next);
+    saveEmergencyFund(userId, next);
+  };
+
+  // ---------- Turunan dari data ----------
+  const projection = useMemo(() => projectIncome(incomeSources), [incomeSources]);
+  const historyAvg = useMemo(
+    () => averageMonthlySpendingByCategory(transactions, 3, now),
+    [transactions, now]
+  );
+  const suggestedMandatory = useMemo(
+    () => estimateMandatoryMonthly(transactions, 3, now),
+    [transactions, now]
+  );
+  const actualIncomeThisMonth = useMemo(() => {
+    let sum = 0;
+    for (const tx of transactions) {
+      if (tx.tipe !== 'Pemasukan') continue;
+      if (!tx.tanggal || tx.tanggal.slice(0, 7) !== currentPeriod) continue;
+      if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+      sum += Number(tx.masuk) || 0;
+    }
+    return sum;
+  }, [transactions, currentPeriod]);
+
+  // ---------- Tab Anggaran ----------
+  const [incomeOverride, setIncomeOverride] = useState<string | null>(null);
+  const [mandatoryOverride, setMandatoryOverride] = useState<string | null>(null);
+  const [dependents, setDependents] = useState(0);
+  const [savingsTarget, setSavingsTarget] = useState('');
+  const [emergencyContribution, setEmergencyContribution] = useState('');
+  const [editedCats, setEditedCats] = useState<PlanningCategory[] | null>(null);
+  const [newCatLabel, setNewCatLabel] = useState('');
+  const [newCatAmount, setNewCatAmount] = useState('');
+
+  const effectiveIncome =
+    incomeOverride !== null ? parseRawNumber(incomeOverride) : projection.routineMonthly;
+  const effectiveMandatory =
+    mandatoryOverride !== null ? parseRawNumber(mandatoryOverride) : suggestedMandatory;
+
+  const recommendation = useMemo(
+    () =>
+      recommendBudgetAllocation({
+        routineMonthlyIncome: effectiveIncome,
+        mandatoryMonthly: effectiveMandatory,
+        dependents,
+        savingsTargetMonthly: parseRawNumber(savingsTarget),
+        emergencyMonthlyContribution: parseRawNumber(emergencyContribution),
+        historyAvg,
+        monthsOfHistory: 3,
+      }),
+    [effectiveIncome, effectiveMandatory, dependents, savingsTarget, emergencyContribution, historyAvg]
+  );
+
+  // Kategori yang tampil: hasil edit pengguna kalau ada, kalau tidak rekomendasi.
+  // Saat rekomendasi berubah karena input berubah, ikuti rekomendasi (kecuali
+  // pengguna sedang mengedit — edit menimpa lewat setEditedCats).
+  const displayCats: PlanningCategory[] = editedCats ?? recommendation.categories;
+  const displayTotal = displayCats.reduce((s, c) => s + c.amount, 0);
+  const displayRemaining = Math.max(0, effectiveIncome - displayTotal);
+  const displayOver = effectiveIncome > 0 && displayTotal > effectiveIncome;
+
+  const savedPlan = planLoaded ? loadBudgetPlan(userId) : null;
+
+  const editCatAmount = (id: string, raw: string) => {
+    const amount = parseRawNumber(raw);
+    const base = editedCats ?? recommendation.categories;
+    setEditedCats(base.map((c) => (c.id === id ? { ...c, amount } : c)));
+  };
+  const setCatPriority = (id: string, priority: 1 | 2 | 3) => {
+    const base = editedCats ?? recommendation.categories;
+    setEditedCats(base.map((c) => (c.id === id ? { ...c, priority } : c)));
+  };
+  const deleteCat = (id: string) => {
+    const base = editedCats ?? recommendation.categories;
+    setEditedCats(base.filter((c) => c.id !== id));
+  };
+  const addCustomCat = () => {
+    const label = newCatLabel.trim();
+    const amount = parseRawNumber(newCatAmount);
+    if (!label) {
+      showToast({ type: 'error', title: 'Isi dulu nama kategorinya.' });
+      return;
+    }
+    const base = editedCats ?? recommendation.categories;
+    setEditedCats([
+      ...base,
+      { id: newId('cat'), label, amount, priority: 3, isCustom: true },
+    ]);
+    setNewCatLabel('');
+    setNewCatAmount('');
+  };
+
+  const handleSavePlan = () => {
+    saveBudgetPlan(userId, {
+      categories: displayCats,
+      totalAllocated: displayTotal,
+      incomeUsed: effectiveIncome,
+      remaining: displayRemaining,
+      overBudget: displayOver,
+      overBy: Math.max(0, displayTotal - effectiveIncome),
+      reducedCategories: [],
+      notes: [],
+      basis: recommendation.basis,
+    });
+    showToast({ type: 'success', title: 'Rencana anggaran disimpan di perangkat ini.' });
+  };
+
+  const handleApplyPlan = () => {
+    let applied = 0;
+    const skipped: string[] = [];
+    for (const c of displayCats) {
+      const txCat = CATEGORY_TO_TX[c.id] ?? (c.isCustom ? undefined : undefined);
+      if (!txCat) {
+        skipped.push(c.label);
+        continue;
+      }
+      setBudgetLimit({ category: txCat, monthlyLimit: c.amount, periodKey: 'all' });
+      applied += 1;
+    }
+    showToast({
+      type: applied > 0 ? 'success' : 'error',
+      title:
+        applied > 0
+          ? `Diterapkan sebagai batas anggaran: ${applied} kategori.${skipped.length > 0 ? ` Tidak diterapkan: ${skipped.join(', ')} (bukan batas pengeluaran).` : ''}`
+          : 'Tidak ada kategori yang bisa diterapkan sebagai batas anggaran.',
+    });
+  };
+
+  const handleResetPlan = () => {
+    setEditedCats(null);
+    setIncomeOverride(null);
+    setMandatoryOverride(null);
+    setDependents(0);
+    setSavingsTarget('');
+    setEmergencyContribution('');
+    clearBudgetPlan(userId);
+    showToast({ type: 'success', title: 'Rencana anggaran direset ke rekomendasi otomatis.' });
+  };
+
+  const budgetActual = useMemo(
+    () => compareBudgetVsActual(budgets, transactions, currentPeriod),
+    [budgets, transactions, currentPeriod]
+  );
+
+  // ---------- Tab Pendapatan ----------
+  const [srcName, setSrcName] = useState('');
+  const [srcAmount, setSrcAmount] = useState('');
+  const [srcFrequency, setSrcFrequency] = useState<IncomeFrequency>('monthly');
+  const [srcCategory, setSrcCategory] = useState<string>(INCOME_SOURCE_CATEGORIES[0]);
+  const [srcFixed, setSrcFixed] = useState(true);
+  const [srcRoutine, setSrcRoutine] = useState(true);
+  const [srcDate, setSrcDate] = useState('');
+  const [editingSrcId, setEditingSrcId] = useState<string | null>(null);
+
+  const resetSrcForm = () => {
+    setSrcName('');
+    setSrcAmount('');
+    setSrcFrequency('monthly');
+    setSrcCategory(INCOME_SOURCE_CATEGORIES[0]);
+    setSrcFixed(true);
+    setSrcRoutine(true);
+    setSrcDate('');
+    setEditingSrcId(null);
+  };
+
+  const handleSaveSource = () => {
+    const amount = parseRawNumber(srcAmount);
+    if (!srcName.trim()) {
+      showToast({ type: 'error', title: 'Isi dulu nama sumber pendapatannya.' });
+      return;
+    }
+    if (amount <= 0) {
+      showToast({ type: 'error', title: 'Nominal harus lebih dari 0.' });
+      return;
+    }
+    const src: IncomeSource = {
+      id: editingSrcId ?? newId('inc'),
+      name: srcName.trim(),
+      amount,
+      frequency: srcFrequency,
+      receiveDate: srcDate || undefined,
+      isFixed: srcFixed,
+      isRoutine: srcRoutine,
+      category: srcCategory,
+      createdAt: todayIso(),
+    };
+    if (editingSrcId) {
+      persistSources(incomeSources.map((s) => (s.id === editingSrcId ? src : s)));
+      showToast({ type: 'success', title: 'Sumber pendapatan diperbarui.' });
+    } else {
+      persistSources([...incomeSources, src]);
+      showToast({ type: 'success', title: 'Sumber pendapatan ditambahkan.' });
+    }
+    resetSrcForm();
+  };
+
+  const handleEditSource = (s: IncomeSource) => {
+    setEditingSrcId(s.id);
+    setSrcName(s.name);
+    setSrcAmount(formatThousands(s.amount));
+    setSrcFrequency(s.frequency);
+    setSrcCategory(s.category);
+    setSrcFixed(s.isFixed);
+    setSrcRoutine(s.isRoutine);
+    setSrcDate(s.receiveDate ?? '');
+  };
+
+  // ---------- Tab Dana Darurat ----------
+  const efPlan = useMemo(() => planEmergencyFund(emergency, now), [emergency, now]);
+  const [efAmount, setEfAmount] = useState('');
+  const [efNote, setEfNote] = useState('');
+  const [efType, setEfType] = useState<'deposit' | 'withdraw'>('deposit');
+  const [efIsEmergency, setEfIsEmergency] = useState(true);
+
+  const updateEmergency = (patch: Partial<EmergencyFundState>) => {
+    persistEmergency({ ...emergency, ...patch, updatedAt: todayIso() });
+  };
+
+  const handleEfEntry = () => {
+    const amount = parseRawNumber(efAmount);
+    if (amount <= 0) {
+      showToast({ type: 'error', title: 'Nominal harus lebih dari 0.' });
+      return;
+    }
+    if (efType === 'withdraw' && amount > emergency.currentAmount) {
+      showToast({ type: 'error', title: 'Nominal penarikan melebihi dana darurat yang tersedia.' });
+      return;
+    }
+    const entry: EmergencyFundEntry = {
+      id: newId('ef'),
+      date: todayIso(),
+      type: efType,
+      amount,
+      note: efNote.trim(),
+      isEmergency: efType === 'deposit' ? true : efIsEmergency,
+    };
+    const nextAmount =
+      efType === 'deposit'
+        ? emergency.currentAmount + amount
+        : emergency.currentAmount - amount;
+    persistEmergency({
+      ...emergency,
+      currentAmount: nextAmount,
+      history: [entry, ...emergency.history],
+      updatedAt: todayIso(),
+    });
+    setEfAmount('');
+    setEfNote('');
+    showToast({
+      type: 'success',
+      title:
+        efType === 'deposit' ? 'Dana darurat ditambahkan.' : 'Penarikan dana darurat dicatat.',
+    });
+  };
+
+  const handleSuggestContribution = () => {
+    const moneyAfterObligations = Math.max(
+      0,
+      effectiveIncome - effectiveMandatory - parseRawNumber(savingsTarget)
+    );
+    const suggestion = suggestEmergencyContribution(
+      efPlan.remaining,
+      12,
+      moneyAfterObligations
+    );
+    setEmergencyContribution(formatThousands(suggestion));
+    updateEmergency({ monthlyContribution: suggestion });
+    showToast({
+      type: suggestion > 0 ? 'success' : 'error',
+      title:
+        suggestion > 0
+          ? `Saran kontribusi: ${formatMoney(suggestion)}/bulan (target tercapai sekitar 12 bulan).`
+          : 'Sisa uang setelah kewajiban tidak cukup untuk kontribusi rutin.',
+    });
+  };
+
+  // ---------- Tab Periode ----------
+  const [periodMonth, setPeriodMonth] = useState(currentPeriod);
+  const [periodYear, periodMonthNum] = periodMonth.split('-').map(Number);
+  const flexibleMonthly = Math.max(
+    0,
+    effectiveIncome -
+      effectiveMandatory -
+      parseRawNumber(savingsTarget) -
+      parseRawNumber(emergencyContribution)
+  );
+  const periodBudgets = useMemo(
+    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1),
+    [flexibleMonthly, periodYear, periodMonthNum]
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="font-display text-xl font-bold tracking-tight text-zinc-900 dark:text-[#FAFAFA]">
+          Perencanaan Keuangan
+        </h1>
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+          Anggaran otomatis, sumber pendapatan, dana darurat, dan batas harian —
+          semuanya dihitung dari datamu sendiri dan tersimpan di perangkat ini.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold cursor-pointer ${
+              tab === t.id
+                ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900'
+                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-white/[0.06] dark:text-zinc-300'
+            }`}
+          >
+            <t.icon className="h-4 w-4" />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'anggaran' && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+              Smart Budget Planner
+            </h2>
+            <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+              Isi kondisi keuanganmu, lalu sistem menyusun alokasi 12 kategori.
+              Persentasenya menyesuaikan pendapatan dan tanggunganmu — bukan angka
+              yang sama untuk semua orang.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Pendapatan rutin / bulan</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={incomeOverride ?? formatThousands(projection.routineMonthly)}
+                  onChange={(e) => setIncomeOverride(e.target.value.replace(/[^0-9]/g, ''))}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+                <span className="text-[11px] text-zinc-400">
+                  Dari {projection.routineCount} sumber rutin. Kosongkan untuk memakai hitungan otomatis.
+                </span>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Kewajiban / bulan (tagihan + cicilan)</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={mandatoryOverride ?? formatThousands(suggestedMandatory)}
+                  onChange={(e) => setMandatoryOverride(e.target.value.replace(/[^0-9]/g, ''))}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+                <span className="text-[11px] text-zinc-400">
+                  Perkiraan dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
+                </span>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Jumlah tanggungan</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={dependents}
+                  onChange={(e) => setDependents(Math.max(0, Number(e.target.value) || 0))}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Target tabungan / bulan</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={savingsTarget}
+                  placeholder="0"
+                  onChange={(e) => setSavingsTarget(e.target.value.replace(/[^0-9]/g, ''))}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Kontribusi dana darurat / bulan</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={emergencyContribution}
+                  placeholder="0"
+                  onChange={(e) => setEmergencyContribution(e.target.value.replace(/[^0-9]/g, ''))}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+            </div>
+            <p className="mt-3 text-[12px] text-zinc-500 dark:text-zinc-400">{recommendation.basis}</p>
+            {recommendation.notes.map((n, i) => (
+              <p key={i} className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">
+                {n}
+              </p>
+            ))}
+          </section>
+
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Rencana Anggaran</h2>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditedCats(null)}
+                  className="rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-semibold cursor-pointer dark:bg-white/[0.08]"
+                >
+                  Buat ulang rekomendasi
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSavePlan}
+                  className="rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+                >
+                  Simpan rencana
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyPlan}
+                  className="rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Terapkan sebagai batas anggaran
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetPlan}
+                  className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 cursor-pointer dark:bg-red-500/10"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+            {savedPlan && (
+              <p className="mt-1 text-[12px] text-zinc-400">
+                Rencana tersimpan: total {formatMoney(savedPlan.totalAllocated)} dari pendapatan{' '}
+                {formatMoney(savedPlan.incomeUsed)}.
+              </p>
+            )}
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-zinc-500">
+                    <th className="py-2 pr-2 font-medium">Kategori</th>
+                    <th className="py-2 pr-2 font-medium">Prioritas</th>
+                    <th className="py-2 text-right font-medium">Anggaran</th>
+                    <th className="py-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayCats.map((c) => (
+                    <tr key={c.id} className="border-t border-zinc-100 dark:border-white/[0.06]">
+                      <td className="py-2 pr-2">
+                        {c.label}
+                        {c.isCustom && (
+                          <span className="ml-1 text-[11px] text-zinc-400">(tambahan)</span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-2">
+                        <select
+                          value={c.priority}
+                          onChange={(e) =>
+                            setCatPriority(c.id, Number(e.target.value) as 1 | 2 | 3)
+                          }
+                          className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-xs dark:border-white/[0.12] dark:bg-[#121215]"
+                        >
+                          <option value={1}>1 — Wajib</option>
+                          <option value={2}>2 — Penting</option>
+                          <option value={3}>3 — Fleksibel</option>
+                        </select>
+                      </td>
+                      <td className="py-2 text-right">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatThousands(c.amount)}
+                          onChange={(e) => editCatAmount(c.id, e.target.value.replace(/[^0-9]/g, ''))}
+                          className="w-32 rounded-md border border-zinc-300 bg-white px-2 py-1 text-right text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                        />
+                      </td>
+                      <td className="py-2 pl-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => deleteCat(c.id)}
+                          aria-label={`Hapus ${c.label}`}
+                          className="text-zinc-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <input
+                type="text"
+                value={newCatLabel}
+                onChange={(e) => setNewCatLabel(e.target.value)}
+                placeholder="Nama kategori baru"
+                className="flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={newCatAmount}
+                onChange={(e) => setNewCatAmount(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="Nominal"
+                className="w-32 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+              />
+              <button
+                type="button"
+                onClick={addCustomCat}
+                className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-3 py-2 text-xs font-semibold cursor-pointer dark:bg-white/[0.08]"
+              >
+                <Plus className="h-4 w-4" /> Tambah
+              </button>
+            </div>
+            <div
+              className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${
+                displayOver
+                  ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'
+                  : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+              }`}
+            >
+              Total {formatMoney(displayTotal)} dari {formatMoney(effectiveIncome)}
+              {displayOver
+                ? ` — melebihi ${formatMoney(displayTotal - effectiveIncome)}. Turunkan kategori fleksibel atau naikkan pendapatan.`
+                : ` — sisa ${formatMoney(displayRemaining)} belum dialokasikan.`}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+              Anggaran vs Realisasi — {currentPeriod}
+            </h2>
+            {budgetActual.length === 0 ? (
+              <p className="mt-1 text-sm text-zinc-500">
+                Belum ada batas anggaran aktif. Terapkan rencana di atas untuk melihat
+                perbandingannya di sini.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {budgetActual.map((r) => (
+                  <div key={r.category} className="flex items-center gap-3 text-sm">
+                    <span className="w-40 shrink-0 truncate">{r.category}</span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-white/[0.08]">
+                      <div
+                        className={`h-full rounded-full ${
+                          r.status === 'Melebihi'
+                            ? 'bg-red-500'
+                            : r.status === 'Hampir Habis'
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                        }`}
+                        style={{ width: `${Math.min(100, r.percent)}%` }}
+                      />
+                    </div>
+                    <span className="w-28 shrink-0 text-right text-zinc-500">
+                      {formatMoney(r.actual)} / {formatMoney(r.limit)}
+                    </span>
+                    <span
+                      className={`w-24 shrink-0 text-right font-semibold ${
+                        r.status === 'Melebihi'
+                          ? 'text-red-600'
+                          : r.status === 'Hampir Habis'
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                      }`}
+                    >
+                      {r.status === 'Melebihi'
+                        ? `Lebih ${formatMoney(r.overBy)}`
+                        : `Sisa ${formatMoney(r.remaining)}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'pendapatan' && (
+        <div className="space-y-4">
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              { label: 'Per hari', value: projection.daily },
+              { label: 'Per minggu', value: projection.weekly },
+              { label: 'Per bulan', value: projection.monthly },
+              { label: 'Per tahun', value: projection.yearly },
+            ].map((x) => (
+              <div
+                key={x.label}
+                className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]"
+              >
+                <p className="text-xs text-zinc-500">{x.label}</p>
+                <p className="mt-1 text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  {formatMoney(x.value)}
+                </p>
+              </div>
+            ))}
+          </section>
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <p className="text-sm text-zinc-600 dark:text-zinc-300">
+              Rutin: <b>{formatMoney(projection.routineMonthly)}/bulan</b> (
+              {projection.routineCount} sumber) · Tidak rutin:{' '}
+              <b>{formatMoney(projection.nonRoutineMonthly)}/bulan</b> — pendapatan tidak
+              rutin <b>tidak</b> dihitung sebagai uang pasti untuk anggaran dasar.
+              Aktual bulan ini: <b>{formatMoney(actualIncomeThisMonth)}</b> (dari transaksi
+              tercatat).
+            </p>
+          </section>
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+              {editingSrcId ? 'Ubah sumber pendapatan' : 'Tambah sumber pendapatan'}
+            </h2>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Nama sumber</span>
+                <input
+                  type="text"
+                  value={srcName}
+                  onChange={(e) => setSrcName(e.target.value)}
+                  placeholder="cth: Gaji, Freelance desain"
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Nominal per penerimaan</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={srcAmount}
+                  onChange={(e) => setSrcAmount(e.target.value.replace(/[^0-9]/g, ''))}
+                  placeholder="0"
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Frekuensi</span>
+                <select
+                  value={srcFrequency}
+                  onChange={(e) => setSrcFrequency(e.target.value as IncomeFrequency)}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                >
+                  {(Object.keys(INCOME_FREQUENCY_LABELS) as IncomeFrequency[]).map((f) => (
+                    <option key={f} value={f}>
+                      {INCOME_FREQUENCY_LABELS[f]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Jenis</span>
+                <select
+                  value={srcCategory}
+                  onChange={(e) => setSrcCategory(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                >
+                  {INCOME_SOURCE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Tanggal terima berikutnya</span>
+                <input
+                  type="date"
+                  value={srcDate}
+                  onChange={(e) => setSrcDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+              <div className="flex items-end gap-4 pb-2">
+                <label className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={srcRoutine}
+                    onChange={(e) => setSrcRoutine(e.target.checked)}
+                  />
+                  Rutin
+                </label>
+                <label className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={srcFixed}
+                    onChange={(e) => setSrcFixed(e.target.checked)}
+                  />
+                  Nominal tetap
+                </label>
+              </div>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={handleSaveSource}
+                className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+              >
+                {editingSrcId ? 'Simpan perubahan' : 'Tambah sumber'}
+              </button>
+              {editingSrcId && (
+                <button
+                  type="button"
+                  onClick={resetSrcForm}
+                  className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-semibold cursor-pointer dark:bg-white/[0.08]"
+                >
+                  Batal
+                </button>
+              )}
+            </div>
+          </section>
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Sumber pendapatan</h2>
+            {incomeSources.length === 0 ? (
+              <p className="mt-1 text-sm text-zinc-500">
+                Belum ada sumber pendapatan. Tambahkan di atas — anggaran dasar hanya
+                memakai pendapatan rutin yang bisa diandalkan.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {incomeSources.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-100 px-3 py-2 dark:border-white/[0.06]"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold">{s.name}</p>
+                      <p className="text-xs text-zinc-500">
+                        {s.category} · {formatMoney(s.amount)} /{' '}
+                        {INCOME_FREQUENCY_LABELS[s.frequency]}
+                        {s.receiveDate ? ` · terima ${s.receiveDate}` : ''} ·{' '}
+                        {s.isRoutine ? 'Rutin' : 'Tidak rutin'} ·{' '}
+                        {s.isFixed ? 'Tetap' : 'Perkiraan'}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEditSource(s)}
+                        className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                      >
+                        Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistSources(incomeSources.filter((x) => x.id !== s.id))
+                        }
+                        aria-label={`Hapus ${s.name}`}
+                        className="text-zinc-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'darurat' && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+              Emergency Fund Planner
+            </h2>
+            <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+              Dana darurat dihitung dari pengeluaran wajib bulanan — bukan dari total
+              pendapatan. Dana ini terpisah dari tabungan untuk tujuan konsumtif.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Target perlindungan</span>
+                <select
+                  value={emergency.targetMonths}
+                  onChange={(e) => updateEmergency({ targetMonths: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                >
+                  {[3, 6, 9, 12].map((m) => (
+                    <option key={m} value={m}>
+                      {m} bulan pengeluaran wajib
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Pengeluaran wajib / bulan</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formatThousands(emergency.mandatoryMonthly)}
+                  onChange={(e) =>
+                    updateEmergency({ mandatoryMonthly: parseRawNumber(e.target.value.replace(/[^0-9]/g, '')) })
+                  }
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+                <span className="text-[11px] text-zinc-400">
+                  Perkiraan dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
+                </span>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Dana darurat saat ini</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formatThousands(emergency.currentAmount)}
+                  onChange={(e) =>
+                    updateEmergency({ currentAmount: parseRawNumber(e.target.value.replace(/[^0-9]/g, '')) })
+                  }
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-zinc-500">Kontribusi / bulan</span>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formatThousands(emergency.monthlyContribution)}
+                    onChange={(e) =>
+                      updateEmergency({ monthlyContribution: parseRawNumber(e.target.value.replace(/[^0-9]/g, '')) })
+                    }
+                    className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSuggestContribution}
+                    className="shrink-0 rounded-full bg-zinc-100 px-3 py-2 text-xs font-semibold cursor-pointer dark:bg-white/[0.08]"
+                  >
+                    Saran
+                  </button>
+                </div>
+              </label>
+            </div>
+            <div className="mt-4">
+              <div className="flex items-baseline justify-between">
+                <p className="text-sm text-zinc-500">
+                  Target {formatMoney(efPlan.targetAmount)} ({efPlan.targetMonths} bulan ×{' '}
+                  {formatMoney(efPlan.mandatoryMonthly)})
+                </p>
+                <p className="text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  {efPlan.percent}%
+                </p>
+              </div>
+              <div className="mt-1 h-3 overflow-hidden rounded-full bg-zinc-100 dark:bg-white/[0.08]">
+                <div
+                  className="h-full rounded-full bg-emerald-500"
+                  style={{ width: `${efPlan.percent}%` }}
+                />
+              </div>
+              <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">
+                Terkumpul {formatMoney(efPlan.currentAmount)} · Sisa{' '}
+                {formatMoney(efPlan.remaining)} · Status: <b>{efPlan.status}</b>
+                {efPlan.etaDate && efPlan.remaining > 0 && (
+                  <> · Diperkirakan tercapai {efPlan.etaDate} ({efPlan.monthsToTarget} bulan lagi)</>
+                )}
+                {efPlan.remaining <= 0 && <> · Target sudah tercapai.</>}
+                {efPlan.monthsToTarget === -1 && (
+                  <> · Isi kontribusi bulanan untuk melihat perkiraan tanggal tercapai.</>
+                )}
+              </p>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Tambah / Tarik dana</h2>
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <div className="flex rounded-full bg-zinc-100 p-1 dark:bg-white/[0.06]">
+                {(
+                  [
+                    { id: 'deposit', label: 'Tambah' },
+                    { id: 'withdraw', label: 'Tarik' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setEfType(t.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                      efType === t.id
+                        ? 'bg-zinc-900 text-white dark:bg-[#FAFAFA] dark:text-zinc-900'
+                        : 'text-zinc-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={efAmount}
+                onChange={(e) => setEfAmount(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="Nominal"
+                className="w-40 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+              />
+              <input
+                type="text"
+                value={efNote}
+                onChange={(e) => setEfNote(e.target.value)}
+                placeholder="Catatan (cth: gaji ke-1, darurat servis motor)"
+                className="flex-1 min-w-44 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+              />
+              {efType === 'withdraw' && (
+                <label className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={efIsEmergency}
+                    onChange={(e) => setEfIsEmergency(e.target.checked)}
+                  />
+                  Ini pengeluaran darurat
+                </label>
+              )}
+              <button
+                type="button"
+                onClick={handleEfEntry}
+                className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+              >
+                Simpan
+              </button>
+            </div>
+            {efType === 'withdraw' && !efIsEmergency && (
+              <p className="mt-2 text-[13px] text-amber-700 dark:text-amber-400">
+                Peringatan: penarikan ini ditandai bukan darurat. Dana darurat sebaiknya
+                hanya dipakai saat darurat — tapi uang ini tetap milikmu dan penarikan
+                tidak dikunci.
+              </p>
+            )}
+            {emergency.history.length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                {emergency.history.map((h) => (
+                  <div key={h.id} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="text-zinc-500">{h.date}</span>
+                    <span className="flex-1 truncate">
+                      {h.type === 'deposit' ? 'Tambah' : 'Tarik'}
+                      {h.note ? ` — ${h.note}` : ''}
+                      {h.type === 'withdraw' && !h.isEmergency && (
+                        <span className="ml-1 text-[11px] text-amber-600">(bukan darurat)</span>
+                      )}
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        h.type === 'deposit' ? 'text-emerald-600' : 'text-red-600'
+                      }`}
+                    >
+                      {h.type === 'deposit' ? '+' : '-'}
+                      {formatMoney(h.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'periode' && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                Anggaran Harian, Mingguan & Bulanan
+              </h2>
+              <label className="flex items-center gap-2 text-sm">
+                Bulan
+                <input
+                  type="month"
+                  value={periodMonth}
+                  onChange={(e) => e.target.value && setPeriodMonth(e.target.value)}
+                  className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
+                />
+              </label>
+            </div>
+            <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
+              Dasar hitung: pendapatan rutin {formatMoney(effectiveIncome)} − kewajiban{' '}
+              {formatMoney(effectiveMandatory)} − tabungan{' '}
+              {formatMoney(parseRawNumber(savingsTarget))} − dana darurat{' '}
+              {formatMoney(parseRawNumber(emergencyContribution))} ={' '}
+              <b>{formatMoney(flexibleMonthly)}</b> uang fleksibel/bulan. Harian memakai
+              jumlah hari aktual bulan {periodMonth} ({periodBudgets.daysInMonth} hari),
+              bukan dibagi 30.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
+                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                  <PiggyBank className="h-4 w-4" /> Harian
+                </p>
+                <p className="mt-1 text-xl font-bold">{formatMoney(periodBudgets.daily)}</p>
+              </div>
+              <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
+                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                  <CalendarDays className="h-4 w-4" /> Mingguan
+                </p>
+                <p className="mt-1 text-xl font-bold">{formatMoney(periodBudgets.weekly)}</p>
+              </div>
+              <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
+                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                  <Banknote className="h-4 w-4" /> Bulanan (fleksibel)
+                </p>
+                <p className="mt-1 text-xl font-bold">{formatMoney(periodBudgets.monthly)}</p>
+              </div>
+            </div>
+            <h3 className="mt-4 font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA]">
+              Rincian jatah harian
+            </h3>
+            <div className="mt-2 space-y-1.5">
+              {periodBudgets.dailyBreakdown.map((b) => (
+                <div key={b.label} className="flex items-center justify-between text-sm">
+                  <span className="text-zinc-600 dark:text-zinc-300">{b.label}</span>
+                  <span className="font-semibold">{formatMoney(b.amount)}/hari</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+};
