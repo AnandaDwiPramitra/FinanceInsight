@@ -733,12 +733,14 @@ export function suggestEmergencyContribution(
 }
 
 // Saran penyesuaian yang realistis saat total anggaran melebihi pendapatan.
-// Kebutuhan wajib TIDAK PERNAH disarankan untuk dipangkas (sesuai prioritas
-// 1 dan tabungan/dana darurat yang dilindungi). Urutannya: turunkan target
-// tabungan dulu (paling besar dan paling fleksibel); kalau tidak cukup,
-// tunda kontribusi dana darurat + turunkan tabungan; kalau kebutuhan wajib
-// saja sudah melebihi pendapatan, sarankan tambahan pemasukan dengan jujur.
-// Ini SARAN untuk dipilih pengguna — bukan pemangkasan otomatis.
+// Target tabungan pengguna DIPERTAHANKAN sebagai preferensi awal — saran
+// tidak pernah menganggap target boleh dikurangi begitu saja. Yang ditampilkan:
+// konsekuensi mempertahankan target (perlu tambahan pemasukan sebesar
+// selisihnya) + alternatif kalau pengguna MEMILIH mengubahnya. Kebutuhan
+// wajib TIDAK PERNAH disarankan untuk dipangkas (sesuai prioritas 1 dan
+// tabungan/dana darurat yang dilindungi). Ini PILIHAN untuk pengguna —
+// bukan pemangkasan otomatis. Generik: semua nominal dari parameter,
+// tidak ada angka yang di-hardcode.
 export function overBudgetSuggestions(
   categories: { id: string; amount: number }[],
   income: number
@@ -749,19 +751,29 @@ export function overBudgetSuggestions(
   const savings = categories.find((c) => c.id === 'tabungan')?.amount ?? 0;
   const ef = categories.find((c) => c.id === 'dana-darurat')?.amount ?? 0;
   const fmt = (n: number) => n.toLocaleString('id-ID');
+  if (savings + ef < overBy) {
+    return [
+      `Kebutuhan wajib saja sudah melebihi pendapatan sebesar Rp${fmt(overBy - savings - ef)} — perlu tambahan pemasukan.`,
+    ];
+  }
+  const out: string[] = [];
+  if (savings > 0) {
+    out.push(
+      `Pertahankan target tabungan Rp${fmt(savings)}/bulan — perlu tambahan pemasukan Rp${fmt(overBy)}/bulan.`
+    );
+  }
   if (savings >= overBy) {
-    return [
-      `Turunkan target tabungan menjadi Rp${fmt(savings - overBy)}/bulan (dari Rp${fmt(savings)}).`,
-    ];
+    out.push(`Atau turunkan target tabungan menjadi Rp${fmt(savings - overBy)}/bulan.`);
+  } else if (savings > 0) {
+    out.push(
+      `Atau tunda kontribusi dana darurat Rp${fmt(ef)}/bulan dan turunkan target tabungan menjadi Rp${fmt(savings + ef - overBy)}/bulan.`
+    );
+  } else {
+    out.push(
+      `Atau turunkan kontribusi dana darurat menjadi Rp${fmt(ef - overBy)}/bulan (dari Rp${fmt(ef)}).`
+    );
   }
-  if (savings + ef >= overBy) {
-    return [
-      `Tunda kontribusi dana darurat Rp${fmt(ef)}/bulan dan turunkan target tabungan menjadi Rp${fmt(savings + ef - overBy)}/bulan.`,
-    ];
-  }
-  return [
-    `Kebutuhan wajib saja sudah melebihi pendapatan sebesar Rp${fmt(overBy - savings - ef)} — perlu tambahan pemasukan.`,
-  ];
+  return out;
 }
 
 // ---------------------------------------------------------------------------
