@@ -86,6 +86,26 @@ export function monthlyMultiplier(frequency: IncomeFrequency): number {
   }
 }
 
+/**
+ * Petakan jarak antar penerimaan yang terdeteksi dari transaksi ke frekuensi
+ * sumber pendapatan. Nominal per periode disesuaikan supaya setara bulanannya
+ * tetap sama dengan pola aslinya (misal: cair tiap 3–4 hari → mingguan
+ * dengan nominal 7/interval × nominal per cair). Dipakai tombol
+ * "Deteksi otomatis dari transaksi" di halaman Perencanaan.
+ */
+export function mapIntervalToFrequency(intervalDays: number): {
+  frequency: IncomeFrequency;
+  multiplier: number;
+} {
+  // JANGAN dibulatkan dulu: pengali harus memakai interval aslinya supaya
+  // setara bulanannya tetap tepat (3,5 hari -> 7/3,5 = 2, bukan 7/4).
+  const iv = Math.max(1, intervalDays);
+  if (iv <= 2) return { frequency: 'daily', multiplier: 1 / iv };
+  if (iv <= 10) return { frequency: 'weekly', multiplier: 7 / iv };
+  if (iv <= 21) return { frequency: 'biweekly', multiplier: 14 / iv };
+  return { frequency: 'monthly', multiplier: 30.44 / iv };
+}
+
 export function roundRupiah(n: number): number {
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.round(n);
@@ -345,7 +365,7 @@ export function recommendBudgetAllocation(
   const remaining = Math.max(0, income - total);
 
   if (income <= 0) {
-    notes.push('Pendapatan rutin belum diisi, jadi rekomendasi memakai angka 0. Isi sumber pendapatan di tab Pendapatan agar anggarannya realistis.');
+    notes.push('Pendapatan rutin belum diisi, jadi rekomendasi memakai angka 0. Isi sumber pendapatan di tab Pendapatan — bisa juga pakai tombol deteksi otomatis dari transaksi — agar anggarannya realistis.');
   } else if (overBudget) {
     notes.push(
       `Total anggaran masih melebihi pendapatan rutin sebesar ${overBy.toLocaleString('id-ID')}. ` +
