@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { detectMonthlySavings, resolveAutoSavingsTarget } from '../services/financialPlanning';
+import { loadSavingsTarget } from '../services/planningStorage';
 import { HealthScoreResult } from '../types/finance';
 import { getMonthLabel } from '../utils/formatMoney';
 import { generatePdfReport } from '../utils/generatePdfReport';
@@ -46,6 +49,8 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
     healthScore: contextHealthScore,
   } = useFinance();
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const userId = user?.id ?? 'anonymous';
   const [isDownloading, setIsDownloading] = useState(false);
 
   const handleDownloadPdf = () => {
@@ -80,6 +85,12 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
         activeHealthScore: activeHealthScore || contextHealthScore,
         manualMaxWants,
         manualMinSavings,
+        // Laju tabungan bulanan pengguna untuk estimasi selesai di tabel
+        // target tabungan (pilihan tersimpan, kalau tidak ada pola setoran).
+        monthlySavingsRate: resolveAutoSavingsTarget(
+          loadSavingsTarget(userId),
+          detectMonthlySavings(transactions)
+        ),
       });
 
       const periodLabel = getMonthLabel(selectedPeriod);
