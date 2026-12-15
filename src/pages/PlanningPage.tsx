@@ -25,10 +25,12 @@ import {
   averageMonthlySpendingByCategory,
   compareBudgetVsActual,
   computePeriodBudgets,
+  detectMonthlySavings,
   estimateMandatoryMonthly,
   INCOME_FREQUENCY_LABELS,
   INCOME_SOURCE_CATEGORIES,
   mapIntervalToFrequency,
+  monthlyMultiplier,
   planEmergencyFund,
   PLANNING_CATEGORY_DEFS,
   projectIncome,
@@ -175,18 +177,35 @@ export const PlanningPage: React.FC = () => {
   const effectiveMandatory =
     mandatoryOverride !== null ? parseRawNumber(mandatoryOverride) : suggestedMandatory;
 
+  // Semua tab lacak otomatis dari data: target tabungan dari riwayat setoran
+  // (kalau kosong), kontribusi dana darurat dari yang sudah diatur di tab
+  // Dana Darurat (kalau kosong), kewajiban dana darurat dari perkiraan
+  // riwayat (kalau belum diisi). Isian pengguna selalu menang.
+  const detectedSavings = useMemo(
+    () => detectMonthlySavings(transactions, 3, now),
+    [transactions, now]
+  );
+  const effectiveSavingsTarget =
+    savingsTarget === '' ? detectedSavings : parseRawNumber(savingsTarget);
+  const effectiveEmergencyContribution =
+    emergencyContribution === ''
+      ? emergency.monthlyContribution
+      : parseRawNumber(emergencyContribution);
+  const effectiveEfMandatory =
+    emergency.mandatoryMonthly > 0 ? emergency.mandatoryMonthly : suggestedMandatory;
+
   const recommendation = useMemo(
     () =>
       recommendBudgetAllocation({
         routineMonthlyIncome: effectiveIncome,
         mandatoryMonthly: effectiveMandatory,
         dependents,
-        savingsTargetMonthly: parseRawNumber(savingsTarget),
-        emergencyMonthlyContribution: parseRawNumber(emergencyContribution),
+        savingsTargetMonthly: effectiveSavingsTarget,
+        emergencyMonthlyContribution: effectiveEmergencyContribution,
         historyAvg,
         monthsOfHistory: 3,
       }),
-    [effectiveIncome, effectiveMandatory, dependents, savingsTarget, emergencyContribution, historyAvg]
+    [effectiveIncome, effectiveMandatory, dependents, effectiveSavingsTarget, effectiveEmergencyContribution, historyAvg]
   );
 
   // Kategori yang tampil: hasil edit pengguna kalau ada, kalau tidak rekomendasi.
@@ -373,7 +392,7 @@ export const PlanningPage: React.FC = () => {
         category: (INCOME_SOURCE_CATEGORIES as readonly string[]).includes(sch.category)
           ? sch.category
           : 'Lainnya',
-        note: `Terdeteksi otomatis: rata-rata ${formatMoney(sch.typicalAmount)} tiap ${Math.round(sch.typicalIntervalDays)} hari, ${sch.occurrences} kali cair.`,
+        note: `Terdeteksi otomatis: rata-rata ${formatMoney(sch.typicalAmount)} tiap ${Math.round(sch.typicalIntervalDays)} hari, ${sch.occurrences} kali cair (≈ ${formatMoney(Math.round(sch.typicalAmount * multiplier * monthlyMultiplier(frequency)))}/bulan).`,
         createdAt: todayIso(),
       });
     }
@@ -417,7 +436,10 @@ export const PlanningPage: React.FC = () => {
   }, [sourcesLoaded, transactions]);
 
   // ---------- Tab Dana Darurat ----------
-  const efPlan = useMemo(() => planEmergencyFund(emergency, now), [emergency, now]);
+  const efPlan = useMemo(
+    () => planEmergencyFund({ ...emergency, mandatoryMonthly: effectiveEfMandatory }, now),
+    [emergency, effectiveEfMandatory, now]
+  );
   const [efAmount, setEfAmount] = useState('');
   const [efNote, setEfNote] = useState('');
   const [efType, setEfType] = useState<'deposit' | 'withdraw'>('deposit');
@@ -467,7 +489,7 @@ export const PlanningPage: React.FC = () => {
   const handleSuggestContribution = () => {
     const moneyAfterObligations = Math.max(
       0,
-      effectiveIncome - effectiveMandatory - parseRawNumber(savingsTarget)
+      effectiveIncome - effectiveMandatory - effectiveSavingsTarget
     );
     const suggestion = suggestEmergencyContribution(
       efPlan.remaining,
@@ -504,8 +526,8 @@ export const PlanningPage: React.FC = () => {
     0,
     effectiveIncome -
       effectiveMandatory -
-      parseRawNumber(savingsTarget) -
-      parseRawNumber(emergencyContribution)
+      effectiveSavingsTarget -
+      effectiveEmergencyContribution
   );
   const periodBudgets = useMemo(
     () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1),
@@ -595,22 +617,44 @@ export const PlanningPage: React.FC = () => {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={savingsTarget}
+                  value={
+                    savingsTarget === ''
+                      ? detectedSavings > 0
+                        ? formatThousands(detectedSavings)
+                        : ''
+                      : savingsTarget
+                  }
                   placeholder="0"
                   onChange={(e) => setSavingsTarget(e.target.value.replace(/[^0-9]/g, ''))}
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
+                {detectedSavings > 0 && savingsTarget === '' && (
+                  <span className="text-[11px] text-zinc-400">
+                    Terdeteksi dari riwayat setoran: {formatMoney(detectedSavings)}/bulan.
+                  </span>
+                )}
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-zinc-500">Kontribusi dana darurat / bulan</span>
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={emergencyContribution}
+                  value={
+                    emergencyContribution === ''
+                      ? emergency.monthlyContribution > 0
+                        ? formatThousands(emergency.monthlyContribution)
+                        : ''
+                      : emergencyContribution
+                  }
                   placeholder="0"
                   onChange={(e) => setEmergencyContribution(e.target.value.replace(/[^0-9]/g, ''))}
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
+                {emergencyContribution === '' && emergency.monthlyContribution > 0 && (
+                  <span className="text-[11px] text-zinc-400">
+                    Diambil dari yang diatur di tab Dana Darurat.
+                  </span>
+                )}
               </label>
             </div>
             <p className="mt-3 text-[12px] text-zinc-500 dark:text-zinc-400">{recommendation.basis}</p>
@@ -1052,7 +1096,7 @@ export const PlanningPage: React.FC = () => {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={formatThousands(emergency.mandatoryMonthly)}
+                  value={formatThousands(effectiveEfMandatory)}
                   onChange={(e) =>
                     updateEmergency({ mandatoryMonthly: parseRawNumber(e.target.value.replace(/[^0-9]/g, '')) })
                   }
@@ -1248,8 +1292,8 @@ export const PlanningPage: React.FC = () => {
             <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
               Dasar hitung: pendapatan rutin {formatMoney(effectiveIncome)} − kewajiban{' '}
               {formatMoney(effectiveMandatory)} − tabungan{' '}
-              {formatMoney(parseRawNumber(savingsTarget))} − dana darurat{' '}
-              {formatMoney(parseRawNumber(emergencyContribution))} ={' '}
+              {formatMoney(effectiveSavingsTarget)} − dana darurat{' '}
+              {formatMoney(effectiveEmergencyContribution)} ={' '}
               <b>{formatMoney(flexibleMonthly)}</b> uang fleksibel/bulan. Harian memakai
               jumlah hari aktual bulan {periodMonth} ({periodBudgets.daysInMonth} hari),
               bukan dibagi 30. Ini jatah rencana untuk bulan itu — batas harian live
@@ -1260,23 +1304,32 @@ export const PlanningPage: React.FC = () => {
               .
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
-                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 dark:border-amber-500/50 dark:bg-amber-500/10">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
                   <PiggyBank className="h-4 w-4" /> Harian
                 </p>
-                <p className="mt-1 text-xl font-bold">{formatMoney(periodBudgets.daily)}</p>
+                <p className="mt-1 text-2xl font-extrabold text-zinc-900 dark:text-white">
+                  {formatMoney(periodBudgets.daily)}
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">per hari</p>
               </div>
-              <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
-                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-4 dark:border-sky-500/50 dark:bg-sky-500/10">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
                   <CalendarDays className="h-4 w-4" /> Mingguan
                 </p>
-                <p className="mt-1 text-xl font-bold">{formatMoney(periodBudgets.weekly)}</p>
+                <p className="mt-1 text-2xl font-extrabold text-zinc-900 dark:text-white">
+                  {formatMoney(periodBudgets.weekly)}
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">per minggu</p>
               </div>
-              <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
-                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-500/50 dark:bg-emerald-500/10">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   <Banknote className="h-4 w-4" /> Bulanan (fleksibel)
                 </p>
-                <p className="mt-1 text-xl font-bold">{formatMoney(periodBudgets.monthly)}</p>
+                <p className="mt-1 text-2xl font-extrabold text-zinc-900 dark:text-white">
+                  {formatMoney(periodBudgets.monthly)}
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">per bulan</p>
               </div>
             </div>
             <h3 className="mt-4 font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA]">
