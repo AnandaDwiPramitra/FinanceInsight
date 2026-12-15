@@ -30,6 +30,7 @@ import {
   visitDaysRangeByCategory,
   formatVisitFrequency,
   compareBudgetVsActual,
+  isSpendingBudgetLimit,
   computePeriodBudgets,
   detectMonthlySavings,
   estimateEssentialMonthly,
@@ -144,7 +145,7 @@ export const PlanningPage: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const userId = user?.id ?? 'anonymous';
-  const { transactions, budgets, setBudgetLimit, availablePeriods, cashBalance, digitalBalance, seaBankBalance } = finance;
+  const { transactions, budgets, setBudgetLimit, deleteBudgetLimit, availablePeriods, cashBalance, digitalBalance, seaBankBalance } = finance;
 
   const [tab, setTab] = useState<TabId>('anggaran');
   const now = useMemo(() => new Date(), []);
@@ -407,12 +408,22 @@ export const PlanningPage: React.FC = () => {
   const handleApplyPlan = () => {
     let applied = 0;
     const skipped: string[] = [];
+    const skippedZero: string[] = [];
     for (const c of displayCats) {
       // Baris dari riwayat: id-nya sudah nama kategori transaksi, jadi
       // langsung dipakai. Baris template lama tetap dipetakan lewat tabel.
       const txCat = c.isCustom ? undefined : (CATEGORY_TO_TX[c.id] ?? c.id);
       if (!txCat) {
         skipped.push(c.label);
+        continue;
+      }
+      if (!isSpendingBudgetLimit(txCat, c.amount)) {
+        // Bukan batas belanja (Tabungan/Dana Darurat) atau anggarannya 0:
+        // jangan diterapkan — dan hapus batas lama yang telanjur ada supaya
+        // bar kosongnya hilang dari Anggaran vs Realisasi.
+        if (c.amount <= 0) skippedZero.push(c.label);
+        else skipped.push(c.label);
+        deleteBudgetLimit(txCat);
         continue;
       }
       setBudgetLimit({ category: txCat, monthlyLimit: c.amount, periodKey: 'all' });
@@ -422,7 +433,7 @@ export const PlanningPage: React.FC = () => {
       type: applied > 0 ? 'success' : 'error',
       title:
         applied > 0
-          ? `Diterapkan sebagai batas anggaran: ${applied} kategori.${skipped.length > 0 ? ` Tidak diterapkan: ${skipped.join(', ')} (bukan batas pengeluaran).` : ''}`
+          ? `Diterapkan sebagai batas anggaran: ${applied} kategori.${skipped.length > 0 ? ` Tidak diterapkan: ${skipped.join(', ')} (bukan batas pengeluaran).` : ''}${skippedZero.length > 0 ? ` Anggaran 0: ${skippedZero.join(', ')}.` : ''}`
           : 'Tidak ada kategori yang bisa diterapkan sebagai batas anggaran.',
     });
   };
@@ -455,7 +466,13 @@ export const PlanningPage: React.FC = () => {
   };
 
   const budgetActual = useMemo(
-    () => compareBudgetVsActual(budgets, transactions, currentPeriod),
+    () =>
+      // Hanya pos belanja yang tampil: bar Tabungan/Dana Darurat dan bar
+      // batas 0 selalu kosong — jangan tampilkan (juga untuk batas lama yang
+      // telanjur tersimpan sebelum perbaikan "Terapkan").
+      compareBudgetVsActual(budgets, transactions, currentPeriod).filter((r) =>
+        isSpendingBudgetLimit(r.category, r.limit)
+      ),
     [budgets, transactions, currentPeriod]
   );
 
