@@ -24,6 +24,7 @@ import { useToast } from '../context/ToastContext';
 import { formatMoney } from '../utils/formatMoney';
 import {
   averageMonthlySpendingByCategory,
+  averageMonthlyCountByCategory,
   compareBudgetVsActual,
   computePeriodBudgets,
   detectMonthlySavings,
@@ -146,6 +147,10 @@ export const PlanningPage: React.FC = () => {
   const projection = useMemo(() => projectIncome(incomeSources), [incomeSources]);
   const historyAvg = useMemo(
     () => averageMonthlySpendingByCategory(transactions, 3, now),
+    [transactions, now]
+  );
+  const historyCount = useMemo(
+    () => averageMonthlyCountByCategory(transactions, 3, now),
     [transactions, now]
   );
   const suggestedMandatory = useMemo(
@@ -531,8 +536,8 @@ export const PlanningPage: React.FC = () => {
       effectiveEmergencyContribution
   );
   const periodBudgets = useMemo(
-    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, historyAvg),
-    [flexibleMonthly, periodYear, periodMonthNum, historyAvg]
+    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, historyAvg, undefined, historyCount),
+    [flexibleMonthly, periodYear, periodMonthNum, historyAvg, historyCount]
   );
   // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank).
   const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
@@ -1383,18 +1388,27 @@ export const PlanningPage: React.FC = () => {
               </div>
             </div>
             <h3 className="mt-4 flex items-center gap-1.5 font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA]">
-              Rincian jatah harian
+              Rincian jatah bulanan
               <InfoHelp
-                label="Tentang rincian jatah harian"
-                title="Rincian jatah harian"
-                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir, diskalakan supaya pas dengan uang fleksibel bulan itu. Jajan tidak punya kategori sendiri — sudah termasuk di Makan."
+                label="Tentang rincian jatah bulanan"
+                title="Rincian jatah bulanan"
+                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir. Angka per bulan adalah total kategori itu; belanjanya tetap per sekali beli, bukan dicicil harian."
               />
             </h3>
             <div className="mt-2 space-y-1.5">
-              {periodBudgets.dailyBreakdown.map((b) => (
-                <div key={b.label} className="flex items-center justify-between text-sm">
-                  <span className="text-zinc-600 dark:text-zinc-300">{b.label}</span>
-                  <span className="font-semibold">{formatMoney(b.amount)}/hari</span>
+              {periodBudgets.monthlyBreakdown.map((b) => (
+                <div key={b.label} className="flex items-start justify-between gap-3 text-sm">
+                  <span className="text-zinc-600 dark:text-zinc-300">
+                    {b.label}
+                    <span className="block text-[11px] text-zinc-400">
+                      {b.monthly === 0 && b.label === 'Jajan'
+                        ? 'tidak ada kategori sendiri — sudah termasuk di Makan'
+                        : b.usual > 0
+                          ? `biasanya ${formatMoney(b.usual)}${b.count >= 1 ? ` · ±${b.count}x/bulan` : ''}`
+                          : 'belum ada riwayat'}
+                    </span>
+                  </span>
+                  <span className="font-semibold whitespace-nowrap">{formatMoney(b.monthly)}/bulan</span>
                 </div>
               ))}
             </div>
