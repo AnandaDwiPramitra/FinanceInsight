@@ -786,6 +786,8 @@ export interface MonthlyBreakdownItem {
   usual: number; // rata-rata bulanannya dari riwayat (0 kalau belum ada riwayat)
   visits: { min: number; max: number } | null; // rentang hari kunjungan/bulan
   perVisit: number | null; // jatah per hari belanja (jatah bulanan dibagi hari kunjungan)
+  corrected?: boolean; // hari belanja dikoreksi manual (ada yang lupa dicatat)
+  recordedVisits?: { min: number; max: number } | null; // rentang tercatat sebelum koreksi
 }
 
 export interface PeriodBudgets {
@@ -847,7 +849,14 @@ export function computePeriodBudgets(
     { label: 'Transportasi', share: 0.2 },
     { label: 'Jajan', share: 0.25 },
     { label: 'Harian lain', share: 0.1 },
-  ]
+  ],
+  // Koreksi jumlah hari belanja/bulan per kategori (label -> hari). Dipakai
+  // kalau ada belanja yang lupa dicatat: pengeluaran per kali belanja di
+  // riwayat sudah benar, yang kurang hanya jumlah harinya. Contoh: makan
+  // tercatat ±8–9 hari/bulan padahal sebenarnya 12 hari/bulan (3x seminggu)
+  // -> biasanya dikoreksi dari Rp142.667 menjadi Rp201.412, jatahnya
+  // Rp255.000/bulan (bukan Rp180.000). Tanpa koreksi, pakai data tercatat.
+  visitDayOverrides: Record<string, number> = {}
 ): PeriodBudgets {
   const flex = Math.max(0, Math.floor(flexibleMonthly));
   const days = daysInMonth(year, monthZeroBased);
@@ -902,13 +911,29 @@ export function computePeriodBudgets(
   let monthlyBreakdown: MonthlyBreakdownItem[];
   if (historyTotal > 0) {
     monthlyBreakdown = historyRows.map((r) => {
-      const monthly = roundUpAllowance(r.value * ALLOWANCE_BUFFER);
+      // Koreksi hari belanja (kalau ada yang lupa dicatat): pengeluaran per
+      // kali di riwayat dianggap benar, jadi biasanya bulanan diskalakan
+      // sebanding dengan harinya (biasanya_baru = biasanya_lama x hari_baru
+      // / hari_tercatat). Tanpa koreksi, pakai angka tercatat apa adanya.
+      const recordedAvg = r.visits ? (r.visits.min + r.visits.max) / 2 : 0;
+      const overrideDays = visitDayOverrides[r.label];
+      const corrected =
+        typeof overrideDays === 'number' &&
+        Number.isFinite(overrideDays) &&
+        overrideDays > 0 &&
+        overrideDays <= 31 &&
+        recordedAvg > 0;
+      const usualValue = corrected ? (r.value / recordedAvg) * overrideDays : r.value;
+      const monthly = roundUpAllowance(usualValue * ALLOWANCE_BUFFER);
+      const visits = corrected ? { min: overrideDays, max: overrideDays } : r.visits;
       return {
         label: r.label,
         monthly,
-        usual: roundRupiah(r.value),
-        visits: r.visits,
-        perVisit: perVisitOf(monthly, r.visits),
+        usual: roundRupiah(usualValue),
+        visits,
+        perVisit: perVisitOf(monthly, visits),
+        corrected,
+        recordedVisits: corrected ? r.visits : undefined,
       };
     });
   } else {
