@@ -71,7 +71,7 @@ export function computeLinearProgrammingOptimization(params: {
     }
   });
 
-  const target = Math.max(0, Number(savingsTarget) || 300000);
+  const target = Math.max(0, Number(savingsTarget) || 0);
   const forecastedTotalExpense = hasForecast
     ? (params.categoryForecasts || []).reduce((s, c) => s + Math.max(0, c.predicted), 0)
     : prediction.predictedExpense > 0

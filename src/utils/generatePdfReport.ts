@@ -65,6 +65,8 @@ export interface PdfReportInput {
   moneyActivityData: { name: string; nominal: number }[];
   /** Alokasi Kebutuhan / Keinginan (bisa ada irisan 'Perlu Ditinjau'). */
   needsVsWantsData: { name: string; value: number; percentage: number }[];
+  /** Laju tabungan bulanan pengguna (pilihan tersimpan, kalau tidak ada pola setoran dari riwayat). */
+  monthlySavingsRate?: number;
 }
 
 type JsPdfWithAutoTable = jsPDF & {
@@ -150,6 +152,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     trendData,
     moneyActivityData,
     needsVsWantsData,
+    monthlySavingsRate = 0,
   } = input;
 
   // Saldo Balancing: memastikan Uang Tunai dan Saldo Digital tidak negatif saat total arus kas positif
@@ -1000,7 +1003,7 @@ export function generatePdfReport(input: PdfReportInput): void {
         head: [['Nama Target Tabungan', 'Terkumpul / Target', '%', 'Batas Waktu', 'Estimasi Selesai']],
         body: goalsProgress.map((g) => {
           const shortfall = g.shortfall;
-          const avgMonthlySaved = g.collectedAmount > 0 ? g.collectedAmount : 150000;
+          const avgMonthlySaved = g.collectedAmount > 0 ? g.collectedAmount : monthlySavingsRate;
           const monthsActual = avgMonthlySaved > 0 ? Math.ceil(shortfall / avgMonthlySaved) : 999;
           const eta =
             shortfall <= 0
@@ -1348,7 +1351,7 @@ export function generatePdfReport(input: PdfReportInput): void {
     transactions: adaptiveSourceTransactions,
     allTransactions: transactions,
     selectedPeriod: effectiveAdaptivePeriod,
-    savingsTarget: activeSavingsTarget || 300000,
+    savingsTarget: activeSavingsTarget || 0,
     categoryForecasts: sharedForecast.categoryForecasts,
   });
   let adaptiveUsedFallback = false;
@@ -1363,7 +1366,7 @@ export function generatePdfReport(input: PdfReportInput): void {
       transactions: filteredTransactions,
       allTransactions: transactions,
       selectedPeriod: effectiveAdaptivePeriod,
-      savingsTarget: activeSavingsTarget || 300000,
+      savingsTarget: activeSavingsTarget || 0,
       categoryForecasts: sharedForecast.categoryForecasts,
     });
   }
@@ -1472,7 +1475,7 @@ export function generatePdfReport(input: PdfReportInput): void {
   const dashOptimization = computeOptimization({
     transactions: filteredTransactions,
     selectedPeriod,
-    savingsTarget: activeSavingsTarget || 300000,
+    savingsTarget: activeSavingsTarget || 0,
   });
 
   drawSubHeading('Batas Belanja');
