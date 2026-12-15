@@ -785,6 +785,7 @@ export interface MonthlyBreakdownItem {
   monthly: number; // jatah bulan itu untuk kategori ini
   usual: number; // rata-rata bulanannya dari riwayat (0 kalau belum ada riwayat)
   visits: { min: number; max: number } | null; // rentang hari kunjungan/bulan
+  perVisit: number | null; // jatah per hari belanja (jatah bulanan dibagi hari kunjungan)
 }
 
 export interface PeriodBudgets {
@@ -887,14 +888,29 @@ export function computePeriodBudgets(
     ...otherCats.map(([cat, v]) => ({ label: cat, value: v, visits: needsVisits[cat] || null })),
   ];
   const historyTotal = historyRows.reduce((s, r) => s + r.value, 0);
+  // Jatah per hari belanja: jatah bulanan dibagi rata-rata hari kunjungan
+  // bulan itu. Ini angka yang dibandingkan dengan pengeluaran per hari
+  // pengguna — BUKAN jatah bulanan dibagi 30. Contoh: makan Rp180.000/bulan
+  // untuk ±8–9 hari kantin = ±Rp21.000 per kali makan (sekali makan kantin
+  // 12–15rb + air 4rb = 16–19rb), bukan Rp6.000/hari.
+  const perVisitOf = (monthly: number, visits: { min: number; max: number } | null): number | null => {
+    if (!visits || monthly <= 0) return null;
+    const avgVisits = (visits.min + visits.max) / 2;
+    if (avgVisits <= 0) return null;
+    return roundToThousand(monthly / avgVisits);
+  };
   let monthlyBreakdown: MonthlyBreakdownItem[];
   if (historyTotal > 0) {
-    monthlyBreakdown = historyRows.map((r) => ({
-      label: r.label,
-      monthly: roundUpAllowance(r.value * ALLOWANCE_BUFFER),
-      usual: roundRupiah(r.value),
-      visits: r.visits,
-    }));
+    monthlyBreakdown = historyRows.map((r) => {
+      const monthly = roundUpAllowance(r.value * ALLOWANCE_BUFFER);
+      return {
+        label: r.label,
+        monthly,
+        usual: roundRupiah(r.value),
+        visits: r.visits,
+        perVisit: perVisitOf(monthly, r.visits),
+      };
+    });
   } else {
     const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
     monthlyBreakdown = dailyShares.map((x) => ({
@@ -902,6 +918,7 @@ export function computePeriodBudgets(
       monthly: roundRupiah((flex * x.share) / totalShare),
       usual: 0,
       visits: null,
+      perVisit: null,
     }));
   }
   const allowanceTotal = monthlyBreakdown.reduce((s, b) => s + b.monthly, 0);
