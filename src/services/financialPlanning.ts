@@ -405,31 +405,31 @@ export function recommendBudgetAllocation(
   const remaining = Math.max(0, income - total);
 
   if (income <= 0) {
-    notes.push('Pendapatan rutin belum diisi, jadi rekomendasi memakai angka 0. Isi sumber pendapatan di tab Pendapatan agar anggarannya realistis (pendapatan rutin terdeteksi otomatis dari transaksi kalau ada polanya).');
+    notes.push('Pendapatan rutin belum terisi. Isi sumber pendapatan di tab Pendapatan.');
   } else if (overBudget) {
     notes.push(
-      `Total anggaran masih melebihi pendapatan rutin sebesar ${overBy.toLocaleString('id-ID')}. ` +
-        'Kebutuhan wajib, tabungan, dan dana darurat tidak diturunkan; sesuaikan kategori fleksibel atau naikkan pendapatan.'
+      `Total melebihi pendapatan sebesar ${overBy.toLocaleString('id-ID')}. ` +
+        'Tabungan dan dana darurat tidak disentuh.'
     );
   }
   if (reducedCategories.length > 0) {
-    notes.push(`Kategori yang diturunkan agar muat di pendapatan: ${reducedCategories.join(', ')}.`);
+    notes.push(`Diturunkan: ${reducedCategories.join(', ')}.`);
   }
   if (!hasHistory) {
-    notes.push('Belum ada riwayat pengeluaran yang cukup, jadi rekomendasi memakai perkiraan berdasarkan pendapatan. Setelah ada transaksi, rekomendasi akan menyesuaikan kebiasaanmu.');
+    notes.push('Belum ada riwayat. Rekomendasi memakai perkiraan.');
   }
   if (dependents > 0) {
-    notes.push(`Tanggungan ${dependents} orang sudah diperhitungkan pada kebutuhan pokok, makanan, dan kebutuhan keluarga.`);
+    notes.push(`Tanggungan ${dependents} orang sudah diperhitungkan.`);
   }
   if (remaining > 0) {
-    notes.push(`Sisa ${remaining.toLocaleString('id-ID')} dari pendapatan belum dialokasikan — bisa ditambah ke tabungan atau dana darurat.`);
+    notes.push(`Sisa ${remaining.toLocaleString('id-ID')} belum dialokasikan.`);
   }
 
   const basis =
-    `Dasar perhitungan: pendapatan rutin Rp${income.toLocaleString('id-ID')}/bulan` +
-    `, kewajiban Rp${mandatory.toLocaleString('id-ID')}/bulan` +
-    `, tanggungan ${dependents} orang` +
-    (hasHistory ? `, rata-rata pengeluaran ${input.monthsOfHistory} bulan terakhir.` : ', tanpa riwayat pengeluaran.');
+    `Pendapatan Rp${income.toLocaleString('id-ID')}/bulan` +
+    ` · kewajiban Rp${mandatory.toLocaleString('id-ID')}/bulan` +
+    ` · ${dependents} tanggungan` +
+    (hasHistory ? ` · riwayat ${input.monthsOfHistory} bulan.` : ' · tanpa riwayat.');
 
   return {
     categories,
