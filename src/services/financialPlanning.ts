@@ -182,36 +182,47 @@ export function averageMonthlySpendingByCategory(
   return out;
 }
 
-// Rata-rata jumlah transaksi per kategori per bulan (3 bulan terakhir) —
-// dipakai untuk menunjukkan seberapa sering kategori itu dibeli (mis. Makan
-// ±19x/bulan), supaya rinciannya masuk akal: belanja itu per sekali beli,
-// bukan dicicil harian.
-export function averageMonthlyCountByCategory(
+// Rentang hari kunjungan per kategori per bulan (3 bulan terakhir) —
+// dipakai untuk frekuensi di rincian jatah bulanan. Yang dihitung HARI
+// kunjungan (tanggal berbeda), BUKAN jumlah baris: sekali ke kantin dicatat
+// 2 baris (Ricebox/Ayam + Tirta), jadi hitung baris memberi ±19x/bulan
+// padahal kunjungan sebenarnya 9–10 hari/bulan. Untuk tiap kategori, kumpul
+// tanggal berbeda per bulan, lalu ambil min–max jumlah harinya.
+export function visitDaysRangeByCategory(
   transactions: Transaction[],
   monthsBack: number,
   referenceDate: Date = new Date()
-): Record<string, number> {
+): Record<string, { min: number; max: number }> {
   const refYear = referenceDate.getFullYear();
   const refMonth = referenceDate.getMonth();
-  const counts: Record<string, number> = {};
-  const monthsSeen = new Set<string>();
+  const daysByMonth: Record<string, Record<string, Set<string>>> = {};
   for (const tx of transactions) {
     if (tx.tipe !== 'Pengeluaran') continue;
     if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
-    if (!tx.tanggal || tx.tanggal.length < 7) continue;
+    if (!tx.tanggal || tx.tanggal.length < 10) continue;
     const y = Number(tx.tanggal.slice(0, 4));
     const m = Number(tx.tanggal.slice(5, 7)) - 1;
     const diff = (refYear - y) * 12 + (refMonth - m);
     if (diff < 1 || diff > monthsBack) continue;
-    monthsSeen.add(`${y}-${m}`);
-    const amt = Number(tx.keluar) || 0;
-    if (amt <= 0) continue;
-    counts[tx.kategori] = (counts[tx.kategori] || 0) + 1;
+    const mKey = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const perCat = (daysByMonth[tx.kategori] ||= {});
+    const set = (perCat[mKey] ||= new Set<string>());
+    set.add(tx.tanggal.slice(0, 10));
   }
-  const divisor = Math.max(1, monthsSeen.size);
-  const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(counts)) out[k] = Math.round(v / divisor);
+  const out: Record<string, { min: number; max: number }> = {};
+  for (const [cat, perMonth] of Object.entries(daysByMonth)) {
+    const counts = Object.values(perMonth).map((s) => s.size);
+    if (counts.length === 0) continue;
+    out[cat] = { min: Math.min(...counts), max: Math.max(...counts) };
+  }
   return out;
+}
+
+// Label frekuensi dari rentang hari kunjungan: "±9x/bulan" kalau tetap,
+// "±9–10x/bulan" kalau bervariasi.
+export function formatVisitFrequency(range: { min: number; max: number } | null): string {
+  if (!range) return '';
+  return range.min === range.max ? `±${range.min}x/bulan` : `±${range.min}–${range.max}x/bulan`;
 }
 
 // Perkiraan pengeluaran wajib bulanan dari riwayat tagihan + internet.
@@ -597,7 +608,7 @@ export interface MonthlyBreakdownItem {
   label: string;
   monthly: number; // jatah bulan itu untuk kategori ini
   usual: number; // rata-rata bulanannya dari riwayat (0 kalau belum ada riwayat)
-  count: number; // rata-rata berapa kali dibeli per bulan (0 kalau belum ada riwayat)
+  visits: { min: number; max: number } | null; // rentang hari kunjungan/bulan
 }
 
 export interface PeriodBudgets {
@@ -628,10 +639,12 @@ export function computePeriodBudgets(
     { label: 'Hiburan', share: 0.1 },
     { label: 'Harian lain', share: 0.1 },
   ],
-  historyCount: Record<string, number> = {}
+  historyVisits: Record<string, { min: number; max: number }> = {}
 ): PeriodBudgets {
   const flex = Math.max(0, Math.floor(flexibleMonthly));
   const days = daysInMonth(year, monthZeroBased);
+  // Pembagian harian HANYA untuk total uang fleksibel bulanan (Rp536.667/31
+  // = Rp17.312/hari). Per kategori TIDAK dibagi hari — rinciannya per bulan.
   const daily = roundRupiah(flex / days);
   const weekly = roundRupiah((flex * 7) / days);
   // Rincian jatah BULANAN per kategori: ikuti kebiasaan belanja pengguna
@@ -640,24 +653,31 @@ export function computePeriodBudgets(
   // (sekali makan 12–15rb, sekali isi bensin 30–38rb): dibagi 31 hari jadi
   // Rp4.853/hari, padahal tidak ada makanan seharga itu. Tiap baris dari
   // rata-rata bulanannya, diskalakan supaya jumlahnya pas dengan uang
-  // fleksibel bulan itu; frekuensi (±Nx/bulan) menunjukkan seberapa sering
-  // kategori itu dibeli. Jajan tidak punya kategori sendiri di transaksi —
-  // sudah termasuk di Makan. Kalau belum ada riwayat, pakai pembagian tetap.
+  // fleksibel bulan itu; frekuensi (±Nx/bulan) adalah rentang hari kunjungan
+  // per bulan, bukan jumlah baris. Jajan tidak punya kategori sendiri di
+  // transaksi — sudah termasuk di Makan. Kalau belum ada riwayat, pakai
+  // pembagian tetap.
+  const combineVisits = (...ranges: ({ min: number; max: number } | undefined)[]): { min: number; max: number } | null => {
+    const rs = ranges.filter((r): r is { min: number; max: number } => !!r);
+    if (rs.length === 0) return null;
+    return { min: rs.reduce((s, r) => s + r.min, 0), max: rs.reduce((s, r) => s + r.max, 0) };
+  };
   const historyRows = [
-    { label: 'Makan', value: historyAvg['Makanan & Minuman'] || 0, count: historyCount['Makanan & Minuman'] || 0 },
-    { label: 'Transportasi', value: historyAvg['Transportasi'] || 0, count: historyCount['Transportasi'] || 0 },
-    { label: 'Jajan', value: 0, count: 0 },
-    { label: 'Hiburan', value: historyAvg['Hiburan'] || 0, count: historyCount['Hiburan'] || 0 },
+    { label: 'Makan', value: historyAvg['Makanan & Minuman'] || 0, visits: historyVisits['Makanan & Minuman'] || null },
+    { label: 'Transportasi', value: historyAvg['Transportasi'] || 0, visits: historyVisits['Transportasi'] || null },
+    { label: 'Jajan', value: 0, visits: null },
+    { label: 'Hiburan', value: historyAvg['Hiburan'] || 0, visits: historyVisits['Hiburan'] || null },
     {
       label: 'Harian lain',
       value:
         (historyAvg['Skincare'] || 0) +
         (historyAvg['Internet'] || 0) +
         (historyAvg['Kebutuhan Harian'] || 0),
-      count:
-        (historyCount['Skincare'] || 0) +
-        (historyCount['Internet'] || 0) +
-        (historyCount['Kebutuhan Harian'] || 0),
+      visits: combineVisits(
+        historyVisits['Skincare'],
+        historyVisits['Internet'],
+        historyVisits['Kebutuhan Harian']
+      ),
     },
   ];
   const historyTotal = historyRows.reduce((s, r) => s + r.value, 0);
@@ -668,7 +688,7 @@ export function computePeriodBudgets(
       label: r.label,
       monthly: roundRupiah(r.value * scale),
       usual: roundRupiah(r.value),
-      count: r.count,
+      visits: r.visits,
     }));
   } else {
     const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
@@ -676,7 +696,7 @@ export function computePeriodBudgets(
       label: x.label,
       monthly: roundRupiah((flex * x.share) / totalShare),
       usual: 0,
-      count: 0,
+      visits: null,
     }));
   }
   return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, monthlyBreakdown };
