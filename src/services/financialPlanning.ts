@@ -794,15 +794,26 @@ export interface PeriodBudgets {
   monthly: number;
   daysInMonth: number;
   monthlyBreakdown: MonthlyBreakdownItem[];
+  allowanceTotal: number; // jumlah semua jatah (bisa melebihi fleksibel)
 }
 
 export function daysInMonth(year: number, monthZeroBased: number): number {
   return new Date(year, monthZeroBased + 1, 0).getDate();
 }
 
+// Cadangan jatah: tiap pos dilebihkan 25% dari biasanya supaya tidak mepet,
+// lalu dibulatkan KE ATAS ke kelipatan Rp5.000 supaya gampang dibaca.
+// Contoh: makan biasanya Rp142.667 -> 142.667 x 1,25 = 178.334 -> Rp180.000.
+export const ALLOWANCE_BUFFER = 1.25;
+export const ALLOWANCE_ROUND = 5000;
+
+export function roundUpAllowance(n: number): number {
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.ceil(n / ALLOWANCE_ROUND) * ALLOWANCE_ROUND;
+}
+
 // Anggaran fleksibel bulanan -> harian (pakai jumlah hari aktual bulan itu)
-// dan mingguan. dailyBreakdown membagi jatah harian ke Makan, Transportasi,
-// Jajan, Hiburan, dan Harian lain berdasarkan pangsa dari riwayat/paket.
+// dan mingguan. Rincian jatah bulanan per kategori mengikuti riwayat.
 // Riwayat yang dipakai rincian jatah bulanan. Aturannya generik (berbasis
 // kategori + sifat Kebutuhan/Keinginan dari kolom Jenis), tanpa nama item
 // atau tempat tertentu:
@@ -855,51 +866,35 @@ export function computePeriodBudgets(
   //   (kopi/roti/wafer, bioskop, turnamen, parkir nongkrong).
   // - Hiburan tidak lagi punya baris sendiri: isinya sudah termasuk di
   //   Jajan (bioskop & turnamen sifatnya Keinginan).
-  // - Harian lain = SISA jatah fleksibel bulanan: semua kebutuhan lain
-  //   (skincare, kuota, kesehatan, pendidikan, dan kategori apa pun yang
-  //   bukan Makan/Transportasi), dihitung sebagai sisa setelah Makan,
-  //   Transportasi, dan Jajan — supaya total rincian SELALU pas dengan uang
-  //   fleksibel, tanpa selisih pembulatan.
-  // Tiap baris dari rata-rata bulanannya, diskalakan supaya jumlahnya pas
-  // dengan uang fleksibel bulan itu; frekuensi (±Nx/bulan) adalah rentang
-  // hari kunjungan per bulan, bukan jumlah baris. Kalau belum ada riwayat,
-  // pakai pembagian tetap.
-  const combineVisits = (...ranges: ({ min: number; max: number } | null | undefined)[]): { min: number; max: number } | null => {
-    const rs = ranges.filter((r): r is { min: number; max: number } => !!r);
-    if (rs.length === 0) return null;
-    return { min: rs.reduce((s, r) => s + r.min, 0), max: rs.reduce((s, r) => s + r.max, 0) };
-  };
+  // - Tiap kategori kebutuhan lain (internet, skincare, kesehatan, ...)
+  //   jadi baris SENDIRI — tidak lagi digabung jadi "Harian lain".
+  // - Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke
+  //   kelipatan Rp5.000 (supaya longgar dan gampang dibaca). Total jatah
+  //   BOLEH melebihi uang fleksibel — ditampilkan apa adanya di halaman
+  //   (total jatah vs uang fleksibel + selisihnya), bukan dipaksa pas
+  //   dengan mengecilkan jatah di bawah biasanya.
+  // Frekuensi (±Nx/bulan) adalah rentang hari kunjungan per bulan, bukan
+  // jumlah baris. Kalau belum ada riwayat, pakai pembagian tetap.
   const { needsAvg, wantsAvg, needsVisits, wantsVisits } = history;
-  // Semua kebutuhan di luar Makan & Transportasi (kategori apa pun).
-  const otherNeeds = Object.entries(needsAvg).reduce(
-    (s, [cat, v]) => s + (cat === 'Makanan & Minuman' || cat === 'Transportasi' ? 0 : v),
-    0
-  );
-  const otherNeedsVisits = combineVisits(
-    ...Object.entries(needsVisits)
-      .filter(([cat]) => cat !== 'Makanan & Minuman' && cat !== 'Transportasi')
-      .map(([, r]) => r)
-  );
+  // Kategori kebutuhan di luar Makan & Transportasi, urut dari yang terbesar.
+  const otherCats = Object.entries(needsAvg)
+    .filter(([cat, v]) => cat !== 'Makanan & Minuman' && cat !== 'Transportasi' && v > 0)
+    .sort((a, b) => b[1] - a[1]);
   const historyRows = [
     { label: 'Makan & Minuman', value: needsAvg['Makanan & Minuman'] || 0, visits: needsVisits['Makanan & Minuman'] || null },
     { label: 'Transportasi', value: needsAvg['Transportasi'] || 0, visits: needsVisits['Transportasi'] || null },
     { label: 'Jajan', value: wantsAvg || 0, visits: wantsVisits },
-    { label: 'Harian lain', value: otherNeeds, visits: otherNeedsVisits },
+    ...otherCats.map(([cat, v]) => ({ label: cat, value: v, visits: needsVisits[cat] || null })),
   ];
   const historyTotal = historyRows.reduce((s, r) => s + r.value, 0);
   let monthlyBreakdown: MonthlyBreakdownItem[];
-  if (historyTotal > 0 && flex > 0) {
-    const scale = flex / historyTotal;
-    const scaled = historyRows.map((r) => ({
+  if (historyTotal > 0) {
+    monthlyBreakdown = historyRows.map((r) => ({
       label: r.label,
-      monthly: roundRupiah(r.value * scale),
+      monthly: roundUpAllowance(r.value * ALLOWANCE_BUFFER),
       usual: roundRupiah(r.value),
       visits: r.visits,
     }));
-    // Harian lain = sisa: total rincian selalu pas dengan uang fleksibel.
-    const firstThree = scaled.slice(0, 3).reduce((s, r) => s + r.monthly, 0);
-    scaled[3].monthly = Math.max(0, flex - firstThree);
-    monthlyBreakdown = scaled;
   } else {
     const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
     monthlyBreakdown = dailyShares.map((x) => ({
@@ -909,7 +904,8 @@ export function computePeriodBudgets(
       visits: null,
     }));
   }
-  return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, monthlyBreakdown };
+  const allowanceTotal = monthlyBreakdown.reduce((s, b) => s + b.monthly, 0);
+  return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, monthlyBreakdown, allowanceTotal };
 }
 
 // ---------------------------------------------------------------------------
