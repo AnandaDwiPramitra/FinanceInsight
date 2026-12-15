@@ -191,7 +191,8 @@ export function averageMonthlySpendingByCategory(
 export function visitDaysRangeByCategory(
   transactions: Transaction[],
   monthsBack: number,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  natureFilter?: 'Kebutuhan' | 'Keinginan'
 ): Record<string, { min: number; max: number }> {
   const refYear = referenceDate.getFullYear();
   const refMonth = referenceDate.getMonth();
@@ -199,13 +200,16 @@ export function visitDaysRangeByCategory(
   for (const tx of transactions) {
     if (tx.tipe !== 'Pengeluaran') continue;
     if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (natureFilter === 'Keinginan' && !isWantsRow(tx)) continue;
+    if (natureFilter === 'Kebutuhan' && !isNeedsRow(tx)) continue;
     if (!tx.tanggal || tx.tanggal.length < 10) continue;
     const y = Number(tx.tanggal.slice(0, 4));
     const m = Number(tx.tanggal.slice(5, 7)) - 1;
     const diff = (refYear - y) * 12 + (refMonth - m);
     if (diff < 1 || diff > monthsBack) continue;
     const mKey = `${y}-${String(m + 1).padStart(2, '0')}`;
-    const perCat = (daysByMonth[tx.kategori] ||= {});
+    const cat = canonicalCategoryName(tx.kategori);
+    const perCat = (daysByMonth[cat] ||= {});
     const set = (perCat[mKey] ||= new Set<string>());
     set.add(tx.tanggal.slice(0, 10));
   }
@@ -223,6 +227,107 @@ export function visitDaysRangeByCategory(
 export function formatVisitFrequency(range: { min: number; max: number } | null): string {
   if (!range) return '';
   return range.min === range.max ? `±${range.min}x/bulan` : `±${range.min}–${range.max}x/bulan`;
+}
+
+// Nama kategori makanan dinormalisasi seperti saat import ("Makanan dan
+// Minuman" di file -> "Makanan & Minuman" di aplikasi), supaya file lain
+// yang belum dinormalisasi tetap terbaca.
+export function canonicalCategoryName(cat: string): string {
+  return /^makanan\s*(dan|&)\s*minuman$/i.test((cat || '').trim())
+    ? 'Makanan & Minuman'
+    : cat;
+}
+
+// Sifat pengeluaran suatu baris: 'Kebutuhan', 'Keinginan', atau '' (tidak
+// tercatat). Baris yang sifatnya tidak tercatat dianggap Kebutuhan —
+// fallback aman: Jajan hanya diisi baris yang JELAS Keinginan, tidak pernah
+// dari baris yang sifatnya tidak diketahui.
+export function expenseNatureOf(tx: Pick<Transaction, 'jenisPengeluaran'>): string {
+  return (tx.jenisPengeluaran || '').trim();
+}
+
+function isWantsRow(tx: Pick<Transaction, 'jenisPengeluaran'>): boolean {
+  return expenseNatureOf(tx).toLowerCase() === 'keinginan';
+}
+
+function isNeedsRow(tx: Pick<Transaction, 'jenisPengeluaran'>): boolean {
+  return !isWantsRow(tx);
+}
+
+// Rata-rata bulanan per kategori HANYA untuk belanja Kebutuhan (baris
+// Keinginan tidak ikut — mis. Kopi/Roti/Wafer di "Makanan & Minuman" tidak
+// masuk ke pos Makan). Baris yang sifatnya tidak tercatat ikut sebagai
+// Kebutuhan (fallback aman, lihat expenseNatureOf).
+export function averageMonthlyNeedsByCategory(
+  transactions: Transaction[],
+  monthsBack: number,
+  referenceDate: Date = new Date()
+): Record<string, number> {
+  const refYear = referenceDate.getFullYear();
+  const refMonth = referenceDate.getMonth();
+  const totals: Record<string, number> = {};
+  const monthsSeen = new Set<string>();
+  for (const tx of transactions) {
+    if (tx.tipe !== 'Pengeluaran') continue;
+    if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (!isNeedsRow(tx)) continue;
+    if (!tx.tanggal || tx.tanggal.length < 7) continue;
+    const y = Number(tx.tanggal.slice(0, 4));
+    const m = Number(tx.tanggal.slice(5, 7)) - 1;
+    const diff = (refYear - y) * 12 + (refMonth - m);
+    if (diff < 1 || diff > monthsBack) continue;
+    monthsSeen.add(`${y}-${m}`);
+    const amt = Number(tx.keluar) || 0;
+    if (amt <= 0) continue;
+    const cat = canonicalCategoryName(tx.kategori);
+    totals[cat] = (totals[cat] || 0) + amt;
+  }
+  const divisor = Math.max(1, monthsSeen.size);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(totals)) out[k] = roundRupiah(v / divisor);
+  return out;
+}
+
+// Rata-rata bulanan + rentang hari kunjungan untuk Jajan: SEMUA belanja
+// dengan sifat Keinginan, dari kategori apa pun (kopi/roti/wafer di Makanan
+// & Minuman, bioskop/turnamen di Hiburan, parkir nongkrong di Transportasi).
+// Generik — tidak ada nama item/tempat yang di-hardcode.
+export function averageMonthlyWants(
+  transactions: Transaction[],
+  monthsBack: number,
+  referenceDate: Date = new Date()
+): { amount: number; visits: { min: number; max: number } | null } {
+  const refYear = referenceDate.getFullYear();
+  const refMonth = referenceDate.getMonth();
+  let total = 0;
+  const daysByMonth: Record<string, Set<string>> = {};
+  const monthsSeen = new Set<string>();
+  for (const tx of transactions) {
+    if (tx.tipe !== 'Pengeluaran') continue;
+    if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (!tx.tanggal || tx.tanggal.length < 10) continue;
+    const y = Number(tx.tanggal.slice(0, 4));
+    const m = Number(tx.tanggal.slice(5, 7)) - 1;
+    const diff = (refYear - y) * 12 + (refMonth - m);
+    if (diff < 1 || diff > monthsBack) continue;
+    monthsSeen.add(`${y}-${m}`);
+    if (!isWantsRow(tx)) continue;
+    const mKey = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const amt = Number(tx.keluar) || 0;
+    if (amt <= 0) continue;
+    total += amt;
+    const set = (daysByMonth[mKey] ||= new Set<string>());
+    set.add(tx.tanggal.slice(0, 10));
+  }
+  // Pembagi = bulan yang ada pengeluarannya (sama seperti helper rata-rata
+  // lain), bukan cuma bulan yang ada jajannya — supaya bulan tanpa jajan
+  // ikut menurunkan rata-rata, bukan menghilang dari hitungan.
+  const divisor = Math.max(1, monthsSeen.size);
+  const counts = Object.values(daysByMonth).map((s) => s.size);
+  return {
+    amount: roundRupiah(total / divisor),
+    visits: counts.length === 0 ? null : { min: Math.min(...counts), max: Math.max(...counts) },
+  };
 }
 
 // Perkiraan pengeluaran wajib bulanan dari riwayat tagihan + internet.
@@ -627,19 +732,39 @@ export function daysInMonth(year: number, monthZeroBased: number): number {
 // Anggaran fleksibel bulanan -> harian (pakai jumlah hari aktual bulan itu)
 // dan mingguan. dailyBreakdown membagi jatah harian ke Makan, Transportasi,
 // Jajan, Hiburan, dan Harian lain berdasarkan pangsa dari riwayat/paket.
+// Riwayat yang dipakai rincian jatah bulanan. Aturannya generik (berbasis
+// kategori + sifat Kebutuhan/Keinginan dari kolom Jenis), tanpa nama item
+// atau tempat tertentu:
+// - needsAvg: rata-rata/bulan per kategori, HANYA belanja Kebutuhan.
+// - wantsAvg: rata-rata/bulan SEMUA belanja Keinginan (dari kategori apa
+//   pun) — inilah Jajan.
+// - needsVisits: rentang hari kunjungan/bulan per kategori (Kebutuhan).
+// - wantsVisits: rentang hari kunjungan/bulan semua Keinginan.
+export interface BreakdownHistory {
+  needsAvg: Record<string, number>;
+  wantsAvg: number;
+  needsVisits: Record<string, { min: number; max: number }>;
+  wantsVisits: { min: number; max: number } | null;
+}
+
+export const EMPTY_BREAKDOWN_HISTORY: BreakdownHistory = {
+  needsAvg: {},
+  wantsAvg: 0,
+  needsVisits: {},
+  wantsVisits: null,
+};
+
 export function computePeriodBudgets(
   flexibleMonthly: number,
   year: number,
   monthZeroBased: number,
-  historyAvg: Record<string, number> = {},
+  history: BreakdownHistory = EMPTY_BREAKDOWN_HISTORY,
   dailyShares: { label: string; share: number }[] = [
     { label: 'Makan & Minuman', share: 0.45 },
     { label: 'Transportasi', share: 0.2 },
-    { label: 'Jajan', share: 0.15 },
-    { label: 'Hiburan', share: 0.1 },
+    { label: 'Jajan', share: 0.25 },
     { label: 'Harian lain', share: 0.1 },
-  ],
-  historyVisits: Record<string, { min: number; max: number }> = {}
+  ]
 ): PeriodBudgets {
   const flex = Math.max(0, Math.floor(flexibleMonthly));
   const days = daysInMonth(year, monthZeroBased);
@@ -651,32 +776,38 @@ export function computePeriodBudgets(
   // dari riwayat 3 bulan terakhir — BUKAN pembagian tetap dan BUKAN per hari.
   // Per hari tidak masuk akal untuk belanja yang sifatnya per sekali beli
   // (sekali makan 12–15rb, sekali isi bensin 30–38rb): dibagi 31 hari jadi
-  // Rp4.853/hari, padahal tidak ada makanan seharga itu. Tiap baris dari
-  // rata-rata bulanannya, diskalakan supaya jumlahnya pas dengan uang
-  // fleksibel bulan itu; frekuensi (±Nx/bulan) adalah rentang hari kunjungan
-  // per bulan, bukan jumlah baris. Jajan tidak punya kategori sendiri di
-  // transaksi — sudah termasuk di Makan. Kalau belum ada riwayat, pakai
-  // pembagian tetap.
-  const combineVisits = (...ranges: ({ min: number; max: number } | undefined)[]): { min: number; max: number } | null => {
+  // Rp4.853/hari, padahal tidak ada makanan seharga itu.
+  // - Makan & Minuman: HANYA kategori Makanan & Minuman dengan sifat
+  //   Kebutuhan (kantin rutin). Item Keinginan (kopi, roti, wafer) tidak
+  //   ikut ke sini.
+  // - Jajan: SEMUA belanja dengan sifat Keinginan, dari kategori apa pun
+  //   (kopi/roti/wafer, bioskop, turnamen, parkir nongkrong).
+  // - Hiburan tidak lagi punya baris sendiri: isinya sudah termasuk di
+  //   Jajan (bioskop & turnamen sifatnya Keinginan).
+  // Tiap baris dari rata-rata bulanannya, diskalakan supaya jumlahnya pas
+  // dengan uang fleksibel bulan itu; frekuensi (±Nx/bulan) adalah rentang
+  // hari kunjungan per bulan, bukan jumlah baris. Kalau belum ada riwayat,
+  // pakai pembagian tetap.
+  const combineVisits = (...ranges: ({ min: number; max: number } | null | undefined)[]): { min: number; max: number } | null => {
     const rs = ranges.filter((r): r is { min: number; max: number } => !!r);
     if (rs.length === 0) return null;
     return { min: rs.reduce((s, r) => s + r.min, 0), max: rs.reduce((s, r) => s + r.max, 0) };
   };
+  const { needsAvg, wantsAvg, needsVisits, wantsVisits } = history;
   const historyRows = [
-    { label: 'Makan & Minuman', value: historyAvg['Makanan & Minuman'] || 0, visits: historyVisits['Makanan & Minuman'] || null },
-    { label: 'Transportasi', value: historyAvg['Transportasi'] || 0, visits: historyVisits['Transportasi'] || null },
-    { label: 'Jajan', value: 0, visits: null },
-    { label: 'Hiburan', value: historyAvg['Hiburan'] || 0, visits: historyVisits['Hiburan'] || null },
+    { label: 'Makan & Minuman', value: needsAvg['Makanan & Minuman'] || 0, visits: needsVisits['Makanan & Minuman'] || null },
+    { label: 'Transportasi', value: needsAvg['Transportasi'] || 0, visits: needsVisits['Transportasi'] || null },
+    { label: 'Jajan', value: wantsAvg || 0, visits: wantsVisits },
     {
       label: 'Harian lain',
       value:
-        (historyAvg['Skincare'] || 0) +
-        (historyAvg['Internet'] || 0) +
-        (historyAvg['Kebutuhan Harian'] || 0),
+        (needsAvg['Skincare'] || 0) +
+        (needsAvg['Internet'] || 0) +
+        (needsAvg['Kebutuhan Harian'] || 0),
       visits: combineVisits(
-        historyVisits['Skincare'],
-        historyVisits['Internet'],
-        historyVisits['Kebutuhan Harian']
+        needsVisits['Skincare'],
+        needsVisits['Internet'],
+        needsVisits['Kebutuhan Harian']
       ),
     },
   ];
