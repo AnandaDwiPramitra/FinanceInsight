@@ -31,6 +31,7 @@ import {
   compareBudgetVsActual,
   computePeriodBudgets,
   detectMonthlySavings,
+  estimateEssentialMonthly,
   estimateMandatoryMonthly,
   INCOME_FREQUENCY_LABELS,
   INCOME_SOURCE_CATEGORIES,
@@ -41,6 +42,7 @@ import {
   projectIncome,
   recommendBudgetAllocation,
   suggestEmergencyContribution,
+  overBudgetSuggestions,
   type EmergencyFundEntry,
   type EmergencyFundState,
   type IncomeFrequency,
@@ -111,6 +113,14 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Tanggal pendek "19 Des 2026" untuk daftar sumber pendapatan.
+function formatShortDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return `${d} ${months[m - 1]} ${y}`;
+}
+
 export const PlanningPage: React.FC = () => {
   const finance = useFinance();
   const { user } = useAuth();
@@ -173,21 +183,15 @@ export const PlanningPage: React.FC = () => {
     () => averageMonthlySpendingByCategory(transactions, 3, now),
     [transactions, now]
   );
-  // Riwayat untuk rincian jatah bulanan: Makan hanya yang Kebutuhan,
-  // Jajan semua yang Keinginan (dari kategori apa pun).
-  const breakdownHistory = useMemo(() => {
-    const needsAvg = averageMonthlyNeedsByCategory(transactions, 3, now);
-    const wants = averageMonthlyWants(transactions, 3, now);
-    const needsVisits = visitDaysRangeByCategory(transactions, 3, now, 'Kebutuhan');
-    return {
-      needsAvg,
-      wantsAvg: wants.amount,
-      needsVisits,
-      wantsVisits: wants.visits,
-    };
-  }, [transactions, now]);
   const suggestedMandatory = useMemo(
     () => estimateMandatoryMonthly(transactions, 3, now),
+    [transactions, now]
+  );
+  // Perkiraan seluruh kebutuhan esensial (makan, transport, tagihan,
+  // internet, skincare, ...) — dipakai target dana darurat. Bukan cuma
+  // tagihan: target harus menutup biaya hidup, bukan Rp20.000/bulan saja.
+  const suggestedEssential = useMemo(
+    () => estimateEssentialMonthly(transactions, 3, now),
     [transactions, now]
   );
   const actualIncomeThisMonth = useMemo(() => {
@@ -231,7 +235,11 @@ export const PlanningPage: React.FC = () => {
       ? emergency.monthlyContribution
       : parseRawNumber(emergencyContribution);
   const effectiveEfMandatory =
-    emergency.mandatoryMonthly > 0 ? emergency.mandatoryMonthly : suggestedMandatory;
+    emergency.mandatoryMonthly > 0
+      ? emergency.mandatoryMonthly
+      : suggestedEssential > 0
+        ? suggestedEssential
+        : suggestedMandatory;
 
   const recommendation = useMemo(
     () =>
@@ -254,6 +262,13 @@ export const PlanningPage: React.FC = () => {
   const displayTotal = displayCats.reduce((s, c) => s + c.amount, 0);
   const displayRemaining = Math.max(0, effectiveIncome - displayTotal);
   const displayOver = effectiveIncome > 0 && displayTotal > effectiveIncome;
+  // Saran penyesuaian saat total melebihi pendapatan: kebutuhan wajib tidak
+  // pernah disarankan dipangkas — sarannya turunkan target tabungan dulu,
+  // atau tunda dana darurat. Ini saran, bukan pemangkasan otomatis.
+  const displayOverSuggestions = useMemo(
+    () => (displayOver ? overBudgetSuggestions(displayCats, effectiveIncome) : []),
+    [displayOver, displayCats, effectiveIncome]
+  );
 
   const editCatAmount = (id: string, raw: string) => {
     const amount = parseRawNumber(raw);
@@ -300,8 +315,8 @@ export const PlanningPage: React.FC = () => {
       remaining: displayRemaining,
       overBudget: displayOver,
       overBy: Math.max(0, displayTotal - effectiveIncome),
-      reducedCategories: [],
-      notes: [],
+      reducedCategories: editedCats ? [] : recommendation.reducedCategories,
+      notes: editedCats ? [] : recommendation.notes,
       basis: recommendation.basis,
     });
     showToast({ type: 'success', title: 'Rencana anggaran disimpan dan tersinkron ke akunmu.' });
@@ -417,8 +432,16 @@ export const PlanningPage: React.FC = () => {
     const existingNames = new Set(incomeSources.map((s) => s.name.trim().toLowerCase()));
     const added: IncomeSource[] = [];
     for (const sch of schedules) {
-      const name = (sch.label || sch.category || 'Pendapatan rutin').trim();
-      if (existingNames.has(name.toLowerCase())) continue;
+      // Nama sumber otomatis memakai nama dari transaksi + "(otomatis)",
+      // supaya langsung kelihatan ini hasil deteksi, bukan isi manual.
+      const baseName = (sch.label || sch.category || 'Pendapatan rutin').trim();
+      const name = `${baseName} (otomatis)`;
+      // Jangan tambah ganda: sumber yang sama (dengan/tanpa "(otomatis)")
+      // sudah ada di daftar.
+      if (
+        existingNames.has(name.toLowerCase()) ||
+        existingNames.has(baseName.toLowerCase())
+      ) continue;
       const { frequency, multiplier } = mapIntervalToFrequency(sch.typicalIntervalDays);
       added.push({
         id: newId('inc'),
@@ -537,11 +560,14 @@ export const PlanningPage: React.FC = () => {
     );
     setEmergencyContribution(formatThousands(suggestion));
     updateEmergency({ monthlyContribution: suggestion });
+    // Perkiraan tercapai yang JUJUR: saran dibatasi 20% sisa uang, jadi
+    // target belum tentu tercapai dalam 12 bulan.
+    const months = suggestion > 0 ? Math.ceil(efPlan.remaining / suggestion) : 0;
     showToast({
       type: suggestion > 0 ? 'success' : 'error',
       title:
         suggestion > 0
-          ? `Saran kontribusi: ${formatMoney(suggestion)}/bulan (target tercapai sekitar 12 bulan).`
+          ? `Saran kontribusi: ${formatMoney(suggestion)}/bulan (target tercapai sekitar ${months} bulan).`
           : 'Sisa uang setelah kewajiban tidak cukup untuk kontribusi rutin.',
     });
   };
@@ -568,10 +594,22 @@ export const PlanningPage: React.FC = () => {
       effectiveSavingsTarget -
       effectiveEmergencyContribution
   );
-  const periodBudgets = useMemo(
-    () => computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, breakdownHistory),
-    [flexibleMonthly, periodYear, periodMonthNum, breakdownHistory]
-  );
+  const periodBudgets = useMemo(() => {
+    // Riwayat untuk rincian jatah bulanan mengikuti BULAN YANG DIPILIH
+    // (3 bulan sebelum bulan itu), bukan selalu hari ini — supaya ganti
+    // periode benar-benar mengganti dasar hitungannya. Makan hanya yang
+    // Kebutuhan, Jajan semua yang Keinginan (dari kategori apa pun).
+    const refDate = new Date(periodYear, (periodMonthNum || 1) - 1, 1);
+    const needsAvg = averageMonthlyNeedsByCategory(transactions, 3, refDate);
+    const wants = averageMonthlyWants(transactions, 3, refDate);
+    const needsVisits = visitDaysRangeByCategory(transactions, 3, refDate, 'Kebutuhan');
+    return computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, {
+      needsAvg,
+      wantsAvg: wants.amount,
+      needsVisits,
+      wantsVisits: wants.visits,
+    });
+  }, [flexibleMonthly, periodYear, periodMonthNum, transactions]);
   // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank).
   const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
   const spendableLiquid = Math.max(0, cashBalance) + spendableDigital;
@@ -616,9 +654,6 @@ export const PlanningPage: React.FC = () => {
                 text="Alokasi disusun dari kebutuhan, tanggungan, dan riwayat pengeluaranmu. Bukan rumus yang sama untuk semua orang."
               />
             </h2>
-            <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Alokasi 12 kategori, menyesuaikan pendapatan, tanggungan, dan riwayatmu.
-            </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <label className="block">
                 <span className="text-xs font-medium text-zinc-500">Pendapatan rutin / bulan</span>
@@ -634,7 +669,7 @@ export const PlanningPage: React.FC = () => {
                 </span>
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-zinc-500">Kewajiban / bulan (tagihan + cicilan)</span>
+                <span className="text-xs font-medium text-zinc-500">Kewajiban / bulan (tagihan + internet)</span>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -767,7 +802,7 @@ export const PlanningPage: React.FC = () => {
                         <InfoHelp
                           label="Tentang prioritas"
                           title="Prioritas"
-                          text="1 Wajib tidak pernah dipangkas, 3 Fleksibel dipangkas duluan. Tabungan dan dana darurat selalu Wajib — tidak pernah dipangkas."
+                          text="1 Wajib tidak pernah dipangkas otomatis, 3 Fleksibel dipangkas duluan. Tabungan dan dana darurat selalu Wajib."
                         />
                       </span>
                     </th>
@@ -857,6 +892,16 @@ export const PlanningPage: React.FC = () => {
                 ? ` — melebihi ${formatMoney(displayTotal - effectiveIncome)}.`
                 : ` — sisa ${formatMoney(displayRemaining)} belum dialokasikan.`}
             </div>
+            {displayOver && displayOverSuggestions.length > 0 && (
+              <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                <p className="font-semibold">Saran penyesuaian:</p>
+                {displayOverSuggestions.map((s, i) => (
+                  <p key={i} className="mt-0.5">
+                    {s}
+                  </p>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
@@ -912,17 +957,17 @@ export const PlanningPage: React.FC = () => {
         <div className="space-y-4">
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              { label: 'Per hari', value: projection.daily },
-              { label: 'Per minggu', value: projection.weekly },
-              { label: 'Per bulan', value: projection.monthly },
-              { label: 'Per tahun', value: projection.yearly },
+              { label: 'Per hari', value: projection.routineDaily },
+              { label: 'Per minggu', value: projection.routineWeekly },
+              { label: 'Per bulan', value: projection.routineMonthly },
+              { label: 'Per tahun', value: projection.routineYearly },
             ].map((x) => (
               <div
                 key={x.label}
                 className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]"
               >
                 <p className="text-xs text-zinc-500">{x.label}</p>
-                <p className="mt-1 text-lg font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                <p className="mt-1 text-lg font-bold text-zinc-900 dark:text-[#FAFAFA] sm:text-xl">
                   {formatMoney(x.value)}
                 </p>
               </div>
@@ -930,9 +975,13 @@ export const PlanningPage: React.FC = () => {
           </section>
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
             <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-zinc-600 dark:text-zinc-300">
-              Rutin: <b>{formatMoney(projection.routineMonthly)}/bulan</b> (
-              {projection.routineCount} sumber) · Aktual bulan ini:{' '}
+              Rutin: <b>{projection.routineCount} sumber</b> · Aktual bulan ini:{' '}
               <b>{formatMoney(actualIncomeThisMonth)}</b>
+              {projection.nonRoutineMonthly > 0 && (
+                <>
+                  {' '}· Tidak rutin: <b>{formatMoney(projection.nonRoutineMonthly)}/bulan</b>
+                </>
+              )}
               <InfoHelp
                 label="Tentang pendapatan rutin dan tidak rutin"
                 title="Pendapatan rutin"
@@ -952,7 +1001,7 @@ export const PlanningPage: React.FC = () => {
                   />
                 </h2>
                 <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-                  Sudah berjalan otomatis saat halaman dibuka. Tombol ini untuk mendeteksi ulang.
+                  Tombol ini untuk mendeteksi ulang.
                 </p>
               </div>
               <button
@@ -1005,7 +1054,7 @@ export const PlanningPage: React.FC = () => {
                 </select>
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-zinc-500">Jenis</span>
+                <span className="text-xs font-medium text-zinc-500">Jenis pendapatan</span>
                 <select
                   value={srcCategory}
                   onChange={(e) => setSrcCategory(e.target.value)}
@@ -1084,10 +1133,13 @@ export const PlanningPage: React.FC = () => {
                       <p className="text-xs text-zinc-500">
                         {s.category} · {formatMoney(s.amount)} /{' '}
                         {INCOME_FREQUENCY_LABELS[s.frequency]}
-                        {s.receiveDate ? ` · terima ${s.receiveDate}` : ''} ·{' '}
+                        {s.receiveDate ? ` · berikutnya ${formatShortDate(s.receiveDate)}` : ''} ·{' '}
                         {s.isRoutine ? 'Rutin' : 'Tidak rutin'} ·{' '}
                         {s.isFixed ? 'Tetap' : 'Perkiraan'}
                       </p>
+                      {s.note && (
+                        <p className="mt-0.5 text-[11px] text-zinc-400">{s.note}</p>
+                      )}
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -1154,7 +1206,9 @@ export const PlanningPage: React.FC = () => {
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
                 <span className="text-[11px] text-zinc-400">
-                  Dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
+                  {emergency.mandatoryMonthly > 0
+                    ? 'Diisi manual — ubah angkanya kalau kebutuhanmu berubah.'
+                    : `Dari riwayat: ${formatMoney(suggestedEssential > 0 ? suggestedEssential : suggestedMandatory)}/bulan.`}
                 </span>
               </label>
               <label className="block">
@@ -1218,6 +1272,12 @@ export const PlanningPage: React.FC = () => {
                   <> · Isi kontribusi bulanan untuk melihat perkiraan tanggal tercapai.</>
                 )}
               </p>
+              {efPlan.targetAmount === 0 && (
+                <p className="mt-1 text-[13px] text-amber-700 dark:text-amber-400">
+                  Belum ada riwayat pengeluaran, jadi target belum bisa dihitung. Isi dulu
+                  pengeluaran wajib/bulanmu di atas.
+                </p>
+              )}
             </div>
           </section>
 
@@ -1347,13 +1407,6 @@ export const PlanningPage: React.FC = () => {
                 Adaptif
               </Link>
               .
-              <InfoHelp
-                label="Tentang dasar hitung"
-                title="Dasar hitung"
-                text="Uang fleksibel adalah sisa setelah kewajiban, tabungan, dan dana darurat. Harian memakai jumlah hari aktual bulan itu."
-                formula={`${formatMoney(effectiveIncome)} − ${formatMoney(effectiveMandatory)} − ${formatMoney(effectiveSavingsTarget)} − ${formatMoney(effectiveEmergencyContribution)} = ${formatMoney(flexibleMonthly)}`}
-                formulaLabel="Hitungan:"
-              />
             </p>
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
               Saldo saat ini: Tunai {formatMoney(cashBalance)} + Digital{' '}
@@ -1378,7 +1431,7 @@ export const PlanningPage: React.FC = () => {
                     formulaLabel="Hitungan:"
                   />
                 </div>
-                <p className="mt-2 text-xl font-bold text-amber-600 dark:text-amber-400">
+                <p className="mt-2 text-lg font-bold text-amber-600 dark:text-amber-400 sm:text-xl">
                   {formatMoney(periodBudgets.daily)}
                 </p>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per hari</p>
@@ -1396,7 +1449,7 @@ export const PlanningPage: React.FC = () => {
                     formulaLabel="Hitungan:"
                   />
                 </div>
-                <p className="mt-2 text-xl font-bold text-sky-600 dark:text-sky-400">
+                <p className="mt-2 text-lg font-bold text-sky-600 dark:text-sky-400 sm:text-xl">
                   {formatMoney(periodBudgets.weekly)}
                 </p>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per minggu</p>
@@ -1414,7 +1467,7 @@ export const PlanningPage: React.FC = () => {
                     formulaLabel="Hitungan:"
                   />
                 </div>
-                <p className="mt-2 text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                <p className="mt-2 text-lg font-bold text-emerald-600 dark:text-emerald-400 sm:text-xl">
                   {formatMoney(periodBudgets.monthly)}
                 </p>
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per bulan</p>
@@ -1425,7 +1478,7 @@ export const PlanningPage: React.FC = () => {
               <InfoHelp
                 label="Tentang rincian jatah bulanan"
                 title="Rincian jatah bulanan"
-                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir. Totalnya selalu sama dengan uang fleksibel bulan itu."
+                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir."
               />
             </h3>
             <div className="mt-2 space-y-1.5">
