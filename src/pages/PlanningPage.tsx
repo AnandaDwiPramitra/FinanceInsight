@@ -894,7 +894,7 @@ export const PlanningPage: React.FC = () => {
             </div>
             {displayOver && displayOverSuggestions.length > 0 && (
               <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                <p className="font-semibold">Saran penyesuaian:</p>
+                <p className="font-semibold">Pilihan penyesuaian:</p>
                 {displayOverSuggestions.map((s, i) => (
                   <p key={i} className="mt-0.5">
                     {s}
