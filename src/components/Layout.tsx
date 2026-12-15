@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  Bell,
   Calculator,
   ChevronRight,
   CreditCard,
@@ -39,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/optimization', label: 'Optimasi', icon: SlidersHorizontal },
   { to: '/adaptive', label: 'Adaptif', icon: Sparkles },
   { to: '/planning', label: 'Perencanaan', icon: Calculator },
+  { to: '/peringatan', label: 'Peringatan', icon: Bell },
   { to: '/profile', label: 'Profil', icon: User },
 ];
 
