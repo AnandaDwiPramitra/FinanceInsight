@@ -6,6 +6,7 @@
 // dari seluruh transaksi pengguna: rata-rata pengeluaran per kategori,
 // kewajiban dari riwayat tagihan, dan deteksi pemasukan rutin.
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Banknote,
   CalendarDays,
@@ -574,6 +575,14 @@ export const PlanningPage: React.FC = () => {
               </label>
             </div>
             <p className="mt-3 text-[12px] text-zinc-500 dark:text-zinc-400">{recommendation.basis}</p>
+            <p className="mt-1 text-[12px] text-zinc-500 dark:text-zinc-400">
+              Alokasi di sini dihitung dari kebutuhan, tanggungan, dan riwayatmu.{' '}
+              <Link to="/optimization" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
+                Optimasi
+              </Link>{' '}
+              memakai Program Linear dari forecast — angkanya bisa berbeda; pakai yang
+              paling sesuai denganmu.
+            </p>
             {recommendation.notes.map((n, i) => (
               <p key={i} className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">
                 {n}
@@ -975,7 +984,13 @@ export const PlanningPage: React.FC = () => {
             </h2>
             <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
               Dana darurat dihitung dari pengeluaran wajib bulanan — bukan dari total
-              pendapatan. Dana ini terpisah dari tabungan untuk tujuan konsumtif.
+              pendapatan. Dana ini terpisah dari tabungan untuk tujuan konsumtif; kalau
+              kamu punya target tabungan bernama &quot;Dana Darurat&quot; di{' '}
+              <Link to="/savings" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
+                Tabungan
+              </Link>
+              , itu simpanan terpisah — yang di sini yang dipakai untuk hitungan
+              ketahanan keuanganmu.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="block">
@@ -1187,7 +1202,12 @@ export const PlanningPage: React.FC = () => {
               {formatMoney(parseRawNumber(emergencyContribution))} ={' '}
               <b>{formatMoney(flexibleMonthly)}</b> uang fleksibel/bulan. Harian memakai
               jumlah hari aktual bulan {periodMonth} ({periodBudgets.daysInMonth} hari),
-              bukan dibagi 30.
+              bukan dibagi 30. Ini jatah rencana untuk bulan itu — batas harian live
+              (sisa uang hari ini setelah dikurangi yang sudah terpakai) ada di{' '}
+              <Link to="/adaptive" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
+                Adaptif
+              </Link>
+              .
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-xl bg-zinc-50 p-4 dark:bg-white/[0.04]">
