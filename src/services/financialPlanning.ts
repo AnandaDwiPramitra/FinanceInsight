@@ -182,6 +182,38 @@ export function averageMonthlySpendingByCategory(
   return out;
 }
 
+// Rata-rata jumlah transaksi per kategori per bulan (3 bulan terakhir) —
+// dipakai untuk menunjukkan seberapa sering kategori itu dibeli (mis. Makan
+// ±19x/bulan), supaya rinciannya masuk akal: belanja itu per sekali beli,
+// bukan dicicil harian.
+export function averageMonthlyCountByCategory(
+  transactions: Transaction[],
+  monthsBack: number,
+  referenceDate: Date = new Date()
+): Record<string, number> {
+  const refYear = referenceDate.getFullYear();
+  const refMonth = referenceDate.getMonth();
+  const counts: Record<string, number> = {};
+  const monthsSeen = new Set<string>();
+  for (const tx of transactions) {
+    if (tx.tipe !== 'Pengeluaran') continue;
+    if (tx.jenisPengeluaran === 'Transfer' || tx.jenisPengeluaran === 'Tabungan') continue;
+    if (!tx.tanggal || tx.tanggal.length < 7) continue;
+    const y = Number(tx.tanggal.slice(0, 4));
+    const m = Number(tx.tanggal.slice(5, 7)) - 1;
+    const diff = (refYear - y) * 12 + (refMonth - m);
+    if (diff < 1 || diff > monthsBack) continue;
+    monthsSeen.add(`${y}-${m}`);
+    const amt = Number(tx.keluar) || 0;
+    if (amt <= 0) continue;
+    counts[tx.kategori] = (counts[tx.kategori] || 0) + 1;
+  }
+  const divisor = Math.max(1, monthsSeen.size);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(counts)) out[k] = Math.round(v / divisor);
+  return out;
+}
+
 // Perkiraan pengeluaran wajib bulanan dari riwayat tagihan + internet.
 export function estimateMandatoryMonthly(
   transactions: Transaction[],
@@ -561,9 +593,11 @@ export function suggestEmergencyContribution(
 // Anggaran harian / mingguan / bulanan
 // ---------------------------------------------------------------------------
 
-export interface DailyBreakdownItem {
+export interface MonthlyBreakdownItem {
   label: string;
-  amount: number;
+  monthly: number; // jatah bulan itu untuk kategori ini
+  usual: number; // rata-rata bulanannya dari riwayat (0 kalau belum ada riwayat)
+  count: number; // rata-rata berapa kali dibeli per bulan (0 kalau belum ada riwayat)
 }
 
 export interface PeriodBudgets {
@@ -572,7 +606,7 @@ export interface PeriodBudgets {
   weekly: number;
   monthly: number;
   daysInMonth: number;
-  dailyBreakdown: DailyBreakdownItem[];
+  monthlyBreakdown: MonthlyBreakdownItem[];
 }
 
 export function daysInMonth(year: number, monthZeroBased: number): number {
@@ -593,46 +627,59 @@ export function computePeriodBudgets(
     { label: 'Jajan', share: 0.15 },
     { label: 'Hiburan', share: 0.1 },
     { label: 'Harian lain', share: 0.1 },
-  ]
+  ],
+  historyCount: Record<string, number> = {}
 ): PeriodBudgets {
   const flex = Math.max(0, Math.floor(flexibleMonthly));
   const days = daysInMonth(year, monthZeroBased);
   const daily = roundRupiah(flex / days);
   const weekly = roundRupiah((flex * 7) / days);
-  // Rincian jatah harian: ikuti kebiasaan belanja pengguna dari riwayat
-  // 3 bulan terakhir — BUKAN pembagian tetap. Tiap baris dari rata-rata
-  // bulanannya, diskalakan supaya jumlahnya pas dengan uang fleksibel bulan
-  // itu. Jajan tidak punya kategori sendiri di transaksi — sudah termasuk
-  // di Makan. Kalau belum ada riwayat, pakai pembagian tetap.
+  // Rincian jatah BULANAN per kategori: ikuti kebiasaan belanja pengguna
+  // dari riwayat 3 bulan terakhir — BUKAN pembagian tetap dan BUKAN per hari.
+  // Per hari tidak masuk akal untuk belanja yang sifatnya per sekali beli
+  // (sekali makan 12–15rb, sekali isi bensin 30–38rb): dibagi 31 hari jadi
+  // Rp4.853/hari, padahal tidak ada makanan seharga itu. Tiap baris dari
+  // rata-rata bulanannya, diskalakan supaya jumlahnya pas dengan uang
+  // fleksibel bulan itu; frekuensi (±Nx/bulan) menunjukkan seberapa sering
+  // kategori itu dibeli. Jajan tidak punya kategori sendiri di transaksi —
+  // sudah termasuk di Makan. Kalau belum ada riwayat, pakai pembagian tetap.
   const historyRows = [
-    { label: 'Makan', value: historyAvg['Makanan & Minuman'] || 0 },
-    { label: 'Transportasi', value: historyAvg['Transportasi'] || 0 },
-    { label: 'Jajan', value: 0 },
-    { label: 'Hiburan', value: historyAvg['Hiburan'] || 0 },
+    { label: 'Makan', value: historyAvg['Makanan & Minuman'] || 0, count: historyCount['Makanan & Minuman'] || 0 },
+    { label: 'Transportasi', value: historyAvg['Transportasi'] || 0, count: historyCount['Transportasi'] || 0 },
+    { label: 'Jajan', value: 0, count: 0 },
+    { label: 'Hiburan', value: historyAvg['Hiburan'] || 0, count: historyCount['Hiburan'] || 0 },
     {
       label: 'Harian lain',
       value:
         (historyAvg['Skincare'] || 0) +
         (historyAvg['Internet'] || 0) +
         (historyAvg['Kebutuhan Harian'] || 0),
+      count:
+        (historyCount['Skincare'] || 0) +
+        (historyCount['Internet'] || 0) +
+        (historyCount['Kebutuhan Harian'] || 0),
     },
   ];
   const historyTotal = historyRows.reduce((s, r) => s + r.value, 0);
-  let dailyBreakdown: { label: string; amount: number }[];
+  let monthlyBreakdown: MonthlyBreakdownItem[];
   if (historyTotal > 0 && flex > 0) {
     const scale = flex / historyTotal;
-    dailyBreakdown = historyRows.map((r) => ({
+    monthlyBreakdown = historyRows.map((r) => ({
       label: r.label,
-      amount: roundRupiah((r.value * scale) / days),
+      monthly: roundRupiah(r.value * scale),
+      usual: roundRupiah(r.value),
+      count: r.count,
     }));
   } else {
     const totalShare = dailyShares.reduce((s, x) => s + x.share, 0) || 1;
-    dailyBreakdown = dailyShares.map((x) => ({
+    monthlyBreakdown = dailyShares.map((x) => ({
       label: x.label,
-      amount: roundRupiah((daily * x.share) / totalShare),
+      monthly: roundRupiah((flex * x.share) / totalShare),
+      usual: 0,
+      count: 0,
     }));
   }
-  return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, dailyBreakdown };
+  return { flexibleMonthly: flex, daily, weekly, monthly: flex, daysInMonth: days, monthlyBreakdown };
 }
 
 // ---------------------------------------------------------------------------
