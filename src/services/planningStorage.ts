@@ -14,6 +14,7 @@ import type {
 const INCOME_KEY = 'fi_income_sources_by_user';
 const EMERGENCY_KEY = 'fi_emergency_fund_by_user';
 const PLAN_KEY = 'fi_budget_plan_by_user';
+const BREAKDOWN_DAYS_KEY = 'fi_breakdown_days_by_user';
 
 function readMap<T>(key: string): Record<string, T> {
   try {
@@ -98,6 +99,27 @@ export function clearBudgetPlan(userId: string): void {
   const map = readMap<SavedBudgetPlan>(PLAN_KEY);
   delete map[userId];
   writeMap(PLAN_KEY, map);
+}
+
+// Koreksi jumlah hari belanja/bulan per kategori rincian (label -> hari),
+// untuk belanja yang lupa dicatat. Hanya disimpan di perangkat ini.
+// Nilai yang tidak valid (bukan angka, <= 0, > 31) dibuang saat dibaca.
+export function loadBreakdownDayOverrides(userId: string): Record<string, number> {
+  const raw = readMap<Record<string, number>>(BREAKDOWN_DAYS_KEY)[userId];
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [label, days] of Object.entries(raw)) {
+    if (typeof days === 'number' && Number.isFinite(days) && days > 0 && days <= 31) {
+      out[label] = days;
+    }
+  }
+  return out;
+}
+
+export function saveBreakdownDayOverrides(userId: string, overrides: Record<string, number>): void {
+  const map = readMap<Record<string, number>>(BREAKDOWN_DAYS_KEY);
+  map[userId] = overrides;
+  writeMap(BREAKDOWN_DAYS_KEY, map);
 }
 
 export function newId(prefix: string): string {
