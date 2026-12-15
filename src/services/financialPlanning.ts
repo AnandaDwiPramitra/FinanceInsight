@@ -964,6 +964,24 @@ export interface BudgetActualRow {
   overBy: number;
 }
 
+// Pemetaan kategori transaksi -> pos batas anggaran (untuk realisasi).
+// Sebagian kategori transaksi adalah rincian dari satu pos anggaran, bukan
+// posnya sendiri: Skincare bagian dari Kebutuhan Pokok (batasnya bernama
+// 'Kebutuhan Harian'), Internet bagian dari Tagihan & Kewajiban (batasnya
+// 'Tagihan'). Tanpa pemetaan ini realisasinya terbaca Rp0 — bukan karena
+// tidak ada belanja, tapi karena nama kategorinya tidak sama persis dengan
+// nama batasnya (mis. belanja Skincare Rp59.000 di Desember tidak masuk ke
+// baris 'Kebutuhan Harian', Kuota Internet Rp20.000 tidak masuk ke 'Tagihan').
+export const BUDGET_ROLLUP: Record<string, string> = {
+  Skincare: 'Kebutuhan Harian',
+  Internet: 'Tagihan',
+};
+
+export function budgetCategoryOf(txCategory: string): string {
+  const canonical = canonicalCategoryName(txCategory);
+  return BUDGET_ROLLUP[canonical] ?? canonical;
+}
+
 export function compareBudgetVsActual(
   limits: { category: string; monthlyLimit: number }[],
   transactions: Transaction[],
@@ -978,7 +996,10 @@ export function compareBudgetVsActual(
     if (!tx.tanggal || tx.tanggal.slice(0, 7) !== periodKey) continue;
     const amt = Number(tx.keluar) || 0;
     if (amt <= 0) continue;
-    actualByCat[tx.kategori] = (actualByCat[tx.kategori] || 0) + amt;
+    // Realisasi dikumpulkan per POS ANGGARAN, bukan per nama kategori mentah
+    // (Skincare -> Kebutuhan Harian, Internet -> Tagihan).
+    const bucket = budgetCategoryOf(tx.kategori);
+    actualByCat[bucket] = (actualByCat[bucket] || 0) + amt;
   }
   return limits.map((l) => {
     const actual = actualByCat[l.category] || 0;
