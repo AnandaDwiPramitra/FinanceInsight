@@ -37,15 +37,15 @@ import {
   type PlanningCategory,
 } from '../services/financialPlanning';
 import {
-  clearBudgetPlan,
-  loadBudgetPlan,
-  loadEmergencyFund,
-  loadIncomeSources,
-  newId,
-  saveBudgetPlan,
-  saveEmergencyFund,
-  saveIncomeSources,
-} from '../services/planningStorage';
+  deleteBudgetPlanFromSupabase,
+  fetchBudgetPlanFromSupabase,
+  fetchEmergencyFundFromSupabase,
+  fetchIncomeSourcesFromSupabase,
+  saveBudgetPlanToSupabase,
+  saveEmergencyFundToSupabase,
+  saveIncomeSourcesToSupabase,
+} from '../services/supabaseService';
+import { newId, type SavedBudgetPlan } from '../services/planningStorage';
 
 type TabId = 'anggaran' | 'pendapatan' | 'darurat' | 'periode';
 
@@ -99,22 +99,36 @@ export const PlanningPage: React.FC = () => {
     history: [],
     updatedAt: todayIso(),
   });
-  const [planLoaded, setPlanLoaded] = useState(false);
+  const [savedPlan, setSavedPlan] = useState<SavedBudgetPlan | null>(null);
 
+  // Muat dari Supabase (per pengguna, bisa dibuka dari perangkat mana saja).
+  // Kalau tabel belum ada / tidak ada internet, fungsi sync otomatis memakai
+  // data lokal di perangkat sebagai cadangan.
   useEffect(() => {
-    setIncomeSources(loadIncomeSources(userId));
-    const ef = loadEmergencyFund(userId);
-    if (ef) setEmergency(ef);
-    setPlanLoaded(true);
+    let cancelled = false;
+    (async () => {
+      const [sources, ef, plan] = await Promise.all([
+        fetchIncomeSourcesFromSupabase(userId),
+        fetchEmergencyFundFromSupabase(userId),
+        fetchBudgetPlanFromSupabase(userId),
+      ]);
+      if (cancelled) return;
+      setIncomeSources(sources);
+      if (ef) setEmergency(ef);
+      setSavedPlan(plan);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   const persistSources = (next: IncomeSource[]) => {
     setIncomeSources(next);
-    saveIncomeSources(userId, next);
+    void saveIncomeSourcesToSupabase(userId, next);
   };
   const persistEmergency = (next: EmergencyFundState) => {
     setEmergency(next);
-    saveEmergencyFund(userId, next);
+    void saveEmergencyFundToSupabase(userId, next);
   };
 
   // ---------- Turunan dari data ----------
@@ -175,8 +189,6 @@ export const PlanningPage: React.FC = () => {
   const displayRemaining = Math.max(0, effectiveIncome - displayTotal);
   const displayOver = effectiveIncome > 0 && displayTotal > effectiveIncome;
 
-  const savedPlan = planLoaded ? loadBudgetPlan(userId) : null;
-
   const editCatAmount = (id: string, raw: string) => {
     const amount = parseRawNumber(raw);
     const base = editedCats ?? recommendation.categories;
@@ -207,7 +219,15 @@ export const PlanningPage: React.FC = () => {
   };
 
   const handleSavePlan = () => {
-    saveBudgetPlan(userId, {
+    const plan = {
+      categories: displayCats,
+      totalAllocated: displayTotal,
+      incomeUsed: effectiveIncome,
+      remaining: displayRemaining,
+      updatedAt: new Date().toISOString(),
+    };
+    setSavedPlan(plan);
+    void saveBudgetPlanToSupabase(userId, {
       categories: displayCats,
       totalAllocated: displayTotal,
       incomeUsed: effectiveIncome,
@@ -218,7 +238,7 @@ export const PlanningPage: React.FC = () => {
       notes: [],
       basis: recommendation.basis,
     });
-    showToast({ type: 'success', title: 'Rencana anggaran disimpan di perangkat ini.' });
+    showToast({ type: 'success', title: 'Rencana anggaran disimpan dan tersinkron ke akunmu.' });
   };
 
   const handleApplyPlan = () => {
@@ -249,7 +269,8 @@ export const PlanningPage: React.FC = () => {
     setDependents(0);
     setSavingsTarget('');
     setEmergencyContribution('');
-    clearBudgetPlan(userId);
+    setSavedPlan(null);
+    void deleteBudgetPlanFromSupabase(userId);
     showToast({ type: 'success', title: 'Rencana anggaran direset ke rekomendasi otomatis.' });
   };
 
