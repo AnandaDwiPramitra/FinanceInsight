@@ -7,6 +7,7 @@
 // kewajiban dari riwayat tagihan, dan deteksi pemasukan rutin.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { InfoHelp } from '../components/InfoHelp';
 import {
   Banknote,
   CalendarDays,
@@ -541,8 +542,7 @@ export const PlanningPage: React.FC = () => {
           Perencanaan Keuangan
         </h1>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Anggaran otomatis, sumber pendapatan, dana darurat, dan batas harian —
-          semuanya dihitung dari datamu sendiri dan tersimpan di akunmu.
+          Semua dihitung otomatis dari transaksimu.
         </p>
       </div>
 
@@ -567,13 +567,16 @@ export const PlanningPage: React.FC = () => {
       {tab === 'anggaran' && (
         <div className="space-y-4">
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
-            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+            <h2 className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-[#FAFAFA]">
               Smart Budget Planner
+              <InfoHelp
+                label="Tentang Smart Budget Planner"
+                title="Smart Budget Planner"
+                text="Alokasi disusun dari kebutuhan, tanggungan, dan riwayat pengeluaranmu. Bukan rumus yang sama untuk semua orang."
+              />
             </h2>
             <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Isi kondisi keuanganmu, lalu sistem menyusun alokasi 12 kategori.
-              Persentasenya menyesuaikan pendapatan dan tanggunganmu — bukan angka
-              yang sama untuk semua orang.
+              Alokasi 12 kategori, menyesuaikan pendapatan, tanggungan, dan riwayatmu.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <label className="block">
@@ -586,7 +589,7 @@ export const PlanningPage: React.FC = () => {
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
                 <span className="text-[11px] text-zinc-400">
-                  Dari {projection.routineCount} sumber rutin. Kosongkan untuk memakai hitungan otomatis.
+                  Otomatis dari {projection.routineCount} sumber rutin.
                 </span>
               </label>
               <label className="block">
@@ -599,7 +602,7 @@ export const PlanningPage: React.FC = () => {
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
                 <span className="text-[11px] text-zinc-400">
-                  Perkiraan dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
+                  Dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
                 </span>
               </label>
               <label className="block">
@@ -630,7 +633,7 @@ export const PlanningPage: React.FC = () => {
                 />
                 {detectedSavings > 0 && savingsTarget === '' && (
                   <span className="text-[11px] text-zinc-400">
-                    Terdeteksi dari riwayat setoran: {formatMoney(detectedSavings)}/bulan.
+                    Dari riwayat setoran: {formatMoney(detectedSavings)}/bulan.
                   </span>
                 )}
               </label>
@@ -652,20 +655,12 @@ export const PlanningPage: React.FC = () => {
                 />
                 {emergencyContribution === '' && emergency.monthlyContribution > 0 && (
                   <span className="text-[11px] text-zinc-400">
-                    Diambil dari yang diatur di tab Dana Darurat.
+                    Dari tab Dana Darurat.
                   </span>
                 )}
               </label>
             </div>
             <p className="mt-3 text-[12px] text-zinc-500 dark:text-zinc-400">{recommendation.basis}</p>
-            <p className="mt-1 text-[12px] text-zinc-500 dark:text-zinc-400">
-              Alokasi di sini dihitung dari kebutuhan, tanggungan, dan riwayatmu.{' '}
-              <Link to="/optimization" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
-                Optimasi
-              </Link>{' '}
-              memakai Program Linear dari forecast — angkanya bisa berbeda; pakai yang
-              paling sesuai denganmu.
-            </p>
             {recommendation.notes.map((n, i) => (
               <p key={i} className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">
                 {n}
@@ -675,7 +670,14 @@ export const PlanningPage: React.FC = () => {
 
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Rencana Anggaran</h2>
+              <h2 className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                Rencana Anggaran
+                <InfoHelp
+                  label="Tentang Rencana Anggaran"
+                  title="Rencana Anggaran"
+                  text="Angka di sini dihitung dari kebutuhan, tanggungan, dan riwayatmu. Halaman Optimasi memakai cara hitung lain, jadi angkanya bisa berbeda."
+                />
+              </h2>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -802,7 +804,7 @@ export const PlanningPage: React.FC = () => {
             >
               Total {formatMoney(displayTotal)} dari {formatMoney(effectiveIncome)}
               {displayOver
-                ? ` — melebihi ${formatMoney(displayTotal - effectiveIncome)}. Turunkan kategori fleksibel atau naikkan pendapatan.`
+                ? ` — melebihi ${formatMoney(displayTotal - effectiveIncome)}.`
                 : ` — sisa ${formatMoney(displayRemaining)} belum dialokasikan.`}
             </div>
           </section>
@@ -813,8 +815,7 @@ export const PlanningPage: React.FC = () => {
             </h2>
             {budgetActual.length === 0 ? (
               <p className="mt-1 text-sm text-zinc-500">
-                Belum ada batas anggaran aktif. Terapkan rencana di atas untuk melihat
-                perbandingannya di sini.
+                Belum ada batas anggaran aktif. Terapkan rencana di atas.
               </p>
             ) : (
               <div className="mt-3 space-y-2">
@@ -878,25 +879,30 @@ export const PlanningPage: React.FC = () => {
             ))}
           </section>
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
-            <p className="text-sm text-zinc-600 dark:text-zinc-300">
+            <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-zinc-600 dark:text-zinc-300">
               Rutin: <b>{formatMoney(projection.routineMonthly)}/bulan</b> (
-              {projection.routineCount} sumber) · Tidak rutin:{' '}
-              <b>{formatMoney(projection.nonRoutineMonthly)}/bulan</b> — pendapatan tidak
-              rutin <b>tidak</b> dihitung sebagai uang pasti untuk anggaran dasar.
-              Aktual bulan ini: <b>{formatMoney(actualIncomeThisMonth)}</b> (dari transaksi
-              tercatat).
+              {projection.routineCount} sumber) · Aktual bulan ini:{' '}
+              <b>{formatMoney(actualIncomeThisMonth)}</b>
+              <InfoHelp
+                label="Tentang pendapatan rutin dan tidak rutin"
+                title="Pendapatan rutin"
+                text="Hanya pemasukan rutin yang dipakai sebagai uang pasti untuk anggaran. Pemasukan tidak rutin tidak dihitung, karena belum tentu cair lagi bulan depan."
+              />
             </p>
           </section>
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+                <h2 className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-[#FAFAFA]">
                   Deteksi otomatis dari transaksi
+                  <InfoHelp
+                    label="Tentang deteksi otomatis"
+                    title="Deteksi otomatis"
+                    text="Pemasukan yang cair teratur di seluruh riwayat transaksimu langsung jadi sumber pendapatan. Hasilnya bisa diedit atau dihapus."
+                  />
                 </h2>
                 <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-                  Cari pemasukan yang cair teratur di seluruh riwayat transaksimu, lalu
-                  jadikan sumber pendapatan. Sudah berjalan otomatis saat halaman dibuka
-                  kalau daftar masih kosong — tombol ini untuk mendeteksi ulang.
+                  Sudah berjalan otomatis saat halaman dibuka. Tombol ini untuk mendeteksi ulang.
                 </p>
               </div>
               <button
@@ -1063,19 +1069,14 @@ export const PlanningPage: React.FC = () => {
       {tab === 'darurat' && (
         <div className="space-y-4">
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#18181B]">
-            <h2 className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">
+            <h2 className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-[#FAFAFA]">
               Emergency Fund Planner
+              <InfoHelp
+                label="Tentang Dana Darurat"
+                title="Dana Darurat"
+                text="Dana darurat dihitung dari pengeluaran wajib bulanan, bukan total pendapatan. Ini simpanan terpisah dari tabungan, termasuk dari target tabungan bernama sama."
+              />
             </h2>
-            <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Dana darurat dihitung dari pengeluaran wajib bulanan — bukan dari total
-              pendapatan. Dana ini terpisah dari tabungan untuk tujuan konsumtif; kalau
-              kamu punya target tabungan bernama &quot;Dana Darurat&quot; di{' '}
-              <Link to="/savings" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
-                Tabungan
-              </Link>
-              , itu simpanan terpisah — yang di sini yang dipakai untuk hitungan
-              ketahanan keuanganmu.
-            </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="block">
                 <span className="text-xs font-medium text-zinc-500">Target perlindungan</span>
@@ -1103,7 +1104,7 @@ export const PlanningPage: React.FC = () => {
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
                 <span className="text-[11px] text-zinc-400">
-                  Perkiraan dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
+                  Dari riwayat: {formatMoney(suggestedMandatory)}/bulan.
                 </span>
               </label>
               <label className="block">
@@ -1289,47 +1290,75 @@ export const PlanningPage: React.FC = () => {
                 </select>
               </label>
             </div>
-            <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Dasar hitung: pendapatan rutin {formatMoney(effectiveIncome)} − kewajiban{' '}
-              {formatMoney(effectiveMandatory)} − tabungan{' '}
-              {formatMoney(effectiveSavingsTarget)} − dana darurat{' '}
-              {formatMoney(effectiveEmergencyContribution)} ={' '}
-              <b>{formatMoney(flexibleMonthly)}</b> uang fleksibel/bulan. Harian memakai
-              jumlah hari aktual bulan {periodMonth} ({periodBudgets.daysInMonth} hari),
-              bukan dibagi 30. Ini jatah rencana untuk bulan itu — batas harian live
-              (sisa uang hari ini setelah dikurangi yang sudah terpakai) ada di{' '}
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+              Fleksibel {formatMoney(flexibleMonthly)}/bulan ({periodBudgets.daysInMonth} hari).
+              Batas harian live ada di{' '}
               <Link to="/adaptive" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
                 Adaptif
               </Link>
               .
+              <InfoHelp
+                label="Tentang dasar hitung"
+                title="Dasar hitung"
+                text="Uang fleksibel adalah sisa setelah kewajiban, tabungan, dan dana darurat. Harian memakai jumlah hari aktual bulan itu."
+                formula={`${formatMoney(effectiveIncome)} − ${formatMoney(effectiveMandatory)} − ${formatMoney(effectiveSavingsTarget)} − ${formatMoney(effectiveEmergencyContribution)} = ${formatMoney(flexibleMonthly)}`}
+                formulaLabel="Hitungan:"
+              />
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 dark:border-amber-500/50 dark:bg-amber-500/10">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                  <PiggyBank className="h-4 w-4" /> Harian
-                </p>
-                <p className="mt-1 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#121215]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <PiggyBank className="h-4 w-4 text-amber-500/80" /> Harian
+                  </span>
+                  <InfoHelp
+                    label="Tentang jatah harian"
+                    title="Jatah harian"
+                    text="Uang fleksibel bulan ini dibagi jumlah hari aktual bulan itu. Ini jatah rencana, bukan sisa uang hari ini."
+                    formula={`${formatMoney(flexibleMonthly)} ÷ ${periodBudgets.daysInMonth} hari`}
+                    formulaLabel="Hitungan:"
+                  />
+                </div>
+                <p className="mt-2 text-xl font-bold text-amber-600 dark:text-amber-400">
                   {formatMoney(periodBudgets.daily)}
                 </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">per hari</p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per hari</p>
               </div>
-              <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-4 dark:border-sky-500/50 dark:bg-sky-500/10">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                  <CalendarDays className="h-4 w-4" /> Mingguan
-                </p>
-                <p className="mt-1 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#121215]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <CalendarDays className="h-4 w-4 text-sky-500/80" /> Mingguan
+                  </span>
+                  <InfoHelp
+                    label="Tentang jatah mingguan"
+                    title="Jatah mingguan"
+                    text="Uang fleksibel bulan ini untuk 7 hari. Ini jatah rencana, bukan sisa uang minggu ini."
+                    formula={`${formatMoney(flexibleMonthly)} × 7 ÷ ${periodBudgets.daysInMonth} hari`}
+                    formulaLabel="Hitungan:"
+                  />
+                </div>
+                <p className="mt-2 text-xl font-bold text-sky-600 dark:text-sky-400">
                   {formatMoney(periodBudgets.weekly)}
                 </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">per minggu</p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per minggu</p>
               </div>
-              <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-500/50 dark:bg-emerald-500/10">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                  <Banknote className="h-4 w-4" /> Bulanan (fleksibel)
-                </p>
-                <p className="mt-1 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-white/[0.08] dark:bg-[#121215]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <Banknote className="h-4 w-4 text-emerald-500/80" /> Bulanan (fleksibel)
+                  </span>
+                  <InfoHelp
+                    label="Tentang uang fleksibel bulanan"
+                    title="Uang fleksibel"
+                    text="Sisa setelah kewajiban, tabungan, dan dana darurat. Ini uang yang boleh dipakai bulan ini."
+                    formula={`${formatMoney(effectiveIncome)} − ${formatMoney(effectiveMandatory)} − ${formatMoney(effectiveSavingsTarget)} − ${formatMoney(effectiveEmergencyContribution)} = ${formatMoney(flexibleMonthly)}`}
+                    formulaLabel="Hitungan:"
+                  />
+                </div>
+                <p className="mt-2 text-xl font-bold text-emerald-600 dark:text-emerald-400">
                   {formatMoney(periodBudgets.monthly)}
                 </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">per bulan</p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">per bulan</p>
               </div>
             </div>
             <h3 className="mt-4 font-semibold text-sm text-zinc-900 dark:text-[#FAFAFA]">
