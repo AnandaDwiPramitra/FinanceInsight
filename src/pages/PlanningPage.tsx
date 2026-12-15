@@ -47,6 +47,7 @@ import {
   recommendBudgetAllocation,
   suggestEmergencyContribution,
   balancePlanByPausingEmergencyFund,
+  resolveAutoSavingsTarget,
   overBudgetSuggestions,
   type EmergencyFundEntry,
   type EmergencyFundState,
@@ -66,8 +67,10 @@ import {
 } from '../services/supabaseService';
 import {
   loadBreakdownDayOverrides,
+  loadSavingsTarget,
   newId,
   saveBreakdownDayOverrides,
+  saveSavingsTarget,
   type SavedBudgetPlan,
 } from '../services/planningStorage';
 
@@ -178,6 +181,18 @@ export const PlanningPage: React.FC = () => {
     setDayOverrides(next);
     saveBreakdownDayOverrides(userId, next);
   };
+
+  // Target tabungan bulanan pilihan pengguna (Rp/bulan). Disimpan di
+  // perangkat ini — deteksi dari riwayat setoran hanya dipakai kalau
+  // pengguna belum pernah mengaturnya sendiri.
+  const [storedSavingsTarget, setStoredSavingsTarget] = useState<number | null>(null);
+  useEffect(() => {
+    setStoredSavingsTarget(loadSavingsTarget(userId));
+  }, [userId]);
+  const persistSavingsTarget = (next: number | null) => {
+    setStoredSavingsTarget(next);
+    saveSavingsTarget(userId, next);
+  };
   const saveDaysEdit = (label: string) => {
     const n = parseInt(editingDaysValue, 10);
     const next = { ...dayOverrides };
@@ -278,7 +293,9 @@ export const PlanningPage: React.FC = () => {
     [transactions, now]
   );
   const effectiveSavingsTarget =
-    savingsTarget === '' ? detectedSavings : parseRawNumber(savingsTarget);
+    savingsTarget === ''
+      ? resolveAutoSavingsTarget(storedSavingsTarget, detectedSavings)
+      : parseRawNumber(savingsTarget);
   const effectiveEfMandatory =
     emergency.mandatoryMonthly > 0
       ? emergency.mandatoryMonthly
@@ -390,6 +407,12 @@ export const PlanningPage: React.FC = () => {
   };
 
   const handleSavePlan = () => {
+    // Isian target tabungan yang diketik sendiri disimpan sebagai pilihan
+    // pengguna — supaya tombol otomatis dan buka halaman berikutnya tetap
+    // memakai angka itu, bukan kembali ke deteksi riwayat.
+    if (savingsTarget !== '') {
+      persistSavingsTarget(parseRawNumber(savingsTarget));
+    }
     const plan = {
       categories: displayCats,
       totalAllocated: displayTotal,
@@ -453,6 +476,7 @@ export const PlanningPage: React.FC = () => {
     setSavingsTarget('');
     setEmergencyContribution('');
     setEfBalancedNote(null);
+    persistSavingsTarget(null);
     setSavedPlan(null);
     void deleteBudgetPlanFromSupabase(userId);
     showToast({ type: 'success', title: 'Rencana anggaran direset ke rekomendasi otomatis.' });
@@ -478,9 +502,10 @@ export const PlanningPage: React.FC = () => {
     setEfBalancedNote(null);
     // Hitung rekomendasi otomatisnya di sini (nilai yang sama dengan yang
     // dipakai memo rekomendasi setelah isian direset): pendapatan rutin,
-    // kewajiban dari riwayat, target tabungan dari setoran, iuran dana
-    // darurat 5% pemasukan.
+    // kewajiban dari riwayat, target tabungan pilihan pengguna kalau ada
+    // (kalau tidak, dari setoran), iuran dana darurat 5% pemasukan.
     const autoIncome = projection.routineMonthly;
+    const autoSavings = resolveAutoSavingsTarget(storedSavingsTarget, detectedSavings);
     const autoEfRemaining = Math.max(
       0,
       effectiveEfMandatory * efTargetMonths - Math.max(0, emergency.currentAmount)
@@ -490,7 +515,7 @@ export const PlanningPage: React.FC = () => {
       routineMonthlyIncome: autoIncome,
       mandatoryMonthly: suggestedMandatory,
       dependents: 0,
-      savingsTargetMonthly: detectedSavings,
+      savingsTargetMonthly: autoSavings,
       emergencyMonthlyContribution: autoEfSuggestion,
       historyAvg,
       monthsOfHistory: 3,
@@ -498,18 +523,26 @@ export const PlanningPage: React.FC = () => {
     });
     const balanced = balancePlanByPausingEmergencyFund(autoRec.categories, autoIncome);
     if (balanced.pausedAmount > 0) {
-      // Jeda: simpan iuran 0 di tab Dana Darurat dan kunci isian Anggaran
-      // ke 0 (isian '0' menang atas nilai tersimpan/saran, jadi rencananya
-      // benar-benar memakai 0).
+      // Jeda penuh: simpan iuran 0 di tab Dana Darurat dan kunci isian
+      // Anggaran ke 0 (isian '0' menang atas nilai tersimpan/saran, jadi
+      // rencananya benar-benar memakai 0). Sisanya tetap di kas/digital,
+      // bukan dialihkan ke dana darurat.
       const remainingGap = balanced.remainingOverBy;
+      const autoTotal = autoRec.categories.reduce((s, c) => s + c.amount, 0);
+      const headroom = Math.max(0, autoIncome - (autoTotal - balanced.pausedAmount));
       updateEmergency({ monthlyContribution: 0 });
       setEmergencyContribution('0');
       setEfBalancedNote(
-        `Dana darurat dijeda ke Rp0 — rencana masih melebihi pemasukan Rp${remainingGap.toLocaleString('id-ID')}. Lanjutkan lagi dengan menekan tombol ini setelah ada ruang.`
+        remainingGap > 0
+          ? `Dana darurat dijeda ke Rp0 — rencana masih melebihi pemasukan Rp${remainingGap.toLocaleString('id-ID')}. Lanjutkan lagi dengan menekan tombol ini setelah ada ruang.`
+          : `Dana darurat dijeda ke Rp0 — rencana sekarang muat. Sisa Rp${headroom.toLocaleString('id-ID')} tetap di kas atau digital.`
       );
       showToast({
         type: 'success',
-        title: `Rencana dibuat ulang. Dana darurat dijeda ke Rp0 — masih kurang Rp${remainingGap.toLocaleString('id-ID')}. Tekan "Simpan rencana".`,
+        title:
+          remainingGap > 0
+            ? `Rencana dibuat ulang. Dana darurat dijeda ke Rp0 — masih kurang Rp${remainingGap.toLocaleString('id-ID')}. Tekan "Simpan rencana".`
+            : `Rencana dibuat ulang. Dana darurat dijeda ke Rp0 — rencana muat, sisa Rp${headroom.toLocaleString('id-ID')} di kas/digital. Tekan "Simpan rencana".`,
       });
     } else {
       updateEmergency({ monthlyContribution: autoEfSuggestion });
@@ -935,8 +968,8 @@ export const PlanningPage: React.FC = () => {
                   inputMode="numeric"
                   value={
                     savingsTarget === ''
-                      ? detectedSavings > 0
-                        ? formatThousands(detectedSavings)
+                      ? effectiveSavingsTarget > 0
+                        ? formatThousands(effectiveSavingsTarget)
                         : ''
                       : savingsTarget
                   }
@@ -944,7 +977,12 @@ export const PlanningPage: React.FC = () => {
                   onChange={(e) => setSavingsTarget(e.target.value.replace(/[^0-9]/g, ''))}
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
-                {detectedSavings > 0 && savingsTarget === '' && (
+                {storedSavingsTarget !== null && savingsTarget === '' && (
+                  <span className="text-[11px] text-zinc-400">
+                    Target pilihanmu: {formatMoney(storedSavingsTarget)}/bulan.
+                  </span>
+                )}
+                {storedSavingsTarget === null && detectedSavings > 0 && savingsTarget === '' && (
                   <span className="text-[11px] text-zinc-400">
                     Dari riwayat setoran: {formatMoney(detectedSavings)}/bulan.
                   </span>
