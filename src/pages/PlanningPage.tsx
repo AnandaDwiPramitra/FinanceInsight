@@ -86,22 +86,25 @@ const CATEGORY_TO_TX: Record<string, string> = {
 
 // Penjelasan singkat tiap pos rincian jatah bulanan (tampil lewat ikon ?).
 // Bahasanya dibuat sederhana supaya mudah dipahami muda maupun tua.
+// Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan
+// Rp5.000. Baris "Harian lain" hanya muncul kalau belum ada riwayat
+// (pembagian tetap); kalau ada riwayat, tiap kategori jadi baris sendiri.
 const BREAKDOWN_HELP: Record<string, { title: string; text: string }> = {
   'Makan & Minuman': {
     title: 'Makan & Minuman',
-    text: 'Hanya makanan dan minuman yang Kebutuhan, seperti makan di kantin. Kopi, roti, dan camilan masuk ke Jajan.',
+    text: 'Jatah = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Hanya makanan dan minuman yang Kebutuhan; kopi, roti, dan camilan masuk ke Jajan.',
   },
   Transportasi: {
     title: 'Transportasi',
-    text: 'Hanya bensin dan biaya kendaraan yang Kebutuhan. Parkir saat nongkrong masuk ke Jajan.',
+    text: 'Jatah = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Hanya bensin dan biaya kendaraan yang Kebutuhan.',
   },
   Jajan: {
     title: 'Jajan',
-    text: 'Semua belanja Keinginan, dari kategori apa pun. Termasuk kopi, roti, bioskop, turnamen, dan parkir nongkrong.',
+    text: 'Jatah = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Semua belanja Keinginan, dari kategori apa pun.',
   },
   'Harian lain': {
     title: 'Harian lain',
-    text: 'Sisa uang fleksibel setelah Makan, Transportasi, dan Jajan. Isinya kebutuhan lain seperti skincare dan kuota internet.',
+    text: 'Bagian uang fleksibel untuk kebutuhan lain, seperti skincare dan kuota internet.',
   },
 };
 
@@ -1478,20 +1481,21 @@ export const PlanningPage: React.FC = () => {
               <InfoHelp
                 label="Tentang rincian jatah bulanan"
                 title="Rincian jatah bulanan"
-                text="Rincian mengikuti kebiasaan belanjamu dari riwayat 3 bulan terakhir."
+                text="Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Total jatah bisa melebihi uang fleksibel."
               />
             </h3>
             <div className="mt-2 space-y-1.5">
               {periodBudgets.monthlyBreakdown.map((b) => {
-                const help = BREAKDOWN_HELP[b.label];
+                const help = BREAKDOWN_HELP[b.label] ?? {
+                  title: b.label,
+                  text: 'Jatah = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000.',
+                };
                 return (
                   <div key={b.label} className="flex items-start justify-between gap-3 text-sm">
                     <span className="text-zinc-600 dark:text-zinc-300">
                       <span className="flex items-center gap-1.5">
                         {b.label}
-                        {help && (
-                          <InfoHelp label={`Tentang ${b.label}`} title={help.title} text={help.text} />
-                        )}
+                        <InfoHelp label={`Tentang ${b.label}`} title={help.title} text={help.text} />
                       </span>
                       <span className="block text-[11px] text-zinc-400">
                         {b.usual > 0
@@ -1506,6 +1510,30 @@ export const PlanningPage: React.FC = () => {
                 );
               })}
             </div>
+            {periodBudgets.allowanceTotal > 0 && (
+              <div className="mt-3 border-t border-zinc-200 pt-2 text-sm dark:border-white/[0.08]">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="font-semibold text-zinc-900 dark:text-[#FAFAFA]">Total jatah</span>
+                  <span className="font-semibold whitespace-nowrap">{formatMoney(periodBudgets.allowanceTotal)}/bulan</span>
+                </div>
+                {periodBudgets.allowanceTotal > periodBudgets.monthly ? (
+                  <p className="mt-1 text-[13px] text-amber-700 dark:text-amber-400">
+                    Melebihi uang fleksibel {formatMoney(periodBudgets.monthly)} sebesar{' '}
+                    {formatMoney(periodBudgets.allowanceTotal - periodBudgets.monthly)}. Jatah sudah
+                    termasuk cadangan 25%.
+                  </p>
+                ) : periodBudgets.allowanceTotal < periodBudgets.monthly ? (
+                  <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
+                    Masih dalam uang fleksibel {formatMoney(periodBudgets.monthly)} — sisa{' '}
+                    {formatMoney(periodBudgets.monthly - periodBudgets.allowanceTotal)}.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
+                    Pas dengan uang fleksibel.
+                  </p>
+                )}
+              </div>
+            )}
           </section>
         </div>
       )}
