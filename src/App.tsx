@@ -12,6 +12,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewTransactionPage } from './pages/NewTransactionPage';
 import { OptimizationPage } from './pages/OptimizationPage';
+import { PlanningPage } from './pages/PlanningPage';
 import { PredictionPage } from './pages/PredictionPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -190,6 +191,14 @@ export function App() {
                 element={
                   <ProtectedShell>
                     {() => <AdaptivePage />}
+                  </ProtectedShell>
+                }
+              />
+              <Route
+                path="/planning"
+                element={
+                  <ProtectedShell>
+                    {() => <PlanningPage />}
                   </ProtectedShell>
                 }
               />
