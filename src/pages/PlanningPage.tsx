@@ -1403,7 +1403,7 @@ export const PlanningPage: React.FC = () => {
                     {b.label}
                     <span className="block text-[11px] text-zinc-400">
                       {b.monthly === 0 && b.label === 'Jajan'
-                        ? 'tidak ada kategori sendiri — sudah termasuk di Makan'
+                        ? 'tidak ada kategori sendiri — sudah termasuk di Makan & Minuman'
                         : b.usual > 0
                           ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}`
                           : 'belum ada riwayat'}
