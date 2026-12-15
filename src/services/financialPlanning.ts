@@ -365,7 +365,7 @@ export function recommendBudgetAllocation(
   const remaining = Math.max(0, income - total);
 
   if (income <= 0) {
-    notes.push('Pendapatan rutin belum diisi, jadi rekomendasi memakai angka 0. Isi sumber pendapatan di tab Pendapatan — bisa juga pakai tombol deteksi otomatis dari transaksi — agar anggarannya realistis.');
+    notes.push('Pendapatan rutin belum diisi, jadi rekomendasi memakai angka 0. Isi sumber pendapatan di tab Pendapatan agar anggarannya realistis (pendapatan rutin terdeteksi otomatis dari transaksi kalau ada polanya).');
   } else if (overBudget) {
     notes.push(
       `Total anggaran masih melebihi pendapatan rutin sebesar ${overBy.toLocaleString('id-ID')}. ` +
