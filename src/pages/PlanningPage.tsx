@@ -46,6 +46,7 @@ import {
   projectIncome,
   recommendBudgetAllocation,
   suggestEmergencyContribution,
+  balancePlanByPausingEmergencyFund,
   overBudgetSuggestions,
   type EmergencyFundEntry,
   type EmergencyFundState,
@@ -254,6 +255,11 @@ export const PlanningPage: React.FC = () => {
   const [dependents, setDependents] = useState(0);
   const [savingsTarget, setSavingsTarget] = useState('');
   const [emergencyContribution, setEmergencyContribution] = useState('');
+  // Catatan penyeimbang: muncul di bawah isian kontribusi dana darurat
+  // saat tombol "Buat sesuai rekomendasi" menjeda iurannya ke 0 karena
+  // rencana melebihi pemasukan. Hilang begitu pengguna mengubah isiannya
+  // sendiri atau menekan tombol itu lagi.
+  const [efBalancedNote, setEfBalancedNote] = useState<string | null>(null);
   const [editedCats, setEditedCats] = useState<PlanningCategory[] | null>(null);
   const [newCatLabel, setNewCatLabel] = useState('');
   const [newCatAmount, setNewCatAmount] = useState('');
@@ -293,10 +299,11 @@ export const PlanningPage: React.FC = () => {
     0,
     effectiveEfMandatory * efTargetMonths - Math.max(0, emergency.currentAmount)
   );
+  // Saran iuran dana darurat: 5% dari total pemasukan per bulan (pilihan
+  // pengguna), dibatasi sisa target. Bukan dari riwayat lagi.
   const suggestedContribution = suggestEmergencyContribution(
     efRemainingForSuggestion,
-    12,
-    Math.max(0, effectiveIncome - effectiveMandatory - effectiveSavingsTarget)
+    effectiveIncome
   );
   const effectiveEmergencyContribution =
     emergencyContribution === ''
@@ -445,6 +452,7 @@ export const PlanningPage: React.FC = () => {
     setDependents(0);
     setSavingsTarget('');
     setEmergencyContribution('');
+    setEfBalancedNote(null);
     setSavedPlan(null);
     void deleteBudgetPlanFromSupabase(userId);
     showToast({ type: 'success', title: 'Rencana anggaran direset ke rekomendasi otomatis.' });
@@ -452,9 +460,14 @@ export const PlanningPage: React.FC = () => {
 
   // "Buat sesuai rekomendasi": semua isian langsung kembali ke nilai
   // rekomendasi web (pendapatan, kewajiban, tanggungan, target tabungan,
-  // kontribusi dana darurat terisi otomatis dari riwayat transaksi) dan tabel
-  // kembali ke rekomendasi. Berbeda dengan "Reset": rencana yang sudah
-  // tersimpan tidak ikut dihapus — simpan ulang kalau mau menimpanya.
+  // kontribusi dana darurat 5% dari pemasukan) dan tabel kembali ke
+  // rekomendasi. Kalau rencana hasil rekomendasi masih melebihi pemasukan,
+  // kontribusi dana darurat dijeda dulu ke 0 (penyeimbang) — tabungan
+  // tidak pernah dipangkas otomatis. Iuran yang tersimpan di tab Dana
+  // Darurat ikut disetel ke nilai yang sama supaya semua tab sepakat;
+  // menekan tombol ini lagi setelah ada ruang akan melanjutkan iurannya.
+  // Berbeda dengan "Reset": rencana yang sudah tersimpan tidak ikut
+  // dihapus — simpan ulang kalau mau menimpanya.
   const handleRegenerateRecommendation = () => {
     setEditedCats(null);
     setIncomeOverride(null);
@@ -462,7 +475,46 @@ export const PlanningPage: React.FC = () => {
     setDependents(0);
     setSavingsTarget('');
     setEmergencyContribution('');
-    showToast({ type: 'success', title: 'Rencana dibuat ulang sesuai rekomendasi otomatis.' });
+    setEfBalancedNote(null);
+    // Hitung rekomendasi otomatisnya di sini (nilai yang sama dengan yang
+    // dipakai memo rekomendasi setelah isian direset): pendapatan rutin,
+    // kewajiban dari riwayat, target tabungan dari setoran, iuran dana
+    // darurat 5% pemasukan.
+    const autoIncome = projection.routineMonthly;
+    const autoEfRemaining = Math.max(
+      0,
+      effectiveEfMandatory * efTargetMonths - Math.max(0, emergency.currentAmount)
+    );
+    const autoEfSuggestion = suggestEmergencyContribution(autoEfRemaining, autoIncome);
+    const autoRec = recommendBudgetAllocation({
+      routineMonthlyIncome: autoIncome,
+      mandatoryMonthly: suggestedMandatory,
+      dependents: 0,
+      savingsTargetMonthly: detectedSavings,
+      emergencyMonthlyContribution: autoEfSuggestion,
+      historyAvg,
+      monthsOfHistory: 3,
+      categoryDefs: planningDefs,
+    });
+    const balanced = balancePlanByPausingEmergencyFund(autoRec.categories, autoIncome);
+    if (balanced.pausedAmount > 0) {
+      // Jeda: simpan iuran 0 di tab Dana Darurat dan kunci isian Anggaran
+      // ke 0 (isian '0' menang atas nilai tersimpan/saran, jadi rencananya
+      // benar-benar memakai 0).
+      const remainingGap = balanced.remainingOverBy;
+      updateEmergency({ monthlyContribution: 0 });
+      setEmergencyContribution('0');
+      setEfBalancedNote(
+        `Dana darurat dijeda ke Rp0 — rencana masih melebihi pemasukan Rp${remainingGap.toLocaleString('id-ID')}. Lanjutkan lagi dengan menekan tombol ini setelah ada ruang.`
+      );
+      showToast({
+        type: 'success',
+        title: `Rencana dibuat ulang. Dana darurat dijeda ke Rp0 — masih kurang Rp${remainingGap.toLocaleString('id-ID')}. Tekan "Simpan rencana".`,
+      });
+    } else {
+      updateEmergency({ monthlyContribution: autoEfSuggestion });
+      showToast({ type: 'success', title: 'Rencana dibuat ulang sesuai rekomendasi otomatis.' });
+    }
   };
 
   const budgetActual = useMemo(
@@ -732,26 +784,21 @@ export const PlanningPage: React.FC = () => {
   };
 
   const handleSuggestContribution = () => {
-    const moneyAfterObligations = Math.max(
-      0,
-      effectiveIncome - effectiveMandatory - effectiveSavingsTarget
-    );
     const suggestion = suggestEmergencyContribution(
       efPlan.remaining,
-      12,
-      moneyAfterObligations
+      effectiveIncome
     );
     setEmergencyContribution(formatThousands(suggestion));
     updateEmergency({ monthlyContribution: suggestion });
-    // Perkiraan tercapai yang JUJUR: saran dibatasi 20% sisa uang, jadi
+    // Perkiraan tercapai yang JUJUR: iuran cuma 5% pemasukan, jadi
     // target belum tentu tercapai dalam 12 bulan.
     const months = suggestion > 0 ? Math.ceil(efPlan.remaining / suggestion) : 0;
     showToast({
       type: suggestion > 0 ? 'success' : 'error',
       title:
         suggestion > 0
-          ? `Saran kontribusi: ${formatMoney(suggestion)}/bulan (target tercapai sekitar ${months} bulan).`
-          : 'Sisa uang setelah kewajiban tidak cukup untuk kontribusi rutin.',
+          ? `Saran kontribusi: ${formatMoney(suggestion)}/bulan (5% pemasukan, target tercapai sekitar ${months} bulan).`
+          : 'Pemasukan tidak cukup untuk kontribusi rutin.',
     });
   };
 
@@ -918,9 +965,17 @@ export const PlanningPage: React.FC = () => {
                       : emergencyContribution
                   }
                   placeholder="0"
-                  onChange={(e) => setEmergencyContribution(e.target.value.replace(/[^0-9]/g, ''))}
+                  onChange={(e) => {
+                    setEfBalancedNote(null);
+                    setEmergencyContribution(e.target.value.replace(/[^0-9]/g, ''));
+                  }}
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
                 />
+                {efBalancedNote && (
+                  <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                    {efBalancedNote}
+                  </span>
+                )}
                 {emergencyContribution === '' && emergency.monthlyContribution > 0 && (
                   <span className="text-[11px] text-zinc-400">
                     Dari tab Dana Darurat.
@@ -928,7 +983,7 @@ export const PlanningPage: React.FC = () => {
                 )}
                 {emergencyContribution === '' && emergency.monthlyContribution <= 0 && suggestedContribution > 0 && (
                   <span className="text-[11px] text-zinc-400">
-                    Saran otomatis dari riwayat: {formatMoney(suggestedContribution)}/bulan.
+                    Saran otomatis: 5% dari pemasukan ({formatMoney(suggestedContribution)}/bulan).
                   </span>
                 )}
               </label>
