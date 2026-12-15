@@ -657,6 +657,9 @@ export interface EmergencyFundEntry {
   amount: number;
   note: string;
   isEmergency: boolean; // penarikan darurat (true) atau bukan
+  // Dari mana uang penarikan diambil (auto-balancing tunai & digital),
+  // mis. "Tunai Rp52.500 + Digital Rp47.500". Hanya untuk penarikan.
+  source?: string;
 }
 
 export interface EmergencyFundState {
@@ -730,6 +733,36 @@ export function suggestEmergencyContribution(
   const cap = Math.floor(Math.max(0, moneyAfterObligations) * 0.2);
   if (cap <= 0) return 0;
   return Math.min(perMonth, cap);
+}
+
+// Rencana penarikan dana darurat dengan auto-balancing tunai & digital.
+// Dana darurat itu label di atas uang yang sama (tunai + digital di luar
+// tabungan), jadi penarikan tidak boleh mentok hanya karena catatannya masih
+// Rp0: selama uang tunai + digital mencukupi, penarikan bisa — tunai dipakai
+// dulu, kekurangannya dari digital. Tabungan (SeaBank) tidak pernah dipakai.
+// Yang berkurang dari catatan dana daruratnya mentok di 0 (tidak negatif).
+export function planEmergencyWithdrawal(
+  amount: number,
+  currentAmount: number,
+  cashBalance: number,
+  spendableDigital: number
+): {
+  allowed: boolean;
+  cashPart: number;
+  digitalPart: number;
+  newCurrentAmount: number;
+  available: number;
+} {
+  const cash = Math.max(0, cashBalance);
+  const digital = Math.max(0, spendableDigital);
+  const available = cash + digital;
+  const current = Math.max(0, currentAmount);
+  if (amount <= 0 || amount > available) {
+    return { allowed: false, cashPart: 0, digitalPart: 0, newCurrentAmount: current, available };
+  }
+  const cashPart = Math.min(amount, cash);
+  const digitalPart = amount - cashPart;
+  return { allowed: true, cashPart, digitalPart, newCurrentAmount: Math.max(0, current - amount), available };
 }
 
 // Saran penyesuaian yang realistis saat total anggaran melebihi pendapatan.
