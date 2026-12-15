@@ -38,6 +38,7 @@ import {
   mapIntervalToFrequency,
   monthlyMultiplier,
   planEmergencyFund,
+  planEmergencyWithdrawal,
   PLANNING_CATEGORY_DEFS,
   projectIncome,
   recommendBudgetAllocation,
@@ -415,6 +416,21 @@ export const PlanningPage: React.FC = () => {
     showToast({ type: 'success', title: 'Rencana anggaran direset ke rekomendasi otomatis.' });
   };
 
+  // "Buat sesuai rekomendasi": semua isian langsung kembali ke nilai
+  // rekomendasi web (pendapatan, kewajiban, tanggungan, target tabungan,
+  // kontribusi dana darurat terisi otomatis dari riwayat transaksi) dan tabel
+  // kembali ke rekomendasi. Berbeda dengan "Reset": rencana yang sudah
+  // tersimpan tidak ikut dihapus — simpan ulang kalau mau menimpanya.
+  const handleRegenerateRecommendation = () => {
+    setEditedCats(null);
+    setIncomeOverride(null);
+    setMandatoryOverride(null);
+    setDependents(0);
+    setSavingsTarget('');
+    setEmergencyContribution('');
+    showToast({ type: 'success', title: 'Rencana dibuat ulang sesuai rekomendasi otomatis.' });
+  };
+
   const budgetActual = useMemo(
     () => compareBudgetVsActual(budgets, transactions, currentPeriod),
     [budgets, transactions, currentPeriod]
@@ -608,9 +624,29 @@ export const PlanningPage: React.FC = () => {
       showToast({ type: 'error', title: 'Nominal harus lebih dari 0.' });
       return;
     }
-    if (efType === 'withdraw' && amount > emergency.currentAmount) {
-      showToast({ type: 'error', title: 'Nominal penarikan melebihi dana darurat yang tersedia.' });
-      return;
+    // Penarikan: boleh selama uang tunai + digital (di luar tabungan)
+    // mencukupi — tidak mentok di catatan dana darurat yang masih Rp0.
+    // Tunai dipakai dulu, kekurangannya dari digital (auto-balancing).
+    let withdrawPlan: ReturnType<typeof planEmergencyWithdrawal> | null = null;
+    let withdrawSource = '';
+    if (efType === 'withdraw') {
+      withdrawPlan = planEmergencyWithdrawal(
+        amount,
+        emergency.currentAmount,
+        cashBalance,
+        spendableDigital
+      );
+      if (!withdrawPlan.allowed) {
+        showToast({
+          type: 'error',
+          title: `Nominal penarikan melebihi dana yang tersedia (${formatMoney(withdrawPlan.available)}).`,
+        });
+        return;
+      }
+      const parts: string[] = [];
+      if (withdrawPlan.cashPart > 0) parts.push(`Tunai ${formatMoney(withdrawPlan.cashPart)}`);
+      if (withdrawPlan.digitalPart > 0) parts.push(`Digital ${formatMoney(withdrawPlan.digitalPart)}`);
+      withdrawSource = parts.join(' + ');
     }
     const entry: EmergencyFundEntry = {
       id: newId('ef'),
@@ -619,11 +655,12 @@ export const PlanningPage: React.FC = () => {
       amount,
       note: efNote.trim(),
       isEmergency: efType === 'deposit' ? true : efIsEmergency,
+      ...(efType === 'withdraw' && withdrawSource ? { source: withdrawSource } : {}),
     };
     const nextAmount =
       efType === 'deposit'
         ? emergency.currentAmount + amount
-        : emergency.currentAmount - amount;
+        : (withdrawPlan?.newCurrentAmount ?? Math.max(0, emergency.currentAmount - amount));
     persistEmergency({
       ...emergency,
       currentAmount: nextAmount,
@@ -635,7 +672,11 @@ export const PlanningPage: React.FC = () => {
     showToast({
       type: 'success',
       title:
-        efType === 'deposit' ? 'Dana darurat ditambahkan.' : 'Penarikan dana darurat dicatat.',
+        efType === 'deposit'
+          ? 'Dana darurat ditambahkan.'
+          : withdrawSource
+            ? `Penarikan dana darurat dicatat (${withdrawSource}).`
+            : 'Penarikan dana darurat dicatat.',
     });
   };
 
@@ -862,10 +903,10 @@ export const PlanningPage: React.FC = () => {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditedCats(null)}
+                  onClick={handleRegenerateRecommendation}
                   className="rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-semibold cursor-pointer dark:bg-white/[0.08]"
                 >
-                  Buat ulang rekomendasi
+                  Buat sesuai rekomendasi
                 </button>
                 <button
                   type="button"
@@ -1451,6 +1492,13 @@ export const PlanningPage: React.FC = () => {
                 Simpan
               </button>
             </div>
+            {efType === 'withdraw' && (
+              <p className="mt-2 text-[13px] text-zinc-500 dark:text-zinc-400">
+                Tersedia untuk ditarik: <b>{formatMoney(spendableLiquid)}</b> (Tunai{' '}
+                {formatMoney(Math.max(0, cashBalance))} + Digital {formatMoney(spendableDigital)}).
+                Tunai dipakai dulu, kekurangannya dari digital.
+              </p>
+            )}
             {efType === 'withdraw' && !efIsEmergency && (
               <p className="mt-2 text-[13px] text-amber-700 dark:text-amber-400">
                 Peringatan: penarikan ini ditandai bukan darurat. Dana darurat sebaiknya
@@ -1466,6 +1514,7 @@ export const PlanningPage: React.FC = () => {
                     <span className="flex-1 truncate">
                       {h.type === 'deposit' ? 'Tambah' : 'Tarik'}
                       {h.note ? ` — ${h.note}` : ''}
+                      {h.source ? ` (${h.source})` : ''}
                       {h.type === 'withdraw' && !h.isEmergency && (
                         <span className="ml-1 text-[11px] text-amber-600">(bukan darurat)</span>
                       )}
