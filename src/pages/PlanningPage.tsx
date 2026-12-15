@@ -5,7 +5,7 @@
 // cadangan kalau tabel belum ada / tidak ada internet. Rekomendasi dihitung
 // dari seluruh transaksi pengguna: rata-rata pengeluaran per kategori,
 // kewajiban dari riwayat tagihan, dan deteksi pemasukan rutin.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Banknote,
@@ -88,7 +88,7 @@ export const PlanningPage: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const userId = user?.id ?? 'anonymous';
-  const { transactions, budgets, setBudgetLimit } = finance;
+  const { transactions, budgets, setBudgetLimit, availablePeriods } = finance;
 
   const [tab, setTab] = useState<TabId>('anggaran');
   const now = useMemo(() => new Date(), []);
@@ -105,6 +105,8 @@ export const PlanningPage: React.FC = () => {
     updatedAt: todayIso(),
   });
   const [savedPlan, setSavedPlan] = useState<SavedBudgetPlan | null>(null);
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
+  const autoDetectedRef = useRef(false);
 
   // Muat dari Supabase (per pengguna, bisa dibuka dari perangkat mana saja).
   // Kalau tabel belum ada / tidak ada internet, fungsi sync otomatis memakai
@@ -121,6 +123,7 @@ export const PlanningPage: React.FC = () => {
       setIncomeSources(sources);
       if (ef) setEmergency(ef);
       setSavedPlan(plan);
+      setSourcesLoaded(true);
     })();
     return () => {
       cancelled = true;
@@ -351,12 +354,8 @@ export const PlanningPage: React.FC = () => {
   // dipakai halaman Prediksi): pemasukan yang cair teratur ≥3 kali di ≥2
   // bulan dengan nominal yang konsisten. Hasilnya jadi sumber pendapatan
   // yang bisa diedit/dihapus seperti sumber yang diisi manual.
-  const handleDetectIncome = () => {
+  const buildDetectedSources = (): IncomeSource[] => {
     const schedules = detectRecurringIncome(transactions, new Date());
-    if (schedules.length === 0) {
-      showToast({ type: 'error', title: 'Tidak ada pemasukan rutin yang terdeteksi dari transaksi.' });
-      return;
-    }
     const existingNames = new Set(incomeSources.map((s) => s.name.trim().toLowerCase()));
     const added: IncomeSource[] = [];
     for (const sch of schedules) {
@@ -378,6 +377,16 @@ export const PlanningPage: React.FC = () => {
         createdAt: todayIso(),
       });
     }
+    return added;
+  };
+
+  const handleDetectIncome = () => {
+    const schedules = detectRecurringIncome(transactions, new Date());
+    if (schedules.length === 0) {
+      showToast({ type: 'error', title: 'Tidak ada pemasukan rutin yang terdeteksi dari transaksi.' });
+      return;
+    }
+    const added = buildDetectedSources();
     if (added.length === 0) {
       showToast({ type: 'success', title: 'Semua pemasukan rutin yang terdeteksi sudah ada di daftar.' });
       return;
@@ -388,6 +397,24 @@ export const PlanningPage: React.FC = () => {
       title: `Terdeteksi ${added.length} sumber pendapatan rutin dari transaksi.`,
     });
   };
+
+  // Lacak otomatis: begitu halaman dibuka dan belum ada sumber pendapatan
+  // sama sekali, langsung deteksi dari transaksi (data xlsx/import) — tanpa
+  // perlu menekan tombol. Hanya sekali, dan hanya kalau daftarnya kosong.
+  useEffect(() => {
+    if (!sourcesLoaded || autoDetectedRef.current) return;
+    if (incomeSources.length > 0 || transactions.length === 0) return;
+    autoDetectedRef.current = true;
+    const detected = buildDetectedSources();
+    if (detected.length > 0) {
+      persistSources(detected);
+      showToast({
+        type: 'success',
+        title: `Pendapatan rutin terdeteksi otomatis dari transaksi: ${detected.length} sumber.`,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourcesLoaded, transactions]);
 
   // ---------- Tab Dana Darurat ----------
   const efPlan = useMemo(() => planEmergencyFund(emergency, now), [emergency, now]);
@@ -461,6 +488,18 @@ export const PlanningPage: React.FC = () => {
   // ---------- Tab Periode ----------
   const [periodMonth, setPeriodMonth] = useState(currentPeriod);
   const [periodYear, periodMonthNum] = periodMonth.split('-').map(Number);
+  // Pilihan bulan mengikuti halaman Transaksi: hanya bulan yang ada
+  // transaksinya yang muncul. Kalau belum ada transaksi, tidak ada pilihan.
+  const periodOptions = useMemo(
+    () => availablePeriods.filter((p) => p.value !== 'all'),
+    [availablePeriods]
+  );
+  useEffect(() => {
+    if (periodOptions.length === 0) return;
+    if (!periodOptions.some((p) => p.value === periodMonth)) {
+      setPeriodMonth(periodOptions[periodOptions.length - 1].value);
+    }
+  }, [periodOptions, periodMonth]);
   const flexibleMonthly = Math.max(
     0,
     effectiveIncome -
@@ -812,7 +851,8 @@ export const PlanningPage: React.FC = () => {
                 </h2>
                 <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
                   Cari pemasukan yang cair teratur di seluruh riwayat transaksimu, lalu
-                  jadikan sumber pendapatan. Bisa diedit atau dihapus setelahnya.
+                  jadikan sumber pendapatan. Sudah berjalan otomatis saat halaman dibuka
+                  kalau daftar masih kosong — tombol ini untuk mendeteksi ulang.
                 </p>
               </div>
               <button
@@ -1187,12 +1227,22 @@ export const PlanningPage: React.FC = () => {
               </h2>
               <label className="flex items-center gap-2 text-sm">
                 Bulan
-                <input
-                  type="month"
+                <select
                   value={periodMonth}
-                  onChange={(e) => e.target.value && setPeriodMonth(e.target.value)}
+                  onChange={(e) => setPeriodMonth(e.target.value)}
+                  disabled={periodOptions.length === 0}
                   className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-white/[0.12] dark:bg-[#121215]"
-                />
+                >
+                  {periodOptions.length === 0 ? (
+                    <option value="">Belum ada transaksi</option>
+                  ) : (
+                    periodOptions.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))
+                  )}
+                </select>
               </label>
             </div>
             <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
