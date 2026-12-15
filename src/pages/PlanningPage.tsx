@@ -26,6 +26,7 @@ import {
   averageMonthlySpendingByCategory,
   averageMonthlyNeedsByCategory,
   averageMonthlyWants,
+  averageMonthlyWantsByCategory,
   visitDaysRangeByCategory,
   formatVisitFrequency,
   compareBudgetVsActual,
@@ -40,6 +41,7 @@ import {
   planEmergencyFund,
   planEmergencyWithdrawal,
   PLANNING_CATEGORY_DEFS,
+  planningCategoryDefsFromHistory,
   projectIncome,
   recommendBudgetAllocation,
   suggestEmergencyContribution,
@@ -302,6 +304,17 @@ export const PlanningPage: React.FC = () => {
         : suggestedContribution
       : parseRawNumber(emergencyContribution);
 
+  // Kategori tabel dibangun dari kategori transaksi pengguna sendiri
+  // (3 bulan terakhir). Kalau belum ada riwayat sama sekali, pakai template
+  // tetap sebagai cadangan untuk pengguna baru.
+  const planningDefs = useMemo(() => {
+    const defs = planningCategoryDefsFromHistory(
+      averageMonthlyNeedsByCategory(transactions, 3, now),
+      averageMonthlyWantsByCategory(transactions, 3, now)
+    );
+    return defs.length > 0 ? defs : PLANNING_CATEGORY_DEFS;
+  }, [transactions, now]);
+
   const recommendation = useMemo(
     () =>
       recommendBudgetAllocation({
@@ -312,8 +325,9 @@ export const PlanningPage: React.FC = () => {
         emergencyMonthlyContribution: effectiveEmergencyContribution,
         historyAvg,
         monthsOfHistory: 3,
+        categoryDefs: planningDefs,
       }),
-    [effectiveIncome, effectiveMandatory, dependents, effectiveSavingsTarget, effectiveEmergencyContribution, historyAvg]
+    [effectiveIncome, effectiveMandatory, dependents, effectiveSavingsTarget, effectiveEmergencyContribution, historyAvg, planningDefs]
   );
 
   // Kategori yang tampil: hasil edit pengguna kalau ada, kalau tidak rekomendasi.
@@ -323,6 +337,13 @@ export const PlanningPage: React.FC = () => {
   const displayTotal = displayCats.reduce((s, c) => s + c.amount, 0);
   const displayRemaining = Math.max(0, effectiveIncome - displayTotal);
   const displayOver = effectiveIncome > 0 && displayTotal > effectiveIncome;
+  // Rincian kenapa total melebihi pendapatan (ditampilkan di kotak total):
+  // belanja + tabungan + dana darurat — supaya jelas sumber selisihnya.
+  const displaySpendingTotal = displayCats
+    .filter((c) => c.id !== 'tabungan' && c.id !== 'dana-darurat')
+    .reduce((s, c) => s + c.amount, 0);
+  const displaySavingsAmount = displayCats.find((c) => c.id === 'tabungan')?.amount || 0;
+  const displayEfAmount = displayCats.find((c) => c.id === 'dana-darurat')?.amount || 0;
   // Saran penyesuaian saat total melebihi pendapatan: kebutuhan wajib tidak
   // pernah disarankan dipangkas — sarannya turunkan target tabungan dulu,
   // atau tunda dana darurat. Ini saran, bukan pemangkasan otomatis.
@@ -387,7 +408,9 @@ export const PlanningPage: React.FC = () => {
     let applied = 0;
     const skipped: string[] = [];
     for (const c of displayCats) {
-      const txCat = CATEGORY_TO_TX[c.id] ?? (c.isCustom ? undefined : undefined);
+      // Baris dari riwayat: id-nya sudah nama kategori transaksi, jadi
+      // langsung dipakai. Baris template lama tetap dipetakan lewat tabel.
+      const txCat = c.isCustom ? undefined : (CATEGORY_TO_TX[c.id] ?? c.id);
       if (!txCat) {
         skipped.push(c.label);
         continue;
@@ -442,19 +465,30 @@ export const PlanningPage: React.FC = () => {
   // seperti urutan di tabel rencana. Tabungan dan dana darurat bukan batas
   // pengeluaran, jadi tidak punya baris di sini — itu benar, bukan kekurangan.
   const budgetActualDisplay = useMemo(() => {
+    // Urutan + label mengikuti tabel Rencana Anggaran yang tampil saat ini
+    // (kategori dari riwayat pengguna); kalau tidak ketemu, pakai nama
+    // kategorinya sendiri dan urutan batas aslinya.
     const orderOf = (cat: string) => {
+      const byTx = displayCats.findIndex(
+        (c) => (c.isCustom ? '' : (CATEGORY_TO_TX[c.id] ?? c.id)) === cat
+      );
+      if (byTx >= 0) return byTx;
       const id = TX_TO_PLANNING_ID[cat];
       const idx = id ? PLANNING_CATEGORY_DEFS.findIndex((d) => d.id === id) : -1;
       return idx >= 0 ? idx : 99;
     };
     const labelOf = (cat: string) => {
+      const byTx = displayCats.find(
+        (c) => (c.isCustom ? '' : (CATEGORY_TO_TX[c.id] ?? c.id)) === cat
+      );
+      if (byTx) return byTx.label;
       const id = TX_TO_PLANNING_ID[cat];
       return (id ? PLANNING_CATEGORY_DEFS.find((d) => d.id === id)?.label : undefined) ?? cat;
     };
     return [...budgetActual]
       .sort((a, b) => orderOf(a.category) - orderOf(b.category))
       .map((r) => ({ ...r, label: labelOf(r.category) }));
-  }, [budgetActual]);
+  }, [budgetActual, displayCats]);
 
   // ---------- Tab Pendapatan ----------
   const [srcName, setSrcName] = useState('');
@@ -1037,6 +1071,12 @@ export const PlanningPage: React.FC = () => {
               {displayOver
                 ? ` — melebihi ${formatMoney(displayTotal - effectiveIncome)}.`
                 : ` — sisa ${formatMoney(displayRemaining)} belum dialokasikan.`}
+              {displayOver && (
+                <span className="mt-0.5 block text-xs font-normal">
+                  Belanja {formatMoney(displaySpendingTotal)} + Tabungan {formatMoney(displaySavingsAmount)} + Dana
+                  darurat {formatMoney(displayEfAmount)} = {formatMoney(displayTotal)}.
+                </span>
+              )}
             </div>
             {displayOver && displayOverSuggestions.length > 0 && (
               <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
