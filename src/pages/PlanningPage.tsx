@@ -59,7 +59,12 @@ import {
   saveEmergencyFundToSupabase,
   saveIncomeSourcesToSupabase,
 } from '../services/supabaseService';
-import { newId, type SavedBudgetPlan } from '../services/planningStorage';
+import {
+  loadBreakdownDayOverrides,
+  newId,
+  saveBreakdownDayOverrides,
+  type SavedBudgetPlan,
+} from '../services/planningStorage';
 
 type TabId = 'anggaran' | 'pendapatan' | 'darurat' | 'periode';
 
@@ -148,6 +153,30 @@ export const PlanningPage: React.FC = () => {
   const [savedPlan, setSavedPlan] = useState<SavedBudgetPlan | null>(null);
   const [sourcesLoaded, setSourcesLoaded] = useState(false);
   const autoDetectedRef = useRef(false);
+
+  // Koreksi jumlah hari belanja/bulan per kategori rincian (label -> hari),
+  // untuk belanja yang lupa dicatat. Disimpan di perangkat ini.
+  const [dayOverrides, setDayOverrides] = useState<Record<string, number>>({});
+  const [editingDaysFor, setEditingDaysFor] = useState<string | null>(null);
+  const [editingDaysValue, setEditingDaysValue] = useState('');
+  useEffect(() => {
+    setDayOverrides(loadBreakdownDayOverrides(userId));
+  }, [userId]);
+  const persistDayOverrides = (next: Record<string, number>) => {
+    setDayOverrides(next);
+    saveBreakdownDayOverrides(userId, next);
+  };
+  const saveDaysEdit = (label: string) => {
+    const n = parseInt(editingDaysValue, 10);
+    const next = { ...dayOverrides };
+    if (Number.isFinite(n) && n >= 1 && n <= 31) {
+      next[label] = n;
+    } else {
+      delete next[label];
+    }
+    persistDayOverrides(next);
+    setEditingDaysFor(null);
+  };
 
   // Muat dari Supabase (per pengguna, bisa dibuka dari perangkat mana saja).
   // Kalau tabel belum ada / tidak ada internet, fungsi sync otomatis memakai
@@ -606,13 +635,20 @@ export const PlanningPage: React.FC = () => {
     const needsAvg = averageMonthlyNeedsByCategory(transactions, 3, refDate);
     const wants = averageMonthlyWants(transactions, 3, refDate);
     const needsVisits = visitDaysRangeByCategory(transactions, 3, refDate, 'Kebutuhan');
-    return computePeriodBudgets(flexibleMonthly, periodYear, (periodMonthNum || 1) - 1, {
-      needsAvg,
-      wantsAvg: wants.amount,
-      needsVisits,
-      wantsVisits: wants.visits,
-    });
-  }, [flexibleMonthly, periodYear, periodMonthNum, transactions]);
+    return computePeriodBudgets(
+      flexibleMonthly,
+      periodYear,
+      (periodMonthNum || 1) - 1,
+      {
+        needsAvg,
+        wantsAvg: wants.amount,
+        needsVisits,
+        wantsVisits: wants.visits,
+      },
+      undefined,
+      dayOverrides
+    );
+  }, [flexibleMonthly, periodYear, periodMonthNum, transactions, dayOverrides]);
   // Saldo tunai + digital yang bisa dipakai (di luar tabungan SeaBank).
   const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
   const spendableLiquid = Math.max(0, cashBalance) + spendableDigital;
@@ -1481,7 +1517,7 @@ export const PlanningPage: React.FC = () => {
               <InfoHelp
                 label="Tentang rincian jatah bulanan"
                 title="Rincian jatah bulanan"
-                text="Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Angka per kali = jatah dibagi hari belanja bulan itu, bukan dibagi 30."
+                text="Jatah tiap pos = biasanya + cadangan 25%, dibulatkan ke atas ke kelipatan Rp5.000. Angka per kali = jatah dibagi hari belanja bulan itu, bukan dibagi 30. Kalau ada belanja yang lupa dicatat, ubah jumlah harinya lewat tombol Ubah hari."
               />
             </h3>
             <div className="mt-2 space-y-1.5">
@@ -1499,11 +1535,64 @@ export const PlanningPage: React.FC = () => {
                       </span>
                       <span className="block text-[11px] text-zinc-400">
                         {b.usual > 0
-                          ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}${b.perVisit ? ` · ±${formatMoney(b.perVisit)} per kali` : ''}`
+                          ? `biasanya ${formatMoney(b.usual)}${b.visits ? ` · ${formatVisitFrequency(b.visits)}` : ''}${b.perVisit ? ` · ±${formatMoney(b.perVisit)} per kali` : ''}${b.corrected && b.recordedVisits ? ` (tercatat ${formatVisitFrequency(b.recordedVisits)})` : ''}`
                           : b.label === 'Jajan'
                             ? 'belum ada jajan tercatat'
                             : 'belum ada riwayat'}
                       </span>
+                      {b.visits && editingDaysFor !== b.label && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDaysFor(b.label);
+                            setEditingDaysValue(String(b.visits?.max ?? ''));
+                          }}
+                          className="mt-0.5 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                        >
+                          Ubah hari
+                        </button>
+                      )}
+                      {editingDaysFor === b.label && (
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={editingDaysValue}
+                            onChange={(e) => setEditingDaysValue(e.target.value.replace(/[^0-9]/g, ''))}
+                            aria-label={`Jumlah hari belanja ${b.label} per bulan`}
+                            className="w-14 rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs dark:border-white/[0.12] dark:bg-[#121215]"
+                          />
+                          <span className="text-[11px] text-zinc-400">x/bulan</span>
+                          <button
+                            type="button"
+                            onClick={() => saveDaysEdit(b.label)}
+                            className="rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-[#FAFAFA] dark:text-zinc-900"
+                          >
+                            Simpan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDaysFor(null)}
+                            className="text-[11px] font-medium text-zinc-500 hover:underline"
+                          >
+                            Batal
+                          </button>
+                          {dayOverrides[b.label] ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = { ...dayOverrides };
+                                delete next[b.label];
+                                persistDayOverrides(next);
+                                setEditingDaysFor(null);
+                              }}
+                              className="text-[11px] font-medium text-zinc-500 hover:underline"
+                            >
+                              Kembali ke data
+                            </button>
+                          ) : null}
+                        </span>
+                      )}
                     </span>
                     <span className="font-semibold whitespace-nowrap">{formatMoney(b.monthly)}/bulan</span>
                   </div>
