@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Banknote,
+  Bell,
   Bot,
   CreditCard,
   Filter,
@@ -32,6 +33,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { buildFallbackAiAnalysis } from '../services/aiService';
 import { fetchEmergencyFundFromSupabase } from '../services/supabaseService';
+import { evaluateWarnings } from '../services/earlyWarning';
+import { loadBudgetPlan } from '../services/planningStorage';
 import {
   estimateEssentialMonthly,
   estimateMandatoryMonthly,
@@ -54,6 +57,7 @@ import {
 export const DashboardPage: React.FC = () => {
   const {
     transactions,
+    budgets,
     selectedPeriod,
     setSelectedPeriod,
     availablePeriods,
@@ -107,6 +111,31 @@ export const DashboardPage: React.FC = () => {
       essential > 0 ? essential : estimateMandatoryMonthly(transactions, 3, new Date());
     return planEmergencyFund({ ...emergencyFund, mandatoryMonthly: effective });
   }, [emergencyFund, transactions]);
+
+  // Peringatan dini — mesin yang sama dengan halaman Peringatan, supaya
+  // angka di Dashboard dan di halaman Peringatan tidak pernah berbeda.
+  const dashboardWarnings = useMemo(() => {
+    if (!emergencyPlan) return [];
+    const spendableDigital = Math.max(0, digitalBalance - seaBankBalance);
+    const liquid = Math.max(0, cashBalance) + spendableDigital;
+    const savedPlan = loadBudgetPlan(userId);
+    return evaluateWarnings({
+      transactions,
+      budgets,
+      savingsGoals: goalsProgress,
+      emergencyTarget: emergencyPlan.targetAmount,
+      emergencyCurrent: emergencyPlan.currentAmount,
+      essentialMonthly: emergencyPlan.mandatoryMonthly,
+      liquidBalance: liquid,
+      planTotal: savedPlan?.totalAllocated,
+      planIncome: savedPlan?.incomeUsed,
+    });
+  }, [emergencyPlan, transactions, budgets, goalsProgress, cashBalance, digitalBalance, seaBankBalance, userId]);
+  const warningSummary = useMemo(() => {
+    const kritis = dashboardWarnings.filter((w) => w.severity === 'kritis').length;
+    const waspada = dashboardWarnings.filter((w) => w.severity === 'waspada').length;
+    return kritis + waspada > 0 ? { kritis, waspada } : null;
+  }, [dashboardWarnings]);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -1273,6 +1302,49 @@ export const DashboardPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* Peringatan Dini — ringkasan; detail lengkapnya di halaman Peringatan.
+          Hanya muncul kalau ada yang kritis atau waspada. */}
+      {warningSummary && (
+        <section
+          aria-label="Ringkasan Peringatan Dini"
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5 dark:border-amber-500/20 dark:bg-amber-500/10"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <Bell className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-zinc-900 dark:text-[#FAFAFA]">
+                  Peringatan Dini
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  {warningSummary.kritis > 0 && (
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      {warningSummary.kritis} kritis
+                    </span>
+                  )}
+                  {warningSummary.kritis > 0 && warningSummary.waspada > 0 && ' · '}
+                  {warningSummary.waspada > 0 && (
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      {warningSummary.waspada} waspada
+                    </span>
+                  )}{' '}
+                  perlu diperhatikan bulan ini.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/peringatan"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white cursor-pointer dark:bg-[#FAFAFA] dark:text-zinc-900"
+            >
+              Lihat Peringatan
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* All 6 Recharts Visualizations */}
       <DashboardCharts />
